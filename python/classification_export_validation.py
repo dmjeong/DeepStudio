@@ -124,6 +124,14 @@ def synthetic_classification_probes(dummy, preprocessing):
     return probes
 
 
+def _spatial_mean_candidates(reference, fused):
+    from efficientnet import prepare_native_bn_export, prepare_spatial_mean_export
+    yield "spatial_mean_fused_fp32", prepare_spatial_mean_export(fused)
+    yield "spatial_mean_unfused_fp32", prepare_spatial_mean_export(reference)
+    native = prepare_native_bn_export(reference, emulate_fma=True)
+    yield "spatial_mean_native_bn_fp32", prepare_spatial_mean_export(native)
+
+
 def export_validated_synthetic_fp32(reference, spec, path, dummy, *, opset,
                                     dynamic_batch, log):
     """Select a fast FP32 graph using classification decisions on robust probes.
@@ -145,20 +153,27 @@ def export_validated_synthetic_fp32(reference, spec, path, dummy, *, opset,
         expected = [(name, reference(probe).detach().cpu().numpy()) for name, probe in probes]
     threads = max(1, min(torch.get_num_threads(), 4))
     thread_counts = list(dict.fromkeys((threads, 1)))
-    candidates = [
-        ("fused_fp32", prepare_for_inference(reference), ("all", "basic", "disabled")),
-        ("unfused_fp32", copy.deepcopy(reference).cpu().float().eval(), ("all", "basic", "disabled")),
-        ("native_batch_norm_affine", prepare_native_bn_export(reference, emulate_fma=False), ("disabled",)),
-        ("native_batch_norm_affine_fma", prepare_native_bn_export(reference, emulate_fma=True), ("disabled",)),
-    ]
+    def candidates():
+        levels = ("all", "basic", "disabled")
+        fused = prepare_for_inference(reference)
+        yield "fused_fp32", fused, levels
+        yield "unfused_fp32", copy.deepcopy(reference).cpu().float().eval(), levels
+        yield "native_batch_norm_affine", prepare_native_bn_export(reference, emulate_fma=False), ("disabled",)
+        yield "native_batch_norm_affine_fma", prepare_native_bn_export(reference, emulate_fma=True), ("disabled",)
+        if winner is None:
+            for graph, model in _spatial_mean_candidates(reference, fused):
+                yield graph, model, levels
+                if winner is not None:
+                    break
+
     attempts, winner = [], None
     best_key = (float("inf"), float("inf"))
     best_path = Path(path).with_name(".synthetic-validated-fp32.onnx")
     log(f"분류 판정 기반 FP32 검증: 유효 픽셀 범위의 결정론적 입력 {len(probes)}개, "
         "top-1·softmax 확률·판정 마진 검사")
     try:
-        for graph, candidate, levels in candidates:
-            constant_folding = graph == "fused_fp32"
+        for graph, candidate, levels in candidates():
+            constant_folding = graph in {"fused_fp32", "spatial_mean_fused_fp32"}
             try:
                 export_to_onnx(candidate, dummy, path, opset, dynamic_batch,
                                constant_folding=constant_folding)
@@ -291,7 +306,7 @@ def collect_images(directory, class_names):
 def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                           opset, dynamic_batch, log):
     import onnxruntime as ort
-    from efficientnet import prepare_for_inference, prepare_native_bn_export, prepare_spatial_mean_export
+    from efficientnet import prepare_for_inference
     from export_onnx import export_to_onnx, create_inference_config
     from onnx_classifier import ImageClassifier
     from onnx_session import cpu_session_options
@@ -336,12 +351,10 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
         yield "unfused_fp32", reference
         if winner is None:
             log("기존 FP32 후보 실패 · 공간 평균을 가로·세로로 나누어 원본 체크포인트와 재검증합니다.")
-            yield "spatial_mean_fused_fp32", prepare_spatial_mean_export(fused)
-        if winner is None:
-            yield "spatial_mean_unfused_fp32", prepare_spatial_mean_export(reference)
-        if winner is None:
-            native = prepare_native_bn_export(reference, emulate_fma=True)
-            yield "spatial_mean_native_bn_fp32", prepare_spatial_mean_export(native)
+            for graph, model in _spatial_mean_candidates(reference, fused):
+                yield graph, model
+                if winner is not None:
+                    break
 
     available_threads = max(1, torch.get_num_threads())
     profiles = [(level, threads) for level in ("all", "basic", "disabled")
