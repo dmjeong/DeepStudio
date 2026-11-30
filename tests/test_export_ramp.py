@@ -104,6 +104,12 @@ def test_export_button_builds_and_measures_ramp(tiny_seg, monkeypatch):
         assert not dialog.isRunning()
         assert dialog.status.text() == "측정 완료", dialog.log.toPlainText()
         assert "민감도 3/3" in dialog.log.toPlainText()
+        assert dialog.report_button.isEnabled()
+        report = Path(dialog.report_path)
+        assert report.parent == tiny_seg.parent
+        html = report.read_text(encoding="utf-8")
+        assert "ONNX Runtime RAMP" in html and "crack" in html and "합성곱" in html
+        assert "연산별 시간 미확인" not in html
         for row in range(dialog.table.rowCount()):
             gt = dialog.table.item(row, 9)
             captured.append((dialog.table.item(row, 1).text(), dialog.table.item(row, 2).text()))
@@ -171,3 +177,27 @@ def test_missing_gt_rejected_and_no_gt_does_not_invent_accuracy(tiny_seg):
         benchmark_precisions(tiny_seg, root / "testing", mask_dir=root / "masks", **settings)
     row, = benchmark_precisions(tiny_seg, root / "testing", **settings)
     assert row["status"] == "완료" and "foreground_miou" not in row
+
+
+
+def test_profile_failure_preserves_completed_measurement(tiny_seg, monkeypatch):
+    import precision_profile
+    from precision_benchmark import BenchmarkStepTimeout
+
+    def timeout(*args, **kwargs):
+        raise BenchmarkStepTimeout("프로파일 시간 초과")
+
+    monkeypatch.setattr(precision_profile, "profile_first_input", timeout)
+    row, = benchmark_precisions(tiny_seg, tiny_seg.parent / "testing", thread_counts=(1,),
+                                run_fp16=False, run_int8=False, warmup=0, repeats=1, profile_operators=True)
+    assert row["status"] == "완료" and row["p50_ms"] > 0
+    assert row["outside_model_p50_ms"] >= 0 and row["profile_error"] == "프로파일 시간 초과"
+
+
+def test_openvino_profiling_has_executed_kernels(tiny_seg):
+    pytest.importorskip("openvino")
+    row, = benchmark_precisions(tiny_seg, tiny_seg.parent / "testing", thread_counts=(1,),
+                                backends=("openvino",), run_fp16=False, run_int8=False,
+                                warmup=0, repeats=1, profile_operators=True)
+    assert row["status"] == "완료" and row["operator_ms"], row
+    assert any("Convolution" in key and "(" in key for key in row["operator_ms"])

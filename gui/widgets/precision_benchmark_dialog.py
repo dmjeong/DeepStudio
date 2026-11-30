@@ -5,7 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
@@ -23,23 +24,51 @@ class PrecisionBenchmarkWorker(QThread):
     row_ready = Signal(dict)
     completed = Signal(int)
     failed = Signal(str)
+    report_saved = Signal(str)
+    report_failed = Signal(str)
 
-    def __init__(self, options, parent):
+    def __init__(self, options, report_source, parent):
         super().__init__(parent)
         self.options = options
+        self.report_source = report_source
 
     def run(self):
+        rows = []
+        failure = ""
+
+        def record(row):
+            rows.append(row)
+            self.row_ready.emit(row)
+
         try:
             from precision_benchmark import run_desktop_benchmark
 
             with TemporaryDirectory(prefix="dvs-cpu-compare-") as workspace:
-                rows = run_desktop_benchmark(self.options, workspace, log=self.progress.emit,
-                                             on_row=self.row_ready.emit, cancelled=self.isInterruptionRequested)
-            if not self.isInterruptionRequested():
-                self.completed.emit(len(rows))
+                run_desktop_benchmark(self.options, workspace, log=self.progress.emit,
+                                      on_row=record, cancelled=self.isInterruptionRequested)
         except Exception as exc:
-            if not self.isInterruptionRequested():
-                self.failed.emit(str(exc))
+            failure = str(exc)
+        cancelled = self.isInterruptionRequested()
+        if cancelled:
+            state = "측정 중단"
+        elif failure:
+            state = "측정 실패 · " + failure
+        elif any(row["status"] != "완료" for row in rows):
+            count = sum(r["status"] == "완료" for r in rows)
+            state = f"완료 {count}개 · 실패 {len(rows) - count}개"
+        else:
+            state = "측정 완료"
+        try:
+            from precision_report import save_report
+            report = save_report(self.report_source, rows, self.options, state)
+            self.report_saved.emit(str(report))
+        except Exception as exc:
+            self.report_failed.emit(f"{self.report_source.parent} · {exc}")
+        if not cancelled:
+            if failure:
+                self.failed.emit(failure)
+            else:
+                self.completed.emit(len(rows))
 
 
 class PrecisionBenchmarkDialog(QDialog):
@@ -49,6 +78,8 @@ class PrecisionBenchmarkDialog(QDialog):
         self.setWindowTitle("ONNX CPU 실행기·정밀도 비교")
         self.resize(1080, 720)
         self.worker = None
+        self.report_path = None
+        self._report_warning = ""
         self._cancel_requested = False
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -60,7 +91,7 @@ class PrecisionBenchmarkDialog(QDialog):
         explanation = QLabel(
             "같은 ONNX와 이미지로 ONNX Runtime과 OpenVINO의 CPU 추론을 비교합니다. "
             "FP16 JSON을 비우면 비교용 모델을 만듭니다. EfficientNet·DINOv2 분류, 탐지·분할·Dinomaly는 "
-            "보정 이미지로 비교용 INT8 모델을 만들 수 있습니다. 분할 RAMP는 민감한 연산을 FP32로 남기는 혼합 정밀도입니다."
+            "보정 이미지로 비교용 INT8 모델을 만들 수 있습니다. 분할 RAMP는 민감한 연산을 FP32로 남기는 혼합 정밀도입니다. 비교 보고서는 모델 폴더에 자동 저장됩니다."
         )
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
@@ -164,6 +195,10 @@ class PrecisionBenchmarkDialog(QDialog):
         layout.addWidget(self.status)
 
         controls = QHBoxLayout()
+        self.report_button = QPushButton("보고서 열기")
+        self.report_button.setEnabled(False)
+        self.report_button.clicked.connect(self._open_report)
+        controls.addWidget(self.report_button)
         controls.addStretch()
         self.start_button = QPushButton("비교 시작")
         self.start_button.setProperty("cssClass", "primary")
@@ -284,7 +319,18 @@ class PrecisionBenchmarkDialog(QDialog):
         self._cancel_requested = False
         self._show_progress("비교 프로세스 시작 중")
         self._timer.start()
-        self.worker = PrecisionBenchmarkWorker(options, self)
+        if fp32_path:
+            source = Path(fp32_path)
+        else:
+            checkpoint = Path(self.checkpoint_export["checkpoint_path"])
+            source = Path(self.browse_dir or checkpoint.parent) / checkpoint.name
+        self.report_path = None
+        self.report_button.setEnabled(False)
+        self.report_button.setToolTip("")
+        self._report_warning = ""
+        self.worker = PrecisionBenchmarkWorker(options, source, self)
+        self.worker.report_saved.connect(self._report_saved)
+        self.worker.report_failed.connect(self._report_failed)
         self.worker.progress.connect(self._show_progress)
         self.worker.row_ready.connect(self._append_result)
         self.worker.completed.connect(self._show_results)
@@ -338,6 +384,20 @@ class PrecisionBenchmarkDialog(QDialog):
         self.log.appendPlainText(f"{engine_label} · {row['precision']} · 스레드 {thread_label} · "
                                  f"{row['status']} · {row.get('detail', '')}")
 
+    def _report_saved(self, path):
+        self.report_path = path
+        self.report_button.setToolTip(path)
+        self.report_button.setEnabled(True)
+        self.log.appendPlainText("비교 보고서 저장 · " + path)
+
+    def _report_failed(self, message):
+        self._report_warning = "보고서 저장 실패 · " + message
+        self.log.appendPlainText(self._report_warning)
+
+    def _open_report(self):
+        if self.report_path and not QDesktopServices.openUrl(QUrl.fromLocalFile(self.report_path)):
+            self.log.appendPlainText("보고서를 열 수 없습니다. " + self.report_path)
+
     def _show_failure(self, message):
         self._timer.stop()
         self.status.setText(f"{self._stage} · {message}")
@@ -363,6 +423,8 @@ class PrecisionBenchmarkDialog(QDialog):
         self._timer.stop()
         if self._cancel_requested:
             self.status.setText("측정을 중단했습니다.")
+        if self._report_warning:
+            self.status.setText(self.status.text() + "\n" + self._report_warning)
         worker.deleteLater()
         self.settings.setEnabled(True)
         self.start_button.setEnabled(True)

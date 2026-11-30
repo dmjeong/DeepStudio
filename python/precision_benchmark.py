@@ -110,7 +110,7 @@ def run_desktop_benchmark(options, workspace, *, log, on_row, cancelled):
             stage="선택한 체크포인트에서 비교용 FP32 ONNX 생성 중", progress=log,
         )
     return benchmark_precisions(**settings, log=log, on_row=on_row, cancelled=cancelled,
-                                stage_timeout=timeout, workspace=workspace)
+                                stage_timeout=timeout, workspace=workspace, profile_operators=True)
 
 
 def parse_thread_counts(text):
@@ -240,7 +240,7 @@ def _classification_int8(fp32_path, cfg, calibration_dir, workspace, cancelled, 
 
 
 class _OpenVINOSession:
-    def __init__(self, model_path, input_name, output_names, shape, threads):
+    def __init__(self, model_path, input_name, output_names, shape, threads, *, profiling=False):
         try:
             import openvino as ov
         except ImportError as error:
@@ -276,7 +276,7 @@ class _OpenVINOSession:
                 or len({candidates[0] for candidates in indices.values()}) != len(output_names)
                 or any(port.get_element_type() != ov.Type.f32 for port in model.outputs)):
             raise ValueError("OpenVINO 모델의 출력 이름 또는 FP32 타입이 설정 JSON과 다릅니다.")
-        self.compiled_model, settings = compile_cpu_model(core, model, threads)
+        self.compiled_model, settings = compile_cpu_model(core, model, threads, profiling=profiling)
         self.request = self.compiled_model.create_infer_request()
         self.indices = {name: candidates[0] for name, candidates in indices.items()}
         self.detail = (f"OpenVINO {ov.__version__.split('-')[0]} · {settings['device']} · "
@@ -292,7 +292,7 @@ class _OpenVINOSession:
 class _Runner:
     """Time CPU runtime calls inside one image, including every tile."""
 
-    def __init__(self, config_path, cfg, threads, backend):
+    def __init__(self, config_path, cfg, threads, backend, *, profile_dir=None):
         self.cfg = cfg
         self.names = cfg.get("output_names") or [cfg["output_name"]]
         model_dir = Path(config_path).parent
@@ -306,12 +306,13 @@ class _Runner:
         shape = [1, cfg["input_channels"], cfg["input_height"], cfg["input_width"]]
         self.model_seconds = 0.0
         if backend == "openvino":
-            self.session = _OpenVINOSession(model, cfg["input_name"], self.names, shape, threads)
+            self.session = _OpenVINOSession(model, cfg["input_name"], self.names, shape, threads,
+                                            profiling=profile_dir is not None)
             self.detail = self.session.detail
             if cfg["backend"] == "sam2":
                 decoder = self.decoder_cfg
                 self.decoder = _OpenVINOSession(model_dir / decoder["file"], tuple(decoder["inputs"].values()),
-                                                decoder["outputs"], None, threads)
+                                                decoder["outputs"], None, threads, profiling=profile_dir is not None)
                 self.decoder_input_names = self.decoder.input_names
             return
 
@@ -320,8 +321,13 @@ class _Runner:
         settings = deployment_session_settings(cfg)
         settings["num_threads"] = threads
         options = cpu_session_options(**settings)
+        if profile_dir is not None:
+            options.enable_profiling = True
+            options.profile_file_prefix = str(profile_dir / "model")
         self.session = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
         if cfg["backend"] == "sam2":
+            if profile_dir is not None:
+                options.profile_file_prefix = str(profile_dir / "decoder")
             self.decoder = ort.InferenceSession(str(model_dir / self.decoder_cfg["file"]), options,
                                                 providers=["CPUExecutionProvider"])
             self.decoder_input_names = [item.name for item in self.decoder.get_inputs()]
@@ -528,21 +534,30 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
                         file, verdict = expected
                         expected = (np.load(file, mmap_mode="r", allow_pickle=False), verdict)
                     comparisons.append(_comparison(cfg, expected, prediction))
-    quality = {}
+    metadata = {}
     if matrix is not None:
         from core.segment_defects import class_iou
         by_class = {row["class_name"]: row["iou"] for row in class_iou(matrix, cfg.get("class_names", ()))}
-        quality = {"foreground_miou": float(np.mean(list(by_class.values()))) if by_class else None,
+        metadata = {"foreground_miou": float(np.mean(list(by_class.values()))) if by_class else None,
                    "class_iou": by_class, "gt_images": len(paths)}
+    quant = cfg.get("export", {}).get("quantization") or {}
+    if isinstance(quant.get("nodes_to_quantize"), list) and isinstance(quant.get("eligible_nodes"), int):
+        metadata["quantized_ops"] = [len(quant["nodes_to_quantize"]), quant["eligible_nodes"]]
     return {
-        **quality,
+        **metadata,
+        "model_file": cfg["model_path"],
         "p50_ms": float(np.median(total_ms)),
         "p95_ms": float(np.percentile(total_ms, 95)),
         "model_p50_ms": float(np.median(model_ms)),
         "model_p95_ms": float(np.percentile(model_ms, 95)),
         "comparison": (_summarize(cfg, comparisons) if reference or baseline is not None
                        else "같은 스레드의 기준 FP32 결과 없음"),
+        "outside_model_p50_ms": float(np.median(np.subtract(total_ms, model_ms))),
         "samples": len(total_ms),
+        "image_count": len(paths),
+        "architecture": cfg.get("architecture") or cfg["backend"],
+        "task": cfg["task"],
+        "input_shape": [1, cfg["input_channels"], cfg["input_height"], cfg["input_width"]],
         "detail": runner.detail,
     }, outputs
 
@@ -597,7 +612,7 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                          ramp_path=None, run_ramp=False, mask_dir=None, calibration_dir=None, run_fp16=True, run_int8=True,
                          image_count=5, repeats=2, warmup=2,
                          backends=("onnxruntime",), log=print, cancelled=lambda: False, on_row=None,
-                         stage_timeout=None, workspace=None):
+                         stage_timeout=None, workspace=None, profile_operators=False):
     """Benchmark one image at a time, optionally supervising each native operation in a worker."""
     if stage_timeout is not None and not 0 < stage_timeout <= 600:
         raise ValueError("CPU 비교 제한 시간은 0초 초과 600초 이하여야 합니다.")
@@ -709,5 +724,13 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                         status = "시간 초과" if isinstance(error, BenchmarkStepTimeout) else "실행 실패"
                         log(f"{title} · {status} · {error}")
                         row.update(status=status, detail=str(error))
+                    if profile_operators and row["status"] == "완료" and not cancelled():
+                        from precision_profile import profile_first_input
+                        try:
+                            row["operator_ms"] = run_step(
+                                profile_first_input, path, cfg, threads, backend, paths[0], temporary,
+                                stage=f"{title} · 별도 실행으로 연산별 시간 분석", progress=log)
+                        except Exception as error:
+                            row["profile_error"] = str(error)
                     record(row)
     return rows

@@ -253,6 +253,7 @@ def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp
         assert not dialog.isRunning()
         if stop_early:
             assert dialog.table.rowCount() == 1
+            assert "측정 중단" in Path(dialog.report_path).read_text(encoding="utf-8")
             assert "중단" in dialog.status.text()
             assert not Path((tmp_path / "workspace").read_text(encoding="utf-8")).exists()
             return
@@ -268,6 +269,9 @@ def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp
         assert dialog.table.item(1, 7).text() == "판정 100%"
         assert dialog.table.item(2, 8).toolTip() == "지원하지 않는 그래프"
         assert "실패 1개" in dialog.status.text()
+        report = Path(dialog.report_path)
+        assert report.parent == config.parent
+        assert "지원하지 않는 그래프" in report.read_text(encoding="utf-8")
         assert "비교 실행" in dialog.log.toPlainText()
     finally:
         if dialog.worker is not None:
@@ -345,6 +349,7 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
     dialog = PrecisionBenchmarkDialog(
         image_dir=str(images), calibration_dir=str(images),
         checkpoint_export={"checkpoint_path": str(checkpoint)},
+        browse_dir=str(tmp_path / "내보내기"),
     )
     try:
         dialog.backend.setCurrentIndex(1)  # ONNX Runtime
@@ -363,6 +368,7 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
         assert "1장 제외" in log and "63×31 px" in log
         assert dialog.table.rowCount() == 3, log
         assert all(dialog.table.item(i, 8).text() == "완료" for i in range(3)), log
+        assert Path(dialog.report_path).parent == tmp_path / "내보내기"
         assert not list(tmp_path.glob("*.onnx"))
     finally:
         if dialog.worker is not None:
