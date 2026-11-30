@@ -235,8 +235,27 @@ def _set_hw(model, height, width):
 # ─────────────────────────────────────────────────────────────
 #  ① + ② 보정 · 양자화
 # ─────────────────────────────────────────────────────────────
+def range_cache_options(quantize, work, shared_dir):
+    """Capture MinMax ranges when supported; an ordinary export also works on older ORT."""
+    import inspect
+    if "calibration_cache_path" not in inspect.signature(quantize).parameters:
+        return {}
+    return {"calibration_cache_path": Path(shared_dir or work) / "ranges.json"}
+
+
+def range_evidence(options, source):
+    if not options:
+        return {}
+    import hashlib
+    from segmentation_mixed_precision import _sha
+    # ORT may enumerate tensors in a different order in a separate process.
+    with options["calibration_cache_path"].open(encoding="utf-8") as file:
+        canonical = json.dumps(json.load(file), sort_keys=True, separators=(",", ":"))
+    return {"range_sha256": hashlib.sha256(canonical.encode()).hexdigest(), "source_sha256": _sha(source)}
+
+
 def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=False,
-                     tile=768, output_json=None, log=print, benchmark_only=False):
+                     tile=768, output_json=None, log=print, benchmark_only=False, range_workspace=None):
     """FP32 분할 모델 → INT8(QDQ) 모델 + JSON. 만든 JSON 경로를 돌려준다.
 
         전체 입력(예: 1504×3520)으로 보정하면 층마다 중간값을 모두 잡아 15GB 넘게 든다
@@ -258,7 +277,7 @@ def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=Fal
     if not whole or whole.get("calibration") == "full_input":
         from quantize_dense import quantize_dense
         return quantize_dense(config_path, calibration_dir, count=count, reduce_range=reduce_range,
-                              output_json=output_json, log=log, benchmark_only=benchmark_only)
+                              output_json=output_json, log=log, benchmark_only=benchmark_only, range_workspace=range_workspace)
     _whole(config)
     height, width = int(config["input_height"]), int(config["input_width"])
     tile = min(int(tile), height, width) // 32 * 32       # 백본 보폭 32의 배수
@@ -327,10 +346,12 @@ def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=Fal
         flexible = _set_hw(size_free_graph(onnx.load(str(source))), "height", "width")
         onnx.save(flexible, str(work / "flexible.onnx"))
         # 형 추론·그래프 정리를 먼저 하면 양자화 노드가 Conv+ReLU 묶음에 정확히 붙는다.
-        quant_pre_process(str(work / "flexible.onnx"), str(work / "prepared.onnx"), skip_symbolic_shape=True)
+        prepared = Path(range_workspace or work) / "prepared.onnx"
+        quant_pre_process(str(work / "flexible.onnx"), str(prepared), skip_symbolic_shape=True)
+        cache = range_cache_options(quantize_static, work, range_workspace)
         # ② 타일 보정 + 양자화
         quantize_static(
-            str(work / "prepared.onnx"), str(work / "int8.onnx"), reader,
+            str(prepared), str(work / "int8.onnx"), reader, **cache,
             quant_format=QuantFormat.QDQ,
             activation_type=QuantType.QUInt8,      # 활성값 u8 · 가중치 s8 = x86 정수 커널(U8S8)이 쓰는 조합
             weight_type=QuantType.QInt8,
@@ -349,7 +370,7 @@ def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=Fal
         result.setdefault("export", {})["quantization"] = {
             "format": "QDQ", "weights": "int8 per-channel", "activations": "uint8",
             "calibration": "minmax (tiles)", "calibration_images": reader.used, "calibration_tiles": reader.tiles,
-            "calibration_tile": tile, "reduce_range": bool(reduce_range),
+            "calibration_tile": tile, "reduce_range": bool(reduce_range), **range_evidence(cache, source),
             "source_model": config["model_path"], "experimental": True}
         result["export"]["precision"] = "int8"
         result["export"]["fp32_verification"] = result.get("verification")

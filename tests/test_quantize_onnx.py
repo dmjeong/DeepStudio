@@ -114,9 +114,9 @@ def test_quantize_writes_an_int8_model_that_matches_fp32(exported):
     assert report["class_iou"]["spot"] > 0.9
 
 
-def test_quantize_rejects_non_dense_tasks(tmp_path):
+def test_quantize_rejects_unsupported_tasks(tmp_path):
     from quantize_onnx import quantize_segment
-    (tmp_path / "c.json").write_text(json.dumps({"task": "classify", "model_path": "c.onnx"}), encoding="utf-8")
+    (tmp_path / "c.json").write_text(json.dumps({"task": "pose", "model_path": "c.onnx"}), encoding="utf-8")
     with pytest.raises(ValueError, match="분할·Dinomaly"):
         quantize_segment(tmp_path / "c.json", tmp_path, log=lambda _m: None)
 
@@ -143,3 +143,23 @@ def test_cpp_sdk_runs_the_int8_model_unchanged(exported):
     assert rows["m"] and len(rows["m"]) == len(rows["m_int8"])
     for a, b in zip(rows["m"], rows["m_int8"]):    # 같은 클래스, 위치 ±2 px
         assert a[0] == b[0] and abs(a[1] - b[1]) <= 2 and abs(a[2] - b[2]) <= 2
+
+
+def test_ramp_reuses_legacy_whole_region_ranges_and_restores_sdk_shape(exported, tmp_path):
+    from benchmark_ramp import create_candidate, prepare_baseline
+    source = exported / "m.json"
+    config = json.loads(source.read_text())
+    test = list(_images(tmp_path / "heldout", 1, 12).glob("*.png"))
+    baseline = prepare_baseline(source, config, exported/"calib", tmp_path, test, progress=lambda m:None)
+    shared = json.loads(baseline.read_text())["export"]["quantization"]
+    assert "calibration_tile" in shared and (baseline.parent/"prepared.onnx").is_file()
+    output = create_candidate(source, config, exported/"calib", tmp_path, test, progress=lambda m:None)
+    manifest = json.loads(output.read_text())
+    assert manifest["export"]["quantization"]["range_sha256"] == shared["range_sha256"]
+    session = ort.InferenceSession(str(output.parent / manifest["model_path"]), providers=["CPUExecutionProvider"])
+    assert session.get_inputs()[0].shape[-2:] == [config["input_height"], config["input_width"]]
+    if os.environ.get("SEGMENT_PROBE"):
+        image = test[0]
+        result = subprocess.run([os.environ["SEGMENT_PROBE"], str(output), str(image), str(tmp_path/"mixed.png")],
+                                capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0, result.stderr

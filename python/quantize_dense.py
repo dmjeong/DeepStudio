@@ -21,6 +21,7 @@ def quantize_dense(
     output_json=None,
     log=print,
     benchmark_only=False,
+    range_workspace=None,
 ):
     import onnx
     import onnxruntime as ort
@@ -30,7 +31,7 @@ def quantize_dense(
         QuantType,
         quantize_static,
     )
-    from quantize_onnx import deployment_images
+    from quantize_onnx import deployment_images, range_cache_options, range_evidence
 
     config_path = Path(config_path)
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -108,8 +109,8 @@ def quantize_dense(
                 return None
             path, index = self.items[self.cursor]
             self.cursor += 1
+            log(f"INT8 보정 · 타일 {self.cursor}/{len(self.items)} · {path.name}")
             if path != self.cached_path:
-                log(f"INT8 보정 · 타일 {self.cursor}/{len(self.items)} · {path.name}")
                 self.cached_pixels = prepare(path)
                 self.cached_path = path
             item = self.cached_pixels[index]
@@ -121,11 +122,14 @@ def quantize_dense(
         prefix=".dense-int8-", dir=output.parent
     ) as directory:
         staged = Path(directory) / output.with_suffix(".onnx").name
+        cache = (range_cache_options(quantize_static, directory, range_workspace)
+                 if config["task"] == "segment" else {})
         # Fixed shapes preserve query masks, positions and attention domains.
         quantize_static(
             str(source),
             str(staged),
             reader,
+            **cache,
             quant_format=QuantFormat.QDQ,
             activation_type=QuantType.QUInt8,
             weight_type=QuantType.QInt8,
@@ -162,7 +166,7 @@ def quantize_dense(
         elif classify:
             report = compare_classification_sessions(config, fp, quant, paths, prepare, Path(calibration_dir))
         else:
-            report = compare_sessions(config, fp, quant, paths)
+            report = compare_sessions(config, fp, quant, paths, log=log)
         result = copy.deepcopy(config)
         result["model_path"] = staged.name
         result.setdefault("export", {}).update(
@@ -176,6 +180,7 @@ def quantize_dense(
                 "calibration_images": len(paths),
                 "calibration_tiles": len(reader),
                 "reduce_range": bool(reduce_range),
+                **range_evidence(cache, source),
                 "source_model": source.name,
                 "experimental": True,
                 "comparison": report,
@@ -236,20 +241,21 @@ def compare_classification_sessions(config, fp32, int8, paths, prepare, root):
             "scope": "calibration_images"}
 
 
-def compare_sessions(config, fp32, int8, paths):
+def compare_sessions(config, fp32, int8, paths, *, log=lambda text: None):
     rows = []
     intersections = np.zeros(config["num_classes"], np.int64)
     unions = intersections.copy()
     for path in paths:
         image = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
-        values = [
-            predict_dense(
-                config,
-                image,
-                lambda t, s=session: s.run(None, {config["input_name"]: t}),
-            )
-            for session in (fp32, int8)
-        ]
+        values = []
+        for label, session in (("FP32", fp32), ("INT8", int8)):
+            tile_index = 0
+            def run(tensor):
+                nonlocal tile_index
+                tile_index += 1
+                log(f"보정 영상 출력 확인 · {path.name} · {label} · 타일 {tile_index}")
+                return session.run(None, {config["input_name"]: tensor})
+            values.append(predict_dense(config, image, run))
         row = {
             "image": Path(path).name,
             "max_map_error": float(np.max(np.abs(values[0] - values[1]))),

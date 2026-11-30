@@ -164,10 +164,41 @@ section{overflow-x:auto}li{margin-bottom:.5rem}p{overflow-wrap:anywhere}small{co
                  "한 번 측정했습니다. 패치 모델은 첫 패치, SAM2는 인코더와 디코더 각각 한 번입니다. "
                  "ONNX Runtime은 최적화된 연산 이름을, OpenVINO는 연산과 구현 이름을 표시합니다. "
                  "융합과 병렬 실행에 따라 연산 시간의 합계와 전체 시간이 다를 수 있습니다.</p>")
+    reported_candidates = set()
     for r in rows:
         parts.append(f"<h3>{escape(_label(r))}</h3><p>{escape(str(r.get('detail','')))}</p>")
         if r.get("model_file"):
             parts.append(f"<p>측정 모델 · {escape(r['model_file'])}</p>")
+        calibration = r.get("calibration", {})
+        if calibration.get("calibration_tiles") is not None:
+            parts.append("<p>보정 · 이미지 " + escape(str(calibration.get("calibration_images"))) +
+                         "장 · 입력 " + escape(str(calibration["calibration_tiles"])) + "개</p>")
+        for key in ("ramp_selection", "ramp_comparison"):
+            if r.get(key):
+                parts.append(f"<p>{escape(r[key])}</p>")
+        selection = r.get("ramp_candidates")
+        if selection and r.get("model_file") not in reported_candidates:
+            reported_candidates.add(r.get("model_file"))
+            parts.append("<details><summary>민감도 타일에서 후보별 IoU·재현율 보기</summary>"
+                         "<p>ONNX Runtime 2스레드에서 각 후보를 실제 실행했습니다. 결함 클래스별 IoU·재현율은 "
+                         "FP32 대비 1%p 이내 하락, INT8 대비 유지가 기준입니다. 정상 타일 오검 픽셀 증가도 경고합니다.</p>"
+                         "<table><tr><th>설정</th><th>전경 평균 IoU</th><th>클래스별 IoU / 재현율</th></tr>")
+            candidates = [("FP32", selection["fp32"]), ("INT8", selection["all_int8"])]
+            for candidate in selection["candidates"]:
+                label = candidate["policy"] + (" (선택)" if candidate["policy"] == selection["selected"] else "")
+                candidates.append((label, candidate["metrics"]))
+            names = r.get("class_names", [])
+            for label, metrics in candidates:
+                classes = []
+                for c in metrics["per_class"][1:]:
+                    i = c["class_id"]
+                    name = names[i] if i < len(names) else str(i)
+                    value = f"{c['iou']:.2%} / {c['recall']:.2%}" if c["support"] else "표본 없음"
+                    classes.append(f"{name} {value}")
+                mean = metrics["foreground_mean_iou"]
+                cells = (label, "—" if mean is None else f"{mean:.2%}", " · ".join(classes))
+                parts.append("<tr>" + "".join(_cell(cell) for cell in cells) + "</tr>")
+            parts.append("</table></details>")
         if r.get("quantized_ops"):
             selected, eligible = r["quantized_ops"]
             parts.append(f"<p>배포 설정에 기록된 양자화 대상 {eligible}개 중 {selected}개를 INT8로 선택했습니다.</p>")

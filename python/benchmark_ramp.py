@@ -20,136 +20,326 @@ def supports_ramp(cfg):
             and len(cfg.get("output_names") or [cfg.get("output_name")]) == 1)
 
 
-def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, progress):
-    import inspect
-    import onnx
-    from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
-    from onnxruntime.quantization.shape_inference import quant_pre_process
+def _separate_inputs(paths, test_paths):
+    used = {Path(p).resolve() for p in test_paths}
+    if any(p.resolve() in used for p in paths):
+        raise ValueError("RAMP 보정·민감도 측정에는 시험 영상과 겹치지 않는 폴더를 지정하세요.")
 
-    from dense_deployment import PreparedWindows, region_pixels
-    from precision_benchmark import _read_image
-    from quantize_onnx import deployment_images
-    from segmentation_mixed_precision import _session, _sha, balanced_jsd, cluster_policies
+
+def prepare_baseline(fp32_path, cfg, calibration_dir, workspace, test_paths, *, progress):
+    """Export the actual all-INT8 baseline and retain its ranges for this comparison only."""
+    from quantize_onnx import deployment_images, quantize_segment
 
     if not calibration_dir:
         raise ValueError("RAMP JSON 또는 RAMP 생성용 보정 이미지 폴더를 선택하세요.")
     if cfg.get("export", {}).get("compute_precision", "float32") != "float32":
-        raise ValueError("RAMP 생성에는 FP32 원본 ONNX가 필요합니다.")
-    if "calibration_cache_path" not in inspect.signature(quantize_static).parameters:
-        raise ValueError("RAMP 임시 생성에는 보정 캐시를 지원하는 ONNX Runtime이 필요합니다 (시험 버전 1.29). 기존 RAMP JSON으로도 비교할 수 있습니다.")
-    paths = deployment_images(cfg, calibration_dir, 10, log=progress)
-    if {Path(p).resolve() for p in test_paths}.intersection(p.resolve() for p in paths):
-        raise ValueError("RAMP 보정에는 시험 영상과 겹치지 않는 학습 이미지 폴더를 지정하세요.")
-    if len(paths) < 2:
-        raise ValueError("RAMP 보정과 민감도 측정에 서로 다른 이미지가 2장 이상 필요합니다.")
+        raise ValueError("공통 INT8·RAMP 보정에는 FP32 원본 그래프가 필요합니다.")
+    root = Path(workspace) / "shared-minmax"
+    manifest = root / "int8.json"
+    if manifest.is_file():
+        return manifest
+    paths = deployment_images(cfg, calibration_dir, 16, log=progress)
+    _separate_inputs(paths, test_paths)
+    root.mkdir(exist_ok=True)
+    # An interrupted/failed calibration must never supply a cache to a new attempt.
+    (root / "ranges.json").unlink(missing_ok=True)
+    progress("INT8·RAMP 공통 MinMax 보정 · 내보내기와 동일한 전체 타일")
+    return quantize_segment(fp32_path, calibration_dir, count=16, output_json=manifest,
+                            benchmark_only=True, range_workspace=root, log=progress)
+
+
+def _probe_windows(cfg, path, mask):
+    """Align labels and ignore padding in the exact coordinates of model inputs."""
+    import cv2
+    from center_crop import center_crop_box
+    from dense_deployment import PreparedWindows, region_pixels
+    from precision_benchmark import _read_image
+    from quantize_onnx import judgement_region, preprocess
+    from spatial_data import load_semantic_mask
+
+    image = _read_image(path)
+    prep = cfg["preprocessing"]
+    whole = prep.get("whole_image")
+    if whole:
+        region = judgement_region(cfg, image)
+        if region is None:
+            raise ValueError(f"판정 영역보다 작은 민감도 이미지: {path}")
+        pixels = preprocess(cfg, region)[0]
+        width, height = whole["scaled"]
+        cw, ch = whole["region"]
+        crop = {"width": cw, "height": ch}
+    else:
+        pixels = region_pixels(cfg, image)
+        height, width = pixels.shape[1:]
+        crop = prep.get("center_crop")
+    tiles = PreparedWindows(cfg, pixels)
+    labels = np.full(tiles.pixels.shape[1:], 255, np.uint8)
+    if mask is None:
+        labels[:height, :width] = 0
+    else:
+        truth, size = load_semantic_mask(path, mask, cfg["num_classes"])
+        x, y, right, bottom = center_crop_box(size, crop)
+        labels[:height, :width] = cv2.resize(truth[y:bottom, x:right].astype(np.uint8), (width, height),
+                                              interpolation=cv2.INTER_NEAREST_EXACT)
+    return tiles, labels
+
+
+def _logits(session, cfg, tensor):
+    output = (cfg.get("output_names") or [cfg["output_name"]])[0]
+    y = session.run([output], {cfg["input_name"]: tensor})[0]
+    if y.shape != (1, cfg["num_classes"], *tensor.shape[-2:]) or not np.isfinite(y).all():
+        raise ValueError("민감도 측정에는 입력과 같은 크기의 유한한 분할 로짓이 필요합니다.")
+    return y
+
+
+def _select_probes(cfg, paths, masks, reference, progress):
+    """Scan all windows and retain coordinates, not full-sized logits, while ranking."""
+    best_by_class, best_by_image = {}, {}
+    background = None
+    for path in paths:
+        tiles, truth = _probe_windows(cfg, path, masks.get(path))
+        h, w = tiles.shape
+        for i, (y, x) in enumerate(tiles.positions):
+            progress(f"RAMP 결함 타일 탐색 · {path.name} · {i+1}/{len(tiles)}")
+            labels = truth[y:y+h, x:x+w]
+            if path not in masks:
+                prediction = _logits(reference, cfg, tiles[i][2]).argmax(1)[0]
+                labels = np.where(labels == 255, 255, prediction)
+            hist = np.bincount(labels[labels != 255], minlength=cfg["num_classes"])
+            if not hist.sum():
+                continue
+            location = (path, i)
+            for c in np.flatnonzero(hist[1:]) + 1:
+                if c not in best_by_class or hist[c] > best_by_class[c][0]:
+                    best_by_class[c] = (hist[c], location)
+            foreground = int(hist[1:].sum())
+            if not foreground and background is None:
+                background = location
+            if path not in best_by_image or foreground > best_by_image[path][0]:
+                best_by_image[path] = (foreground, location)
+    selected = dict.fromkeys(loc for _, loc in best_by_class.values())
+    if background is not None:
+        selected[background] = None
+    limit = max(4, len(selected))
+    for _, loc in sorted(best_by_image.values(), key=lambda item: -item[0]):
+        if len(selected) >= limit:
+            break
+        selected[loc] = None
+    if not selected:
+        raise ValueError("민감도 폴더에 평가 가능한 픽셀이 없습니다 (255는 무시).")
+    probes, targets, outputs = [], [], []
+    last = None
+    for path, i in sorted(selected):
+        if path != last:
+            tiles, truth = _probe_windows(cfg, path, masks.get(path))
+            last = path
+        y, x, tensor, _ = tiles[i]
+        h, w = tiles.shape
+        logits = _logits(reference, cfg, tensor)
+        labels = truth[None, y:y+h, x:x+w].copy()
+        if path not in masks:
+            labels = np.where(labels == 255, 255, logits.argmax(1)).astype(np.uint8)
+        probes.append(tensor.copy())
+        outputs.append(logits)
+        targets.append(labels)
+    return probes, np.concatenate(targets), outputs
+
+
+def _sensitivity(session, cfg, probes, reference, truth):
+    from segmentation_mixed_precision import balanced_jsd
+
+    classes = cfg["num_classes"]
+    sums = np.zeros(classes, np.float64)
+    counts = np.zeros(classes, np.int64)
+    for tensor, ref, label in zip(probes, reference, truth):
+        out = _logits(session, cfg, tensor)
+        # JSD uses FP64 probability arrays. Bound temporary memory on whole-tray inputs.
+        block = max(1, 262144 // (classes * label.shape[1]))
+        for y in range(0, label.shape[0], block):
+            rows = slice(y, y + block)
+            labels = label[None, rows, :]
+            n = np.bincount(labels[labels != 255], minlength=classes)
+            if n.any():
+                jsd = balanced_jsd(ref[:, :, rows], out[:, :, rows], labels)["class_jsd"]
+                for c in np.flatnonzero(n):
+                    sums[c] += jsd[c] * n[c]
+                counts += n
+    supported = counts > 0
+    return float((sums[supported] / counts[supported]).mean())
+
+
+def _quality(fp32, int8, mixed, names):
+    issues = []
+    for reference, title, tolerance in ((fp32, "FP32", .01), (int8, "INT8", 0)):
+        for base, candidate in zip(reference["per_class"][1:], mixed["per_class"][1:]):
+            c = base["class_id"]
+            label = names[c] if c < len(names) else str(c)
+            if not base["support"]:
+                if title == "FP32":
+                    issues.append(f"{label} 민감도 표본 없음")
+                continue
+            for metric in ("iou", "recall"):
+                delta = candidate[metric] - base[metric]
+                if delta < -tolerance - 1e-12:
+                    issues.append(f"{title} 대비 {label} {metric} {delta*100:+.2f}%p")
+        if mixed["normal_false_positive_pixels"] > reference["normal_false_positive_pixels"]:
+            issues.append(f"{title} 대비 정상 타일 오검 픽셀 증가")
+    return issues
+
+
+def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, progress,
+                     sensitivity_dir=None, sensitivity_mask_dir=None):
+    import onnx
+    from onnxruntime.quantization import QuantFormat, QuantType, quantize_static
+    from quantize_onnx import _set_hw, deployment_images
+    from segmentation_mixed_precision import _session, cluster_policies, segmentation_metrics
+    from spatial_data import semantic_file_index
+
+    base_path = Path(prepare_baseline(fp32_path, cfg, calibration_dir, workspace, test_paths, progress=progress))
+    base = json.loads(base_path.read_text(encoding="utf8"))
+    quant = base["export"]["quantization"]
+    cache = base_path.parent / "ranges.json"
+    if not cache.is_file():
+        raise ValueError("RAMP 보정 캐시 공유에는 해당 기능을 제공하는 ONNX Runtime이 필요합니다 (시험 버전 1.29).")
     root = Path(workspace) / "ramp"
     root.mkdir()
     source = Path(fp32_path).parent / cfg["model_path"]
-    prepared = root / "prepared.onnx"
-    progress("RAMP · FP32 그래프 준비")
-    quant_pre_process(str(source), str(prepared), skip_optimization=True, skip_symbolic_shape=True)
-    graph = onnx.load(str(prepared))
+    flexible = base_path.parent / "prepared.onnx"  # Legacy whole-region INT8 calibrates a flexible graph.
+    graph_path = flexible if flexible.is_file() else source
+    graph = onnx.load(str(graph_path))
     eligible = [n for n in graph.graph.node if n.op_type in ("Conv", "MatMul", "Gemm")]
     nodes = {n.name: n.op_type for n in eligible}
     if (len(nodes) < 2 or "" in nodes or len(nodes) != len(eligible)
             or any(n.op_type in ("DequantizeLinear", "QuantizeLinear") for n in graph.graph.node)):
         raise ValueError("RAMP에는 이름이 고유한 Conv·MatMul·Gemm이 2개 이상 있는 FP32 그래프가 필요합니다.")
     del eligible, graph
-
-    def windows(path):
-        image = _read_image(path)
-        if cfg["preprocessing"].get("whole_image"):
-            from quantize_onnx import judgement_region, preprocess
-            region = judgement_region(cfg, image)
-            if region is None:
-                raise ValueError(f"이미지가 판정 영역보다 작습니다: {path}")
-            return PreparedWindows(cfg, preprocess(cfg, region)[0])
-        return PreparedWindows(cfg, region_pixels(cfg, image))
-
-    # Separate source images for range estimation and ranking. Bound calibration
-    # to four evenly spaced windows per image, keeping full-frame tensors off RAM between reads.
-    probe_count = min(2, len(paths) // 2)
-    indices = []
-    for path in paths[:-probe_count]:
-        n = len(windows(path))
-        indices.extend((path, int(i)) for i in np.linspace(0, n - 1, min(4, n), dtype=int))
-
-    class Reader(CalibrationDataReader):
-        def __init__(self):
-            self.set_range(0, len(indices))
-
-        def __len__(self):
-            return len(indices)
-
-        def set_range(self, start_index, end_index):
-            self.remaining = iter(indices[start_index:end_index])
-            self.last, self.tiles = None, None
-
-        def get_next(self):
-            item = next(self.remaining, None)
-            if item is None:
-                return None
-            path, i = item
-            if path != self.last:
-                progress(f"RAMP · 범위 보정 · {path.name}")
-                self.tiles, self.last = windows(path), path
-            return {cfg["input_name"]: self.tiles[i][2]}
+    probe_dir = Path(sensitivity_dir or calibration_dir)
+    paths = deployment_images(cfg, probe_dir, 16, log=progress)
+    _separate_inputs(paths, test_paths)
+    masks = {}
+    if sensitivity_mask_dir:
+        if probe_dir.resolve() == Path(sensitivity_mask_dir).resolve():
+            raise ValueError("민감도 이미지와 정답 마스크는 서로 다른 폴더를 지정하세요.")
+        index = semantic_file_index(sensitivity_mask_dir)
+        for path in paths:
+            key = path.relative_to(probe_dir).with_suffix("")
+            if key not in index:
+                raise ValueError(f"민감도 정답 마스크 누락: {key}")
+            masks[path] = index[key]
+    fp = _session(source, 2)
+    probes, truth, reference = _select_probes(cfg, paths, masks, fp, progress)
+    del fp
+    label_source = "정답 마스크" if masks else "FP32 예측"
+    progress(f"RAMP · {label_source} 기반 민감도 타일 {len(probes)}개 · 공통 보정 {quant['calibration_tiles']}타일")
 
     def quantize(dest, selected):
-        quantize_static(str(prepared), str(dest), Reader(), quant_format=QuantFormat.QDQ,
+        quantize_static(str(graph_path), str(dest), None, quant_format=QuantFormat.QDQ,
                         op_types_to_quantize=["Conv", "MatMul", "Gemm"], nodes_to_quantize=selected,
                         activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,
-                        calibration_cache_path=root / "ranges.json", extra_options={"CalibStridedMinMax": 1})
-
-    probes = []
-    for path in paths[-probe_count:]:
-        tiles = windows(path)
-        probes.append(tiles[len(tiles) // 2][2].copy())
-        del tiles
-
-    output_name = (cfg.get("output_names") or [cfg["output_name"]])[0]
+                        calibration_cache_path=cache, extra_options={"CalibStridedMinMax": 1})
 
     def evaluate(path):
         session = _session(path, 2)
-        return [session.run([output_name], {cfg["input_name"]: x})[0] for x in probes]
+        return [_logits(session, cfg, tensor) for tensor in probes]
 
-    progress("RAMP · 민감도 측정용 FP32 기준 출력 계산")
-    reference = evaluate(source)
-    labels = [y.argmax(1) for y in reference]
-    if not any(np.any(mask != 0) for mask in labels):
-        progress("RAMP · 민감도 측정용 영상에서 FP32가 배경만 예측했습니다. 결함을 포함한 시험 정답으로 IoU를 확인하세요.")
+    def metrics(outputs):
+        return segmentation_metrics(truth, np.concatenate([y.argmax(1) for y in outputs]), cfg["num_classes"])
+
+    fp_metrics = metrics(reference)
+    all_int8 = metrics(evaluate(base_path.parent / base["model_path"]))
     trial = root / "trial.onnx"
-    progress(f"RAMP · 보정 {len(indices)}개 입력, 민감도 측정 {len(nodes)}개 연산")
-    quantize(trial, list(nodes))  # Populate the range cache for all candidate nodes.
     scores = []
     for i, name in enumerate(nodes, 1):
         progress(f"RAMP 민감도 {i}/{len(nodes)} · {name}")
         quantize(trial, [name])
-        outputs = evaluate(trial)
-        distances = [balanced_jsd(ref, out, label)["balanced_jsd"]
-                     for ref, out, label in zip(reference, outputs, labels)]
-        scores.append({"node": name, "balanced_jsd": float(np.mean(distances))})
-    policies = cluster_policies(scores, ks=(3,))
-    if not policies:
-        raise ValueError("연산 간 민감도 차이가 없어 혼합 정밀도 후보를 만들 수 없습니다.")
-    selected = policies[0]["nodes"]
-    # The DINOv2 deployment experiment keeps spatial convolutions in float.
-    if str(cfg.get("architecture", "")).lower().startswith("dinov2"):
-        selected = [name for name in selected if nodes[name] != "Conv"]
-    if not selected:
-        raise ValueError("민감도 기준을 만족하는 INT8 연산이 없습니다.")
-    progress(f"RAMP · {len(nodes)}개 중 {len(selected)}개 INT8 후보 생성")
+        score = _sensitivity(_session(trial, 2), cfg, probes, reference, truth)
+        scores.append({"node": name, "balanced_jsd": score})
     target = root / "candidate.onnx"
-    quantize(target, selected)
+    best = None
+    candidates = []
+    seen = set()
+    for policy in cluster_policies(scores, ks=(3,)):
+        selected = policy["nodes"]
+        if str(cfg.get("architecture", "")).lower().startswith("dinov2"):
+            selected = [n for n in selected if nodes[n] != "Conv"]
+        if not selected or tuple(selected) in seen:
+            continue
+        seen.add(tuple(selected))
+        progress(f"RAMP · {policy['name']} · INT8 {len(selected)}/{len(nodes)}개 · 후보 품질 비교")
+        quantize(trial, selected)
+        trial_graph = onnx.load(str(trial), load_external_data=False)
+        has_qdq = any(n.op_type == "QuantizeLinear" for n in trial_graph.graph.node)
+        del trial_graph
+        if not has_qdq:
+            progress(f"RAMP · {policy['name']} · 실제 양자화된 연산이 없어 제외")
+            continue
+        result = metrics(evaluate(trial))
+        issues = _quality(fp_metrics, all_int8, result, cfg.get("class_names", ()))
+        candidates.append({"policy": policy["name"], "int8_nodes": len(selected), "metrics": result, "issues": issues})
+        score = (len(issues), -(result["foreground_mean_iou"] or 0), -len(selected))
+        if best is None or score < best[0]:
+            best = score, selected, candidates[-1]
+            trial.replace(target)
+    if best is None:
+        raise ValueError("민감도 차이로 구별할 수 있는 혼합 정밀도 후보가 없습니다.")
+    _, selected, winner = best
     model = onnx.load(str(target))
+    if flexible.is_file():
+        _set_hw(model, cfg["input_height"], cfg["input_width"])
+        onnx.save(model, str(target))
     onnx.checker.check_model(model)
     if not any(n.op_type == "QuantizeLinear" for n in model.graph.node):
         raise ValueError("생성한 후보에 QDQ 양자화 연산이 없습니다.")
+    status = "품질 경고" if winner["issues"] else "선별 기준 통과"
+    quality = f"{label_source} 기준 {status} · 후보 {len(candidates)}개, 민감도 타일 {len(probes)}개"
+    if not fp_metrics["normal_images"]:
+        quality += " · 정상 타일 오검 미검증"
+    if not masks:
+        quality += " · 실제 정확도 미검증"
+    if winner["issues"]:
+        quality += " · " + ", ".join(winner["issues"])
+    progress("RAMP · " + quality)
+    cal_paths = deployment_images(cfg, calibration_dir, 16, log=progress)
+    overlap = len({p.resolve() for p in paths} & {p.resolve() for p in cal_paths})
+    quality += f" · 보정과 겹치는 민감도 이미지 {overlap}장"
     cfg = {**cfg, "model_path": target.name, "verification": "benchmark_only",
            "export": {**cfg.get("export", {}), "precision": "mixed_int8_fp32", "quantization": {
                "policy": "segmentation_layerwise_jsd_kmeans_v1", "nodes_to_quantize": selected,
-               "eligible_nodes": len(nodes), "source_sha256": _sha(source), "selection_labels": "fp32_argmax",
-               "production_accuracy_verified": False}}}
+               "eligible_nodes": len(nodes), **{k: quant[k] for k in (
+                   "range_sha256", "source_sha256", "calibration_tiles", "calibration_images", "reduce_range")},
+               "selection_labels": "ground_truth" if masks else "fp32_argmax",
+               "quality_summary": quality, "selection": {"fp32": fp_metrics, "all_int8": all_int8,
+                   "candidates": candidates, "selected": winner["policy"]}, "production_accuracy_verified": False}}}
     manifest = target.with_suffix(".json")
     manifest.write_text(json.dumps(cfg, ensure_ascii=False, allow_nan=False), encoding="utf8")
     return manifest
+
+
+def comparison_note(ramp, int8):
+    if int8 is None:
+        return "동일 실행기·스레드의 INT8 시험 결과 없음"
+    a, b = ramp.get("calibration", {}), int8.get("calibration", {})
+    fields = ("source_sha256", "range_sha256", "reduce_range")
+    if any(a.get(key) is None or b.get(key) is None for key in fields):
+        notes = ["INT8·RAMP 보정 조건 확인 불가 (기존 JSON에 기록 없음)"]
+    elif all(a[k] == b[k] for k in fields):
+        notes = ["INT8·RAMP 동일 모델·보정 범위"]
+    else:
+        notes = ["주의 · INT8·RAMP 기준 모델 또는 보정 조건 다름"]
+    if not ramp.get("gt_images") or not int8.get("gt_images"):
+        notes.append("시험 정답 IoU 미측정")
+    else:
+        lower = []
+        for name, iou in int8["class_iou"].items():
+            other = ramp["class_iou"].get(name)
+            if other is not None and other < iou:
+                lower.append(f"{name} {(other-iou)*100:+.2f}%p")
+        if lower:
+            notes.append("시험 정답 경고 · INT8 대비 IoU 하락 " + ", ".join(lower))
+        elif ramp.get("foreground_miou") is None or int8.get("foreground_miou") is None:
+            notes.append("시험 정답 전경 IoU 비교 불가")
+        elif ramp["foreground_miou"] < int8["foreground_miou"]:
+            notes.append("시험 정답 경고 · INT8 대비 전경 mIoU 하락")
+        else:
+            notes.append("시험에서 비교 가능한 클래스의 IoU 하락 없음")
+    return " · ".join(notes)

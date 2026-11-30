@@ -86,7 +86,7 @@ def test_export_button_builds_and_measures_ramp(tiny_seg, monkeypatch):
     def compare(dialog):
         assert dialog.fp32.text() == str(tiny_seg) and dialog.run_ramp.isEnabled()
         assert not dialog.run_ramp.isChecked()
-        dialog.run_int8.setChecked(False)
+        dialog.run_int8.setChecked(True)
         dialog.run_fp16.setChecked(False)
         dialog.run_ramp.setChecked(True)
         assert dialog.calibration.isEnabled() and dialog.calibration.text() == project.data.train_dir
@@ -108,8 +108,10 @@ def test_export_button_builds_and_measures_ramp(tiny_seg, monkeypatch):
         report = Path(dialog.report_path)
         assert report.parent == tiny_seg.parent
         html = report.read_text(encoding="utf-8")
-        assert "ONNX Runtime RAMP" in html and "crack" in html and "합성곱" in html
-        assert "연산별 시간 미확인" not in html
+        assert "ONNX Runtime RAMP" in html and "crack" in html and "Conv" in html
+        assert "INT8·RAMP 동일 모델·보정 범위" in html
+        assert "FP32 예측" in html and "실제 정확도 미검증" in html
+        assert "후보별 IoU·재현율" in html
         for row in range(dialog.table.rowCount()):
             gt = dialog.table.item(row, 9)
             captured.append((dialog.table.item(row, 1).text(), dialog.table.item(row, 2).text()))
@@ -119,7 +121,7 @@ def test_export_button_builds_and_measures_ramp(tiny_seg, monkeypatch):
         widget.set_project(project)
         widget.output_edit.setText(str(root / "model.onnx"))
         widget._open_precision_benchmark()
-        assert captured == [(p, n) for p in ("FP32", "RAMP") for n in ("1", "2")]
+        assert captured == [(p, n) for p in ("FP32", "INT8", "RAMP") for n in ("1", "2")]
         assert original == (root / "model.onnx").read_bytes()
         assert not (root / "ramp").exists()
     finally:
@@ -201,3 +203,99 @@ def test_openvino_profiling_has_executed_kernels(tiny_seg):
                                 warmup=0, repeats=1, profile_operators=True)
     assert row["status"] == "완료" and row["operator_ms"], row
     assert any("Convolution" in key and "(" in key for key in row["operator_ms"])
+
+
+def test_shared_ranges_use_all_windows_and_external_export_matches(tiny_seg):
+    from benchmark_ramp import prepare_baseline, create_candidate
+    from quantize_onnx import quantize_segment
+    root = tiny_seg.parent
+    cfg = json.loads(tiny_seg.read_text())
+    test = list((root / "testing").glob("*.png"))
+    log = []
+    baseline = prepare_baseline(tiny_seg, cfg, root / "training", root, test, progress=log.append)
+    ranges = baseline.parent / "ranges.json"
+    original = (ranges.read_bytes(), ranges.stat().st_mtime_ns)
+    def quant(path):
+        return json.loads(path.read_text())["export"]["quantization"]
+    int8 = quant(baseline)
+    # 52x65 inputs produce 2x3 windows, including the off-centre windows previously discarded.
+    assert (int8["calibration_images"], int8["calibration_tiles"]) == (2, 12)
+    external = quant(quantize_segment(tiny_seg, root / "training", output_json=root / "external.json", log=log.append))
+    assert external["range_sha256"] == int8["range_sha256"]
+    val = root / "val"
+    gt = root / "val_gt"
+    val.mkdir()
+    gt.mkdir()
+    for p in (root / "training").glob("*.png"):
+        # Separate held-out images, with labelled defects far from the middle tile.
+        mask = np.zeros((52, 65), np.uint8)
+        mask[0:5, 0:5] = 1
+        image = 255 - np.asarray(Image.open(p))
+        Image.fromarray(image).save(val / p.name)
+        Image.fromarray(mask).save(gt / p.name)
+    mixed = quant(create_candidate(tiny_seg, cfg, root / "training", root, test, progress=log.append,
+                                   sensitivity_dir=val, sensitivity_mask_dir=gt))
+    assert original == (ranges.read_bytes(), ranges.stat().st_mtime_ns)
+    assert mixed["range_sha256"] == int8["range_sha256"] and mixed["calibration_tiles"] == 12
+    assert mixed["selection_labels"] == "ground_truth"
+    select = mixed["selection"]
+    assert select["fp32"]["per_class"][1]["support"] > 0
+    assert len(select["candidates"]) >= 1 and select["selected"] in [c["policy"] for c in select["candidates"]]
+    assert "보정과 겹치는 민감도 이미지 0장" in mixed["quality_summary"]
+
+
+def test_probe_masks_follow_scale_crop_and_padding(tiny_seg):
+    from benchmark_ramp import _probe_windows
+    root = tiny_seg.parent
+    image = root/"edge.png"
+    mask = root/"labels.png"
+    Image.fromarray(np.zeros((48, 64, 3), np.uint8)).save(image)
+    truth = np.zeros((48, 64), np.uint8)
+    truth[4:8, 8:12] = 1
+    Image.fromarray(truth).save(mask)
+    cfg = json.loads(tiny_seg.read_text())
+    cfg["preprocessing"]["center_crop"] = {"width": 48, "height": 40}
+    cfg["preprocessing"]["tiling"]["scale"] = .5
+    tiles, valid = _probe_windows(cfg, image, mask)
+    assert len(tiles) == 1 and valid.shape == (32,32)
+    assert np.all(valid[:2,:2] == 1) and np.sum(valid == 1) == 4
+    assert (valid[20:]==255).all() and (valid[:,24:]==255).all()
+    cfg["preprocessing"]["whole_image"] = {"scaled":[24,20],"region":[48,40]}
+    _, whole = _probe_windows(cfg, image, mask)
+    np.testing.assert_array_equal(whole, valid)
+
+
+def test_probe_selection_excludes_test_images_and_requires_supplied_truth(tiny_seg):
+    from benchmark_ramp import create_candidate
+    cfg = json.loads(tiny_seg.read_text())
+    root = tiny_seg.parent
+    for i, (folder, masks, error) in enumerate([
+        ("testing", None, "겹치지"),
+        ("training", root/"masks", "마스크 누락"),
+    ]):
+        target = root / f"run{i}"
+        target.mkdir()
+        with pytest.raises(ValueError, match=error):
+            create_candidate(tiny_seg, cfg, root/"training", target, list((root/"testing").glob("*.png")),
+                             sensitivity_dir=root/folder, sensitivity_mask_dir=masks, progress=lambda msg:None)
+
+
+def test_warn_on_class_regression_despite_improved_mean_and_unknown_calibration():
+    from benchmark_ramp import _quality, comparison_note
+    def metrics(iou, recall, fp):
+        return {"per_class": [{}, {"class_id":1, "support":10, "iou":iou, "recall":recall}],
+                "normal_false_positive_pixels":fp}
+    problems = _quality(metrics(.9, .8, 3), metrics(.88, .83, 2), metrics(.895, .82, 3), ["bg","crack"])
+    assert sum("INT8" in issue for issue in problems) == 2 and not any("FP32" in issue for issue in problems)
+    ramp = {"gt_images":2, "class_iou":{"f":.9, "c":.3}, "foreground_miou":.6}
+    full = {"gt_images":2, "class_iou":{"f":.45, "c":.5}, "foreground_miou":.475}
+    note = comparison_note(ramp, full)
+    assert "확인 불가" in note and "c -20.00%p" in note
+
+
+def test_ignore_padding_never_counts_as_normal_false_positive():
+    from segmentation_mixed_precision import segmentation_metrics
+    truth = np.array([[[0, 255]], [[255, 255]]], dtype=np.uint8)
+    estimated = np.array([[[0, 1]], [[1, 1]]], dtype=np.uint8)
+    metrics = segmentation_metrics(truth, estimated, 2)
+    assert metrics["normal_images"] == 1 and metrics["normal_false_positive_pixels"] == 0

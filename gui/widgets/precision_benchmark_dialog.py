@@ -125,8 +125,13 @@ class PrecisionBenchmarkDialog(QDialog):
         self.masks, self.mask_row = self._path_row(form, "시험 정답 마스크 (선택)", "",
             "시험 이미지와 상대 경로·이름이 같은 클래스 번호 마스크 폴더", folder=True)
         self.calibration, self.calibration_row = self._path_row(
-            form, "보정 이미지 폴더", calibration_dir, "RAMP 생성 시 시험 이미지와 별도의 보정 이미지 2장 이상", folder=True,
+            form, "보정 이미지 폴더", calibration_dir, "시험과 별도의 이미지 · INT8과 RAMP 임시 생성 시 범위 공유", folder=True,
         )
+        self.sensitivity, self.sensitivity_row = self._path_row(
+            form, "RAMP 민감도 이미지 (선택)", "", "검증 이미지 권장 · 비우면 보정 이미지 사용", folder=True)
+        self.sensitivity_masks, self.sensitivity_mask_row = self._path_row(
+            form, "RAMP 민감도 정답 마스크 (선택)", "", "민감도 이미지와 같은 상대 경로·이름 · 비우면 FP32 예측 사용", folder=True)
+        self.ramp.textChanged.connect(self._update_precision_fields)
         self.run_fp16.toggled.connect(fp16_row.setEnabled)
         self.run_int8.toggled.connect(int8_row.setEnabled)
         self.run_ramp.toggled.connect(self._update_precision_fields)
@@ -233,6 +238,9 @@ class PrecisionBenchmarkDialog(QDialog):
 
     def _update_precision_fields(self):
         self.ramp_row.setEnabled(self.run_ramp.isChecked())
+        generating = self.run_ramp.isChecked() and not self.ramp.text().strip()
+        self.sensitivity_row.setEnabled(generating)
+        self.sensitivity_mask_row.setEnabled(generating)
         self.calibration_row.setEnabled(self.run_int8.isChecked() or self.run_ramp.isChecked())
 
     @staticmethod
@@ -292,6 +300,11 @@ class PrecisionBenchmarkDialog(QDialog):
                 raise ValueError("시험 이미지 폴더를 선택하세요.")
             if mask_dir and not Path(mask_dir).is_dir():
                 raise ValueError("정답 마스크 폴더를 확인하세요.")
+            sensitivity = self.sensitivity.text().strip() if run_ramp and not ramp_path else ""
+            sensitivity_masks = self.sensitivity_masks.text().strip() if run_ramp and not ramp_path else ""
+            for folder in (sensitivity, sensitivity_masks):
+                if folder and not Path(folder).is_dir():
+                    raise ValueError(f"민감도 이미지·마스크 폴더를 확인하세요: {folder}")
             needs_calibration = (self.run_int8.isChecked() and not int8_path) or (run_ramp and not ramp_path)
             calibration_dir = self.calibration.text().strip() if needs_calibration else ""
             if run_ramp and not ramp_path and not calibration_dir:
@@ -306,6 +319,7 @@ class PrecisionBenchmarkDialog(QDialog):
             "backends": tuple(self.backend.currentData()),
             "fp16_path": fp16_path or None, "int8_path": int8_path or None,
             "run_ramp": run_ramp, "ramp_path": ramp_path or None, "mask_dir": mask_dir or None,
+            "sensitivity_dir": sensitivity or None, "sensitivity_mask_dir": sensitivity_masks or None,
             "calibration_dir": calibration_dir or None,
             "run_fp16": self.run_fp16.isChecked(), "run_int8": self.run_int8.isChecked(),
             "image_count": self.image_count.value(), "repeats": self.repeats.value(), "warmup": self.warmup.value(),
@@ -371,12 +385,19 @@ class PrecisionBenchmarkDialog(QDialog):
             str(row.get("comparison") or "—"), row["status"],
             f"{row['foreground_miou']:.2%}" if row.get("foreground_miou") is not None else "—",
         )
+        if row.get("ramp_comparison"):
+            text = " · ".join(filter(None, (row.get("ramp_selection"), row["ramp_comparison"])))
+            self.log.appendPlainText(text)
+            label = "품질·보정 경고" if "경고" in text or "주의" in text else "RAMP 비교"
+            values = (*values[:7], values[7] + " · " + label, *values[8:])
         for column, value in enumerate(values):
             cell = QTableWidgetItem(value)
             if column == 9 and row.get("gt_images"):
                 details = [f"시험 정답 {row['gt_images']}장 · 배경 및 무시 픽셀 제외"]
                 details.extend(f"{name}  {iou:.2%}" for name, iou in row["class_iou"].items())
                 cell.setToolTip("\n".join(details))
+            elif column == 7 and row.get("ramp_comparison"):
+                cell.setToolTip(text)
             elif row.get("detail"):
                 cell.setToolTip(row["detail"])
             self.table.setItem(index, column, cell)

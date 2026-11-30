@@ -31,8 +31,9 @@ def segmentation_metrics(expected, predicted, classes):
         rows.append({"class_id":c, "support":support, "predicted_pixels":prediction,
                      "iou":tp/union if union else None, "recall":tp/support if support else None})
     fg = [r["iou"] for r in rows[1:] if r["support"] > 0]
-    normal = np.all(expected.reshape(expected.shape[0], -1) == 0, axis=1) if expected.ndim == 3 else []
-    normal_pred = predicted[normal] if len(normal) else np.empty(0)
+    normal = (np.all((expected == 0) | ~valid, axis=(1, 2)) & np.any(valid, axis=(1, 2))
+              if expected.ndim == 3 else [])
+    normal_pred = np.where(valid[normal], predicted[normal], 0) if len(normal) else np.empty(0)
     return {"per_class": rows, "foreground_mean_iou":float(np.mean(fg)) if fg else None,
             "normal_images":int(np.sum(normal)),
             "normal_images_with_any_fp":int(np.any(normal_pred.reshape(len(normal_pred), -1) != 0, axis=1).sum()) if len(normal_pred) else 0,

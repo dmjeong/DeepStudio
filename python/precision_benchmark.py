@@ -541,6 +541,13 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
         metadata = {"foreground_miou": float(np.mean(list(by_class.values()))) if by_class else None,
                    "class_iou": by_class, "gt_images": len(paths)}
     quant = cfg.get("export", {}).get("quantization") or {}
+    if cfg["task"] == "segment" and quant:
+        metadata["calibration"] = {key: quant.get(key) for key in (
+            "calibration_images", "calibration_tiles", "range_sha256", "source_sha256", "reduce_range")}
+        if quant.get("quality_summary"):
+            metadata["ramp_selection"] = quant["quality_summary"]
+            metadata["ramp_candidates"] = quant.get("selection")
+            metadata["class_names"] = cfg.get("class_names", [])
     if isinstance(quant.get("nodes_to_quantize"), list) and isinstance(quant.get("eligible_nodes"), int):
         metadata["quantized_ops"] = [len(quant["nodes_to_quantize"]), quant["eligible_nodes"]]
     return {
@@ -610,7 +617,7 @@ def _prepare_precision(precision, fp32_path, reference, calibration_dir, output,
 
 def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp16_path=None, int8_path=None,
                          ramp_path=None, run_ramp=False, mask_dir=None, calibration_dir=None, run_fp16=True, run_int8=True,
-                         image_count=5, repeats=2, warmup=2,
+                         sensitivity_dir=None, sensitivity_mask_dir=None, image_count=5, repeats=2, warmup=2,
                          backends=("onnxruntime",), log=print, cancelled=lambda: False, on_row=None,
                          stage_timeout=None, workspace=None, profile_operators=False):
     """Benchmark one image at a time, optionally supervising each native operation in a worker."""
@@ -646,6 +653,7 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
         gt_paths = [index[key] for key in keys]
         metric_options["mask_paths"] = gt_paths
     rows, baselines = [], {}
+    int8_results = {}
 
     def record(row):
         rows.append(row)
@@ -675,7 +683,12 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                 if precision == "ramp" and not path:
                     from benchmark_ramp import create_candidate
                     path = run_step(create_candidate, fp32_path, reference, calibration_dir, temporary, paths,
-                                    stage="RAMP 임시 후보 준비", progress=log)
+                                    stage="RAMP 임시 후보 준비", progress=log, sensitivity_dir=sensitivity_dir,
+                                    sensitivity_mask_dir=sensitivity_mask_dir)
+                elif precision == "int8" and not path and run_ramp and not ramp_path:
+                    from benchmark_ramp import prepare_baseline
+                    path = run_step(prepare_baseline, fp32_path, reference, calibration_dir, temporary, paths,
+                                    stage="INT8·RAMP 공통 범위 보정 중", progress=log)
                 elif not path:
                     stage = "FP16 비교용 그래프 변환 중" if precision == "float16" else "INT8 보정 및 검증 중"
                     path = run_step(_prepare_precision, precision, fp32_path, reference, calibration_dir, temporary,
@@ -718,6 +731,12 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                         if cfg.get("export", {}).get("quantization", {}).get("comparison", {}).get("deployment_check_error"):
                             result["detail"] += " · INT8 배포 검증 미통과 (임시 비교)"
                         row.update(result, status="완료")
+                        if label == "INT8":
+                            int8_results[backend, threads] = row
+                        elif label == "RAMP":
+                            from benchmark_ramp import comparison_note
+                            row["ramp_comparison"] = comparison_note(row, int8_results.get((backend, threads)))
+                            log(f"{title} · {row['ramp_comparison']}")
                     except Exception as error:
                         if cancelled():
                             return rows
