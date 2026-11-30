@@ -291,7 +291,7 @@ def collect_images(directory, class_names):
 def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                           opset, dynamic_batch, log):
     import onnxruntime as ort
-    from efficientnet import prepare_for_inference
+    from efficientnet import prepare_for_inference, prepare_native_bn_export, prepare_spatial_mean_export
     from export_onnx import export_to_onnx, create_inference_config
     from onnx_classifier import ImageClassifier
     from onnx_session import cpu_session_options
@@ -330,17 +330,36 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
             self.last_logits = self.session.run(None, {self.input_name: tensor})[0]
             return self.last_logits
 
-    candidate_models = [("fused_fp32", prepare_for_inference(reference)), ("unfused_fp32", reference)]
+    fused = prepare_for_inference(reference)
+    def candidates():
+        yield "fused_fp32", fused
+        yield "unfused_fp32", reference
+        if winner is None:
+            log("기존 FP32 후보 실패 · 공간 평균을 가로·세로로 나누어 원본 체크포인트와 재검증합니다.")
+            yield "spatial_mean_fused_fp32", prepare_spatial_mean_export(fused)
+        if winner is None:
+            yield "spatial_mean_unfused_fp32", prepare_spatial_mean_export(reference)
+        if winner is None:
+            native = prepare_native_bn_export(reference, emulate_fma=True)
+            yield "spatial_mean_native_bn_fp32", prepare_spatial_mean_export(native)
+
     available_threads = max(1, torch.get_num_threads())
     profiles = [(level, threads) for level in ("all", "basic", "disabled")
                 for threads in dict.fromkeys((min(4, available_threads), min(2, available_threads), 1))]
     attempts, winner, best_key = [], None, (True, float("inf"))
     best_path = Path(path).with_name(".validated-fp32.onnx")
-    for graph, candidate in candidate_models:
-        export_to_onnx(candidate, dummy, path, opset, dynamic_batch, constant_folding=graph == "fused_fp32")
+    for graph, candidate in candidates():
+        try:
+            export_to_onnx(candidate, dummy, path, opset, dynamic_batch,
+                           constant_folding=graph in {"fused_fp32", "spatial_mean_fused_fp32"})
+        except Exception as exc:
+            attempts.append({"graph": graph, "passed": False, "checking": "graph_export",
+                             "reason": str(exc), "real_images_checked": 0})
+            log(f"FP32 그래프 생성 실패 {graph}: {exc}")
+            continue
         for level, threads in profiles:
             settings = {"graph_optimization_level": level, "num_threads": threads}
-            row = {"graph": graph, **settings, "passed": False}
+            row = {"graph": graph, **settings, "passed": False, "real_images_checked": 0}
             runtime = None
             try:
                 runtime = Runtime(config)
@@ -361,6 +380,7 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                     if hashlib.sha256(pixels.tobytes()).hexdigest() != hashes[index]:
                         raise ValueError("검증 중 이미지가 변경되었습니다")
                     result = runtime.predict_rgb(pixels)
+                    row["real_images_checked"] += 1
                     detail = compare_classification(expected[index], runtime.last_logits)
                     probability_error = max(probability_error, detail["max_probability_error"])
                     logit_error = max(logit_error, detail["max_logit_error"])
@@ -378,14 +398,18 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                 log(f"FP32 후보 {graph}/{level}/{threads}T: 모든 이미지 판정 일치, 전체 처리 중앙값 {median:.2f}ms / p95 {p95:.2f}ms")
             except Exception as exc:
                 row["reason"] = str(exc)
-                log(f"FP32 후보 제외 {graph}/{level}/{threads}T: {exc}")
+                checking = row.get("checking", "세션 초기화")
+                label = "합성 균일 입력(zero)" if checking == "zero" else checking
+                log(f"FP32 후보 제외 {graph}/{level}/{threads}T · 입력 {label} · "
+                    f"실제 이미지 검사 {row['real_images_checked']}/{len(files)}장: {exc}")
             finally:
                 runtime = None  # Do not keep idle ORT thread pools alive while profiling.
                 attempts.append(row)
     if winner is None:
         best_path.unlink(missing_ok=True)
+        checked = max((row["real_images_checked"] for row in attempts), default=0)
         raise ClassificationValidationError(
-            "실제 이미지 분류 검증을 통과한 FP32 후보가 없습니다. 전체 FP64로 자동 전환하지 않습니다.",
+            f"실제 이미지 분류 검증을 통과한 FP32 후보가 없습니다. 후보당 실제 이미지 검사 최대 {checked}/{len(files)}장.",
             attempts, policy="classification_dataset_v1", image_count=len(files))
     graph, model, settings, result = winner
     shutil.copyfile(best_path, path)

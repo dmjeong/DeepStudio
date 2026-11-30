@@ -338,3 +338,47 @@ def test_web_export_worker_rejects_missing_validation_corpus(tmp_path):
         with pytest.raises(ValueError, match="비교 경로"):
             export(context, {"weights": "model.pt", "output": "model.onnx", "dataset_validation": True})
         exporter.assert_not_called()
+
+
+def test_large_uniform_input_pooling_matches_pytorch_after_separable_reduction(tmp_path):
+    import onnxruntime as ort
+    from efficientnet import _SpatialMeanFP32
+    # First SE grid of the reported 1500 x 3450 RGB input (ceil/2).
+    x = torch.tensor([.1234567, 1.17603, -.87632]).view(1, 3, 1, 1).expand(1, 3, 750, 1725).contiguous()
+    expected = torch.nn.functional.adaptive_avg_pool2d(x, 1).numpy()
+    path = tmp_path/"mean.onnx"
+    export_onnx.export_to_onnx(_SpatialMeanFP32().eval(), x, path, 17, False)
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    np.testing.assert_allclose(session.run(None, {"input_image": x.numpy()})[0], expected, atol=1e-5, rtol=1e-6)
+
+
+def test_real_corpus_retries_spatial_mean_after_uniform_probe_failure(tmp_path, monkeypatch):
+    import onnx
+    import onnxruntime as ort
+    images = tmp_path/"val"
+    images.mkdir()
+    cv2.imwrite(str(images/"real.png"), np.full((48,64), 17, np.uint8))
+    model=EfficientNet(num_classes=2).eval()
+    with torch.no_grad():
+        model.classifier[1].bias.copy_(torch.tensor([2., -2.]))
+    checkpoint = make_checkpoint_metadata("classify", 2, ["a","b"], (48,64), 1)
+    checkpoint.update(engine="efficientnet", model_config=model.checkpoint_config(), model_state_dict=model.state_dict())
+    pt = tmp_path/"model.pt"
+    torch.save(checkpoint, pt)
+    real_session = ort.InferenceSession
+    def simulate_uniform_mismatch(path, *args, **kwargs):
+        session=real_session(path, *args, **kwargs)
+        if any(n.op_type=="GlobalAveragePool" for n in onnx.load(str(path)).graph.node):
+            run = session.run
+            def predict(names, feed):
+                values = run(names, feed)
+                if not np.any(next(iter(feed.values()))):
+                    return [values[0][:, ::-1]]
+                return values
+            session.run = predict
+        return session
+    monkeypatch.setattr(ort,"InferenceSession",simulate_uniform_mismatch)
+    result=export_onnx.export_checkpoint(pt,tmp_path/"model.onnx",validation_dir=images,log=lambda s:None)
+    report=result["classification_validation"]
+    assert report["selected"]["graph"]=="spatial_mean_fused_fp32" and report["selected"]["real_images_checked"]==1
+    assert all(row["checking"]=="zero" and row["real_images_checked"]==0 for row in report["attempts"] if not row["passed"])

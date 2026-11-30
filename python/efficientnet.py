@@ -287,6 +287,23 @@ def prepare_for_inference(model, *, channels_last=False):
     return optimized
 
 
+class _SpatialMeanFP32(nn.Module):
+    def forward(self, x):
+        # Two short reductions avoid summing millions of similar FP32 values in one pass.
+        return x.mean(dim=3, keepdim=True).mean(dim=2, keepdim=True)
+
+
+def prepare_spatial_mean_export(model):
+    candidate = copy.deepcopy(model).cpu().float().eval()
+    for module in candidate.modules():
+        if isinstance(getattr(module, "avgpool", None), nn.AdaptiveAvgPool2d):
+            if module.avgpool.output_size in (1, (1, 1)):
+                module.avgpool = _SpatialMeanFP32()
+    candidate.inference_optimization = {**getattr(candidate, "inference_optimization", {}),
+                                        "spatial_average": "width_then_height_fp32"}
+    return candidate
+
+
 class _NativeAffineExportBatchNorm(nn.Module):
     """Freeze PyTorch's evaluation BN coefficients instead of recomputing in ORT.
 
