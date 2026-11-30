@@ -1,94 +1,28 @@
-	if (tVisPara.bUseAI)
-	{
-		double dms = .3f;
-		const int worker = omp_get_thread_num();
-		auto& context = *contexts[worker];
-		auto start = std::chrono::high_resolution_clock::now();
-#pragma omp parallel for
-		for (int y = 0; y < TrayInfo.nSlotNumY; y++)
-			for (int x = 0; x < TrayInfo.nSlotNumX; x++)
-			{
-				//if (lpCIB3DSlotResult->nStatus[y][x] != TRAY_DEFECT_SHIFTCHIP)
-				//	continue;
+체크포인트 및 ONNX 의존성 로드
+내보내기 시작: efficientnet
+추론 최적화: {'conv_bn_fused': 69, 'channels_last': False}
+분류 검증 입력: 0~255 픽셀 생성 후 체크포인트의 정규화 적용 (이미지 범위 보존)
+ONNX 그래프 생성: opset=17, 입력=(1, 3, 1500, 3450)
+실제 이미지 ONNX 출력 검증: 27장. PyTorch·ONNX 판정 일치·확률 오차 0.1%p 이하 검사
+FP32 후보 제외 fused_fp32/all/4T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 fused_fp32/all/2T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 fused_fp32/all/1T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 fused_fp32/basic/4T: 분류 확률 차이 초과: 0.02604943 > 0.001
+FP32 후보 제외 fused_fp32/basic/2T: 분류 확률 차이 초과: 0.026049255 > 0.001
+FP32 후보 제외 fused_fp32/basic/1T: 분류 확률 차이 초과: 0.026049255 > 0.001
+FP32 후보 제외 fused_fp32/disabled/4T: 분류 확률 차이 초과: 0.02604943 > 0.001
+FP32 후보 제외 fused_fp32/disabled/2T: 분류 확률 차이 초과: 0.026049255 > 0.001
+FP32 후보 제외 fused_fp32/disabled/1T: 분류 확률 차이 초과: 0.026049255 > 0.001
+FP32 후보 제외 unfused_fp32/all/4T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 unfused_fp32/all/2T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 unfused_fp32/all/1T: 분류 판정 불일치: PyTorch=[0], ONNX=[1]
+FP32 후보 제외 unfused_fp32/basic/4T: 분류 확률 차이 초과: 0.026333781 > 0.001
+FP32 후보 제외 unfused_fp32/basic/2T: 분류 확률 차이 초과: 0.026334305 > 0.001
+FP32 후보 제외 unfused_fp32/basic/1T: 분류 확률 차이 초과: 0.026334305 > 0.001
+FP32 후보 제외 unfused_fp32/disabled/4T: 분류 확률 차이 초과: 0.026097634 > 0.001
+FP32 후보 제외 unfused_fp32/disabled/2T: 분류 확률 차이 초과: 0.026097809 > 0.001
+FP32 후보 제외 unfused_fp32/disabled/1T: 분류 확률 차이 초과: 0.026097809 > 0.001
+내보내기 진단 저장: D:\DeepStudioV2\PROJ\Classification\261110\BinaryWhole\exports\model_classify.export-error.json
 
-				int nCx = 0, nCy = 0;
-				// Set Socket Center to ROI
-				if (bUseCenterCompensated)
-				{
-					nCx = (int)lpCIB3DSlotResult->fSocketCenterSX[y][x] - roiSocket[y][x].GetWidth() / 2;
-					nCy = (int)lpCIB3DSlotResult->fSocketCenterSY[y][x] - roiSocket[y][x].GetHeight() / 2;
-				}
-				else
-				{
-					nCx = (int)lpCIB3DSlotResult->fSocketCenterSX[y][x] - roiSocket[y][x].GetWidth() / 2;
-					nCy = (int)lpCIB3DSlotResult->fSocketCenterSY[y][x] - roiSocket[y][x].GetHeight() / 2;
-				}
-				roiSocket[y][x].SetOrgX(nCx);
-				roiSocket[y][x].SetOrgY(nCy);
-
-				auto result = Infer(context, roiSocket[y][x]);
-				string s_name = result.class_name;
-				dms += result.inference_ms;
-
-				CString sname = "", sorg = "shift to ", sinfer = "";
-				if (s_name == "normal")
-				{
-					if (result.confidence > 0.6 && SYS_CFG.IsCLSUse()) {
-
-						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_GOOD;
-						sinfer = "normal";
-						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> good"), x, y);
-					}
-					else {
-						sinfer = "normal_under";
-						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
-					}
-
-				}
-				else if (s_name == "shift")
-				{
-					if (SYS_CFG.IsCLSUse()) {
-
-						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_SHIFTCHIP;
-						sinfer = "shift";
-						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
-					}
-				}
-				else if (s_name == "empty")
-				{
-					//lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_NOCHIP;
-					sinfer = "empty";
-					sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-					SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-					VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> empty"), x, y);
-				}
-				else
-				{
-					if (result.confidence > 0.6 && SYS_CFG.IsCLSUse()) {
-
-						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_DOUBLECHIP;
-						sinfer = "double";
-						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> double"), x, y);
-					}
-					else {
-						sinfer = "double_under";
-						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
-						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
-						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
-					}
-				}
-			}
-
-		auto end = std::chrono::high_resolution_clock::now();
-		auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-		VIS_CIB_3D(_T("[DEEP] Deep Learing Inference Total Time(series process) : %.3fms;"), dms);
-		VIS_CIB_3D(_T("[DEEP] Deep Learing Inference Total Time(parallel process) : %dms;"), duration);
-	}
+오류: ONNX 내보내기 실패: 실제 이미지 분류 검증을 통과한 FP32 후보가 없습니다. 전체 FP64로 자동 전환하지 않습니다. 입력=zero: 분류 판정 불일치: PyTorch=[0], ONNX=[1] | 입력=zero: 분류 확률 차이 초과: 0.02604943 > 0.001 | 입력=zero: 분류 확률 차이 초과: 0.026049255 > 0.001 (후보 18개 상세 결과는 진단 JSON에 기록)
+상세 진단 파일: D:\DeepStudioV2\PROJ\Classification\261110\BinaryWhole\exports\model_classify.export-error.json
