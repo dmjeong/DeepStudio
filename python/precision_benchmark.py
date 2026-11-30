@@ -189,56 +189,6 @@ def _classification_tensors(cfg, image):
         yield _tensor(cfg, pixels)
 
 
-def _classification_int8(fp32_path, cfg, calibration_dir, workspace, cancelled, log):
-    """Build one temporary QDQ graph used unchanged by both CPU runtimes."""
-    import onnx
-    from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
-    from quantize_onnx import deployment_images
-
-    paths = deployment_images(cfg, calibration_dir, 16, log=log)
-    source = Path(fp32_path).parent / cfg["model_path"]
-    target = workspace / "benchmark-classification-int8.onnx"
-    model = onnx.load(source)
-    if (any(node.op_type in {"QuantizeLinear", "DequantizeLinear"} for node in model.graph.node)
-            or any(initializer.data_type in {onnx.TensorProto.FLOAT16, onnx.TensorProto.DOUBLE}
-                   for initializer in model.graph.initializer)):
-        raise ValueError("분류 INT8 변환에는 FP32 원본 그래프가 필요합니다.")
-    if len(model.graph.input) != 1 or model.graph.input[0].name != cfg["input_name"]:
-        raise ValueError("분류 ONNX와 JSON의 입력 이름이 다릅니다.")
-
-    class Reader(CalibrationDataReader):
-        def __init__(self):
-            self.rewind()
-
-        def _inputs(self):
-            for index, path in enumerate(paths, 1):
-                if cancelled():
-                    raise InterruptedError("INT8 보정을 취소했습니다.")
-                log(f"분류 INT8 보정 · 이미지 {index}/{len(paths)}")
-                for tensor in _classification_tensors(cfg, _read_image(path)):
-                    yield {cfg["input_name"]: tensor}
-
-        def rewind(self):
-            self.inputs = self._inputs()
-
-        def get_next(self):
-            return next(self.inputs, None)
-
-    del model
-    quantize_static(str(source), str(target), Reader(), quant_format=QuantFormat.QDQ,
-                    activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,
-                    op_types_to_quantize=["Conv", "Gemm", "MatMul"])
-    quantized = onnx.load(target)
-    onnx.checker.check_model(quantized)
-    if not any(node.op_type == "QuantizeLinear" for node in quantized.graph.node):
-        raise ValueError("분류 모델에서 INT8로 변환된 연산이 없습니다.")
-    result = {**cfg, "model_path": target.name, "verification": "benchmark_only",
-              "export": {**cfg.get("export", {}), "precision": "int8"}}
-    manifest = target.with_suffix(".json")
-    manifest.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-    return manifest
-
-
 class _OpenVINOSession:
     def __init__(self, model_path, input_name, output_names, shape, threads, *, profiling=False):
         try:
@@ -494,7 +444,7 @@ def _summarize(cfg, comparisons):
 
 
 def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, baseline, cache, progress,
-             cancelled=lambda: False, mask_paths=None):
+             cancelled=lambda: False, mask_paths=None, class_labels=None):
     runner = _Runner(path, cfg, threads, backend)
     total_ms, model_ms, comparisons = [], [], []
     for index in range(warmup):
@@ -503,6 +453,7 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
         source = paths[index % len(paths)]
         progress(f"워밍업 {index + 1}/{warmup} · {source.name}")
         runner.predict(source)
+    correct = 0
     outputs = [] if reference else None
     matrix = None
     if mask_paths is not None:
@@ -518,6 +469,8 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
             total_ms.append((perf_counter() - started) * 1000)
             model_ms.append(runner.model_seconds * 1000)
             if repeat == 0:
+                if class_labels and class_labels[index] is not None:
+                    correct += int(prediction[0] == class_labels[index])
                 if matrix is not None:
                     matrix += _mask_confusion(source, mask_paths[index], cfg, prediction[0])
                 if reference:
@@ -541,7 +494,13 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
         metadata = {"foreground_miou": float(np.mean(list(by_class.values()))) if by_class else None,
                    "class_iou": by_class, "gt_images": len(paths)}
     quant = cfg.get("export", {}).get("quantization") or {}
-    if cfg["task"] == "segment" and quant:
+    if cfg["task"] == "classify":
+        labelled = sum(label is not None for label in (class_labels or ()))
+        metadata.update(label_count=labelled, accuracy=correct / labelled if labelled else None)
+        if reference or baseline is not None:
+            metadata["top1_changes"] = sum(int(c[0]) for c in comparisons)
+            metadata["max_probability_error"] = max((float(c[1]) for c in comparisons), default=0.)
+    if cfg["task"] in {"segment", "classify"} and quant:
         metadata["calibration"] = {key: quant.get(key) for key in (
             "calibration_images", "calibration_tiles", "range_sha256", "source_sha256", "reduce_range")}
         if quant.get("quality_summary"):
@@ -605,14 +564,15 @@ def _prepare_precision(precision, fp32_path, reference, calibration_dir, output,
         return convert_benchmark_fp16(fp32_path, output)
     if not calibration_dir:
         raise ValueError("INT8 JSON 또는 양자화 보정 영상 폴더를 선택하세요.")
-    if reference["task"] == "classify" and (reference["backend"] == "efficientnet"
-            or str(reference.get("architecture", "")).startswith(("dinov2_", "siglip2_"))):
-        return _classification_int8(fp32_path, reference, calibration_dir, output, cancelled, progress)
-
     from quantize_onnx import quantize_segment
 
+    def calibration_progress(message):
+        if cancelled():
+            raise InterruptedError("INT8 보정을 취소했습니다.")
+        progress(message)
+
     return quantize_segment(fp32_path, calibration_dir, output_json=output / "int8.json",
-                            log=progress, benchmark_only=True)
+                            log=calibration_progress, benchmark_only=True)
 
 
 def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp16_path=None, int8_path=None,
@@ -637,10 +597,15 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
     inline_options = {"cancelled": cancelled} if stage_timeout is None else {}
     reference, paths = run_step(_select_benchmark_input, fp32_path, image_dir, image_count,
                                 stage="배포 설정과 시험 이미지 확인 중", progress=log)
-    semantic = supports_ramp(reference)
-    if run_ramp and not semantic:
-        raise ValueError("RAMP 비교는 단일 출력 의미 분할 모델에서 지원합니다.")
+    semantic = reference["task"] == "segment" and supports_ramp(reference)
+    if run_ramp and not supports_ramp(reference):
+        raise ValueError("RAMP 비교는 단일 출력 분류·의미 분할 모델에서 지원합니다.")
     metric_options = {}
+    if reference["task"] == "classify":
+        from classification_ramp import folder_label
+        labels = [folder_label(p, image_dir, reference.get("class_names", [])) for p in paths]
+        if any(label is not None for label in labels):
+            metric_options["class_labels"] = labels
     if mask_dir and semantic:
         from spatial_data import semantic_file_index
         index = semantic_file_index(mask_dir)

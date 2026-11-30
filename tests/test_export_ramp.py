@@ -154,13 +154,14 @@ def test_dialog_rechecks_supported_task_when_reference_changes(tmp_path):
         for name, cfg, enabled in [
             ("semantic", {"task": "segment", "backend": "builtin", "output_names": ["seg"]}, True),
             ("sam", {"task": "segment", "backend": "sam2"}, False),
-            ("classify", {"task": "classify"}, False),
+            ("classify", {"task": "classify", "output_name":"logits"}, True),
             ("multi", {"task": "segment", "output_names": ["a", "b"]}, False),
         ]:
             path = tmp_path / f"{name}.json"
             path.write_text(json.dumps(cfg))
             dialog.fp32.setText(str(path))
-            assert dialog.run_ramp.isEnabled() == enabled and dialog.masks.isEnabled() == enabled
+            assert dialog.run_ramp.isEnabled() == enabled
+            assert dialog.masks.isEnabled() == (enabled and name != "classify")
             if enabled:
                 dialog.run_ramp.setChecked(True)
             else:
@@ -299,3 +300,60 @@ def test_ignore_padding_never_counts_as_normal_false_positive():
     estimated = np.array([[[0, 1]], [[1, 1]]], dtype=np.uint8)
     metrics = segmentation_metrics(truth, estimated, 2)
     assert metrics["normal_images"] == 1 and metrics["normal_false_positive_pixels"] == 0
+
+
+def test_classification_ramp_from_export_dialog_with_patch_inputs(tiny_seg):
+    from PySide6.QtWidgets import QApplication
+    from native_patches import patch_contract
+    from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
+    import onnx
+    from onnx import helper
+    root = tiny_seg.parent
+    cfg = json.loads(tiny_seg.read_text())
+    model = onnx.load(str(root/cfg["model_path"]))
+    model.graph.node[-1].output[0] = "spatial"
+    model.graph.node.extend([helper.make_node("GlobalAveragePool",["spatial"],["pool"],name="pool"),
+                             helper.make_node("Flatten",["pool"],["logits"],axis=1,name="head")])
+    del model.graph.output[0].type.tensor_type.shape.dim[2:]
+    onnx.save(model,str(root/"model.onnx"))
+    cfg.update(task="classify", preprocessing={}, patches=patch_contract("classify",32), class_names=["a","b"])
+    tiny_seg.write_text(json.dumps(cfg))
+    for split in ("training","testing"):
+        for name, path in zip(cfg["class_names"], sorted((root/split).glob("*.png"))):
+            (root/split/name).mkdir()
+            path.rename(root/split/name/path.name)
+    app=QApplication.instance() or QApplication([])
+    dialog=PrecisionBenchmarkDialog(fp32_path=str(tiny_seg),image_dir=str(root/"testing"),
+                                    calibration_dir=str(root/"training"),project_task="classify")
+    try:
+        assert dialog.run_ramp.isEnabled() and not dialog.masks.isEnabled()
+        dialog.run_ramp.setChecked(True)
+        assert dialog.sensitivity.isEnabled() and not dialog.sensitivity_masks.isEnabled()
+        dialog.run_fp16.setChecked(False)
+        dialog.backend.setCurrentIndex(1)
+        dialog.threads.setText("1")
+        dialog.warmup.setValue(0)
+        dialog.repeats.setValue(1)
+        dialog.start_button.click()
+        until=time.monotonic()+60
+        while dialog.isRunning() and time.monotonic()<until:
+            app.processEvents()
+            time.sleep(.01)
+        assert dialog.status.text()=="측정 완료", dialog.log.toPlainText()
+        assert [dialog.table.item(i,1).text() for i in range(3)]==["FP32","INT8","RAMP"]
+        assert all(dialog.table.item(i,9).text().endswith("%") for i in range(3))
+        report=Path(dialog.report_path).read_text()
+        assert "INT8·RAMP 동일 모델·보정 범위" in report and "분류 후보별 판정과 확률 차이" in report
+        assert "FP32 대비 판정 변경" in report and "정답 정확도" in report
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_classification_test_probability_regression_warns_even_if_decisions_match():
+    from benchmark_ramp import comparison_note
+    mixed = dict(task="classify", top1_changes=0, max_probability_error=.00243, label_count=0)
+    alone = comparison_note(mixed, None)
+    assert "시험 경고" in alone and "0.243%p" in alone and "INT8 시험 결과 없음" in alone
+    together = comparison_note(mixed, dict(top1_changes=4))
+    assert "클래스 폴더 없음" in together and "시험 경고" in together

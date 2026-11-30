@@ -9,14 +9,14 @@ def precision_kind(export):
     declared = export.get("precision", "float32")
     quant = export.get("quantization") or {}
     if declared == "mixed_int8_fp32" or (
-        declared == "int8" and quant.get("policy") == "segmentation_layerwise_jsd_kmeans_v1"
+        declared == "int8" and quant.get("policy") in {"segmentation_layerwise_jsd_kmeans_v1", "classification_layerwise_jsd_kmeans_v1"}
     ):
         return "ramp"
     return declared
 
 
 def supports_ramp(cfg):
-    return (cfg.get("task") == "segment" and cfg.get("backend") != "sam2"
+    return (cfg.get("task") in {"segment", "classify"} and cfg.get("backend") != "sam2"
             and len(cfg.get("output_names") or [cfg.get("output_name")]) == 1)
 
 
@@ -216,6 +216,9 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
     probe_dir = Path(sensitivity_dir or calibration_dir)
     paths = deployment_images(cfg, probe_dir, 16, log=progress)
     _separate_inputs(paths, test_paths)
+    classify = cfg["task"] == "classify"
+    if classify and sensitivity_mask_dir:
+        raise ValueError("분류 민감도 정답은 이미지의 클래스 폴더 이름으로 지정하세요.")
     masks = {}
     if sensitivity_mask_dir:
         if probe_dir.resolve() == Path(sensitivity_mask_dir).resolve():
@@ -226,11 +229,29 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
             if key not in index:
                 raise ValueError(f"민감도 정답 마스크 누락: {key}")
             masks[path] = index[key]
-    fp = _session(source, 2)
-    probes, truth, reference = _select_probes(cfg, paths, masks, fp, progress)
-    del fp
-    label_source = "정답 마스크" if masks else "FP32 예측"
-    progress(f"RAMP · {label_source} 기반 민감도 타일 {len(probes)}개 · 공통 보정 {quant['calibration_tiles']}타일")
+    if classify:
+        from classification_ramp import Ranking
+        ranking = Ranking(cfg, paths, probe_dir, source, progress)
+        score_node = ranking.sensitivity
+        evaluate_quality = ranking.metrics
+        label_source = ranking.label_source
+        sample_text = f"민감도 이미지 {len(paths)}장"
+    else:
+        fp = _session(source, 2)
+        probes, truth, reference = _select_probes(cfg, paths, masks, fp, progress)
+        del fp
+        label_source = "정답 마스크" if masks else "FP32 예측"
+        sample_text = f"민감도 타일 {len(probes)}개"
+
+        def score_node(path):
+            return _sensitivity(_session(path, 2), cfg, probes, reference, truth)
+
+        def evaluate_quality(path):
+            session = _session(path, 2)
+            predictions = np.concatenate([_logits(session, cfg, tensor).argmax(1) for tensor in probes])
+            return segmentation_metrics(truth, predictions, cfg["num_classes"])
+
+    progress(f"RAMP · {label_source} 기반 {sample_text} · 공통 보정 {quant['calibration_tiles']}타일")
 
     def quantize(dest, selected):
         quantize_static(str(graph_path), str(dest), None, quant_format=QuantFormat.QDQ,
@@ -238,29 +259,30 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
                         activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,
                         calibration_cache_path=cache, extra_options={"CalibStridedMinMax": 1})
 
-    def evaluate(path):
-        session = _session(path, 2)
-        return [_logits(session, cfg, tensor) for tensor in probes]
-
-    def metrics(outputs):
-        return segmentation_metrics(truth, np.concatenate([y.argmax(1) for y in outputs]), cfg["num_classes"])
-
-    fp_metrics = metrics(reference)
-    all_int8 = metrics(evaluate(base_path.parent / base["model_path"]))
+    fp_metrics = ranking.reference_metrics if classify else segmentation_metrics(
+        truth, np.concatenate([y.argmax(1) for y in reference]), cfg["num_classes"])
+    all_int8 = evaluate_quality(base_path.parent / base["model_path"])
     trial = root / "trial.onnx"
     scores = []
     for i, name in enumerate(nodes, 1):
         progress(f"RAMP 민감도 {i}/{len(nodes)} · {name}")
         quantize(trial, [name])
-        score = _sensitivity(_session(trial, 2), cfg, probes, reference, truth)
+        score = score_node(trial)
         scores.append({"node": name, "balanced_jsd": score})
     target = root / "candidate.onnx"
     best = None
     candidates = []
     seen = set()
-    for policy in cluster_policies(scores, ks=(3,)):
+    def policies():
+        clustered = cluster_policies(scores, ks=(2, 3, 4) if classify else (3,))
+        yield from clustered
+        if classify and clustered and (not best or best[2]["issues"]):
+            from classification_ramp import conservative_policies
+            yield from conservative_policies(scores)
+
+    for policy in policies():
         selected = policy["nodes"]
-        if str(cfg.get("architecture", "")).lower().startswith("dinov2"):
+        if not classify and str(cfg.get("architecture", "")).lower().startswith("dinov2"):
             selected = [n for n in selected if nodes[n] != "Conv"]
         if not selected or tuple(selected) in seen:
             continue
@@ -273,10 +295,18 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
         if not has_qdq:
             progress(f"RAMP · {policy['name']} · 실제 양자화된 연산이 없어 제외")
             continue
-        result = metrics(evaluate(trial))
-        issues = _quality(fp_metrics, all_int8, result, cfg.get("class_names", ()))
+        result = evaluate_quality(trial)
+        if classify:
+            issues, key = ranking.assess(result, all_int8)
+        else:
+            issues = _quality(fp_metrics, all_int8, result, cfg.get("class_names", ()))
+            key = (-(result["foreground_mean_iou"] or 0),)
         candidates.append({"policy": policy["name"], "int8_nodes": len(selected), "metrics": result, "issues": issues})
-        score = (len(issues), -(result["foreground_mean_iou"] or 0), -len(selected))
+        # A passing classification policy has already met its probability budget.
+        # Cover more eligible operators within it; the table measures actual latency.
+        score = (len(issues), *key, -len(selected))
+        if classify and not issues:
+            score = (0, -len(selected), *key)
         if best is None or score < best[0]:
             best = score, selected, candidates[-1]
             trial.replace(target)
@@ -291,10 +321,10 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
     if not any(n.op_type == "QuantizeLinear" for n in model.graph.node):
         raise ValueError("생성한 후보에 QDQ 양자화 연산이 없습니다.")
     status = "품질 경고" if winner["issues"] else "선별 기준 통과"
-    quality = f"{label_source} 기준 {status} · 후보 {len(candidates)}개, 민감도 타일 {len(probes)}개"
-    if not fp_metrics["normal_images"]:
+    quality = f"{label_source} 기준 {status} · 후보 {len(candidates)}개, {sample_text}"
+    if not classify and not fp_metrics["normal_images"]:
         quality += " · 정상 타일 오검 미검증"
-    if not masks:
+    if label_source == "FP32 예측":
         quality += " · 실제 정확도 미검증"
     if winner["issues"]:
         quality += " · " + ", ".join(winner["issues"])
@@ -302,12 +332,16 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
     cal_paths = deployment_images(cfg, calibration_dir, 16, log=progress)
     overlap = len({p.resolve() for p in paths} & {p.resolve() for p in cal_paths})
     quality += f" · 보정과 겹치는 민감도 이미지 {overlap}장"
+    labels_kind = "ground_truth" if masks else "fp32_argmax"
+    if classify and ranking.labels:
+        labels_kind = "class_folders"
     cfg = {**cfg, "model_path": target.name, "verification": "benchmark_only",
            "export": {**cfg.get("export", {}), "precision": "mixed_int8_fp32", "quantization": {
-               "policy": "segmentation_layerwise_jsd_kmeans_v1", "nodes_to_quantize": selected,
+               "policy": ("classification_layerwise_jsd_kmeans_v1" if classify else "segmentation_layerwise_jsd_kmeans_v1"),
+               "nodes_to_quantize": selected,
                "eligible_nodes": len(nodes), **{k: quant[k] for k in (
                    "range_sha256", "source_sha256", "calibration_tiles", "calibration_images", "reduce_range")},
-               "selection_labels": "ground_truth" if masks else "fp32_argmax",
+               "selection_labels": labels_kind,
                "quality_summary": quality, "selection": {"fp32": fp_metrics, "all_int8": all_int8,
                    "candidates": candidates, "selected": winner["policy"]}, "production_accuracy_verified": False}}}
     manifest = target.with_suffix(".json")
@@ -316,16 +350,35 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
 
 
 def comparison_note(ramp, int8):
-    if int8 is None:
+    if int8 is None and ramp.get("task") != "classify":
         return "동일 실행기·스레드의 INT8 시험 결과 없음"
-    a, b = ramp.get("calibration", {}), int8.get("calibration", {})
+    a, b = ramp.get("calibration", {}), (int8 or {}).get("calibration", {})
     fields = ("source_sha256", "range_sha256", "reduce_range")
-    if any(a.get(key) is None or b.get(key) is None for key in fields):
+    if int8 is None:
+        notes = ["동일 실행기·스레드의 INT8 시험 결과 없음"]
+    elif any(a.get(key) is None or b.get(key) is None for key in fields):
         notes = ["INT8·RAMP 보정 조건 확인 불가 (기존 JSON에 기록 없음)"]
     elif all(a[k] == b[k] for k in fields):
         notes = ["INT8·RAMP 동일 모델·보정 범위"]
     else:
         notes = ["주의 · INT8·RAMP 기준 모델 또는 보정 조건 다름"]
+    if ramp.get("task") == "classify":
+        from classification_export_validation import PROBABILITY_ATOL
+        if ramp.get("top1_changes"):
+            notes.append(f"시험 경고 · FP32 대비 판정 변경 {ramp['top1_changes']}장")
+        if ramp.get("max_probability_error", 0) > PROBABILITY_ATOL:
+            notes.append(f"시험 경고 · FP32 대비 최대 확률 차이 {100*ramp['max_probability_error']:.3f}%p "
+                         f"(기준 {100*PROBABILITY_ATOL:g}%p)")
+        if int8 is None:
+            return " · ".join(notes)
+        if ramp.get("label_count") and int8.get("label_count"):
+            delta = 100 * (ramp["accuracy"] - int8["accuracy"])
+            notes.append(("시험 정답 경고 · " if delta < 0 else "") + f"INT8 대비 분류 정확도 {delta:+.2f}%p")
+        else:
+            notes.append("시험 정답 정확도 미측정 (클래스 폴더 없음)")
+        if "top1_changes" in int8 and "top1_changes" in ramp:
+            notes.append(f"FP32 대비 판정 변경 INT8 {int8['top1_changes']}장 / RAMP {ramp['top1_changes']}장")
+        return " · ".join(notes)
     if not ramp.get("gt_images") or not int8.get("gt_images"):
         notes.append("시험 정답 IoU 미측정")
     else:

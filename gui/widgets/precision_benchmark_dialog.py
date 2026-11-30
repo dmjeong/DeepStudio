@@ -73,7 +73,7 @@ class PrecisionBenchmarkWorker(QThread):
 
 class PrecisionBenchmarkDialog(QDialog):
     def __init__(self, parent=None, *, fp32_path="", fp16_path="", int8_path="", ramp_path="",
-                 semantic_project=None, image_dir="", calibration_dir="", browse_dir="", checkpoint_export=None):
+                 semantic_project=None, project_task=None, image_dir="", calibration_dir="", browse_dir="", checkpoint_export=None):
         super().__init__(parent)
         self.setWindowTitle("ONNX CPU 실행기·정밀도 비교")
         self.resize(1080, 720)
@@ -87,11 +87,12 @@ class PrecisionBenchmarkDialog(QDialog):
         self.browse_dir = browse_dir
         self.checkpoint_export = checkpoint_export
         self.semantic_project = semantic_project
+        self.project_task = project_task
         layout = QVBoxLayout(self)
         explanation = QLabel(
             "같은 ONNX와 이미지로 ONNX Runtime과 OpenVINO의 CPU 추론을 비교합니다. "
             "FP16 JSON을 비우면 비교용 모델을 만듭니다. EfficientNet·DINOv2 분류, 탐지·분할·Dinomaly는 "
-            "보정 이미지로 비교용 INT8 모델을 만들 수 있습니다. 분할 RAMP는 민감한 연산을 FP32로 남기는 혼합 정밀도입니다. 비교 보고서는 모델 폴더에 자동 저장됩니다."
+            "보정 이미지로 비교용 INT8 모델을 만들 수 있습니다. 분류·분할 RAMP는 민감한 연산을 FP32로 남기는 혼합 정밀도입니다. 비교 보고서는 모델 폴더에 자동 저장됩니다."
         )
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
@@ -113,7 +114,7 @@ class PrecisionBenchmarkDialog(QDialog):
         for choice in (self.run_fp16, self.run_int8):
             choice.setChecked(True)
             choices.addWidget(choice)
-        self.run_ramp = QCheckBox("RAMP (분할 INT8 + FP32)")
+        self.run_ramp = QCheckBox("RAMP (INT8 + FP32)")
         self.run_ramp.setToolTip("기존 RAMP 모델을 측정하거나 보정 영상으로 임시 후보를 만듭니다. 레이어별 민감도 분석에는 시간이 걸립니다.")
         choices.addWidget(self.run_ramp)
         choices.addStretch()
@@ -167,7 +168,7 @@ class PrecisionBenchmarkDialog(QDialog):
             "전체 시간은 이미지 읽기, 전처리, 추론, 후처리를 포함합니다. "
             "p50은 중앙값이고 p95는 전체 측정의 95%가 이 안에 끝난 시간입니다. "
             "출력은 같은 스레드 수의 FP32(두 실행기를 고르면 ONNX Runtime)를 기준으로 비교합니다. "
-            "정답 마스크를 선택하면 면적·점수 필터 적용 전의 결함 mIoU도 계산합니다. 마우스를 올리면 클래스별 IoU를 볼 수 있습니다."
+            "분류는 클래스 이름별 하위 폴더를 주면 정답 정확도를 계산합니다. 분할은 정답 마스크로 결함 mIoU를 계산합니다. 마우스를 올리면 클래스별 IoU를 볼 수 있습니다."
         )
         scope.setWordWrap(True)
         layout.addWidget(scope)
@@ -221,26 +222,29 @@ class PrecisionBenchmarkDialog(QDialog):
     def _update_supported_task(self):
         from benchmark_ramp import supports_ramp
 
-        supported = self.semantic_project
+        task = self.project_task
+        supported = True if task == "classify" else self.semantic_project
         path = self.fp32.text().strip()
         if path and Path(path).suffix.lower() == ".json" and Path(path).is_file():
             try:
                 cfg = json.loads(Path(path).read_text(encoding="utf-8"))
                 if isinstance(cfg, dict) and "task" in cfg:
                     supported = supports_ramp(cfg)
+                    task = cfg["task"]
             except (OSError, ValueError):
                 pass
         self.run_ramp.setEnabled(supported is not False)
         if supported is False:
             self.run_ramp.setChecked(False)
-        self.mask_row.setEnabled(supported is not False)
+        self.mask_row.setEnabled(supported is not False and task != "classify")
+        self.classification = task == "classify"
         self._update_precision_fields()
 
     def _update_precision_fields(self):
         self.ramp_row.setEnabled(self.run_ramp.isChecked())
         generating = self.run_ramp.isChecked() and not self.ramp.text().strip()
         self.sensitivity_row.setEnabled(generating)
-        self.sensitivity_mask_row.setEnabled(generating)
+        self.sensitivity_mask_row.setEnabled(generating and not getattr(self, "classification", False))
         self.calibration_row.setEnabled(self.run_int8.isChecked() or self.run_ramp.isChecked())
 
     @staticmethod
@@ -301,7 +305,7 @@ class PrecisionBenchmarkDialog(QDialog):
             if mask_dir and not Path(mask_dir).is_dir():
                 raise ValueError("정답 마스크 폴더를 확인하세요.")
             sensitivity = self.sensitivity.text().strip() if run_ramp and not ramp_path else ""
-            sensitivity_masks = self.sensitivity_masks.text().strip() if run_ramp and not ramp_path else ""
+            sensitivity_masks = self.sensitivity_masks.text().strip() if self.sensitivity_mask_row.isEnabled() else ""
             for folder in (sensitivity, sensitivity_masks):
                 if folder and not Path(folder).is_dir():
                     raise ValueError(f"민감도 이미지·마스크 폴더를 확인하세요: {folder}")
@@ -327,6 +331,7 @@ class PrecisionBenchmarkDialog(QDialog):
         }
         if not fp32_path:
             options["checkpoint_export"] = self.checkpoint_export
+        self.table.horizontalHeaderItem(9).setText("정답 정확도" if self.classification else "정답 전경 mIoU")
         self.table.setRowCount(0)
         self.log.clear()
         self._success_count = 0
@@ -385,6 +390,8 @@ class PrecisionBenchmarkDialog(QDialog):
             str(row.get("comparison") or "—"), row["status"],
             f"{row['foreground_miou']:.2%}" if row.get("foreground_miou") is not None else "—",
         )
+        if row.get("task") == "classify":
+            values = (*values[:9], f"{row['accuracy']:.2%}" if row.get("accuracy") is not None else "—")
         if row.get("ramp_comparison"):
             text = " · ".join(filter(None, (row.get("ramp_selection"), row["ramp_comparison"])))
             self.log.appendPlainText(text)
@@ -392,7 +399,9 @@ class PrecisionBenchmarkDialog(QDialog):
             values = (*values[:7], values[7] + " · " + label, *values[8:])
         for column, value in enumerate(values):
             cell = QTableWidgetItem(value)
-            if column == 9 and row.get("gt_images"):
+            if column == 9 and row.get("task") == "classify":
+                cell.setToolTip(f"클래스 폴더 정답 {row.get('label_count', 0)}장")
+            elif column == 9 and row.get("gt_images"):
                 details = [f"시험 정답 {row['gt_images']}장 · 배경 및 무시 픽셀 제외"]
                 details.extend(f"{name}  {iou:.2%}" for name, iou in row["class_iou"].items())
                 cell.setToolTip("\n".join(details))

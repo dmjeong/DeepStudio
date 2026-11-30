@@ -68,6 +68,12 @@ def quantize_dense(
     paths = deployment_images(config, calibration_dir, count, log=log)
     output.parent.mkdir(parents=True, exist_ok=True)
     graph = onnx.load(str(source))
+    if classify and (any(node.op_type in {"QuantizeLinear", "DequantizeLinear"} for node in graph.graph.node)
+                     or any(t.data_type in {onnx.TensorProto.FLOAT16, onnx.TensorProto.DOUBLE}
+                            for t in graph.graph.initializer)):
+        raise ValueError("분류 INT8 변환에는 FP32 원본 그래프가 필요합니다.")
+    if classify and len(graph.graph.input) != 1:
+        raise ValueError("분류 INT8 모델의 영상 입력은 한 개여야 합니다.")
     input_name = graph.graph.input[0].name
     del graph
     if input_name != config["input_name"]:
@@ -123,7 +129,7 @@ def quantize_dense(
     ) as directory:
         staged = Path(directory) / output.with_suffix(".onnx").name
         cache = (range_cache_options(quantize_static, directory, range_workspace)
-                 if config["task"] == "segment" else {})
+                 if config["task"] in {"classify", "segment"} else {})
         # Fixed shapes preserve query masks, positions and attention domains.
         quantize_static(
             str(source),

@@ -420,7 +420,7 @@ class ExportWidget(QWidget):
             semantic = self.project.task == "segment" and not model_id.startswith("sam2_")
         self._benchmark_dialog = PrecisionBenchmarkDialog(
             self, fp32_path=fp32_path, fp16_path=fp16_path, int8_path=int8_path, ramp_path=ramp_path,
-            semantic_project=semantic,
+            semantic_project=semantic, project_task=getattr(self.project, "task", None),
             checkpoint_export=temporary_export, image_dir=image_dir,
             calibration_dir=self.calibration_edit.text().strip(),
             browse_dir=str(Path(output).parent) if output else "",

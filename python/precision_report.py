@@ -132,13 +132,15 @@ section{overflow-x:auto}li{margin-bottom:.5rem}p{overflow-wrap:anywhere}small{co
         parts.append(f"<p><b>측정한 전체 p50 최솟값</b> · {escape(_label(fastest))} · "
                      f"{fastest['p50_ms']:.2f} ms (p95 {_ms(fastest, 'p95_ms')} ms)</p>")
     parts.append("<h2>측정 결과</h2><section><table><thead><tr>")
+    is_cls = any(r.get("task") == "classify" for r in rows)
     columns = ("실행 조건", "전체 p50 (ms)", "전체 p95 (ms)", "모델 p50 (ms)", "모델 p95 (ms)",
-               "모델 외 p50 (ms)", "측정 횟수", "FP32 출력 비교", "정답 전경 mIoU", "상태")
+               "모델 외 p50 (ms)", "측정 횟수", "FP32 출력 비교", "정답 정확도" if is_cls else "정답 전경 mIoU", "상태")
     parts.append("".join(f"<th>{c}</th>" for c in columns) + "</tr></thead><tbody>")
     for r in rows:
+        metric = r.get("accuracy" if is_cls else "foreground_miou")
         vals = [_label(r), *(_ms(r,k) for k in ("p50_ms","p95_ms","model_p50_ms","model_p95_ms","outside_model_p50_ms")),
                 r.get("samples","—"), r.get("comparison","—"),
-                "—" if r.get("foreground_miou") is None else f"{r['foreground_miou']:.2%}", r["status"]]
+                "—" if metric is None else f"{metric:.2%}", r["status"]]
         parts.append("<tr>" + "".join(_cell(v) for v in vals) + "</tr>")
     parts.append("</tbody></table></section><p>p50은 중앙값이며 p95는 측정값의 95%가 그 이내에 들어오는 시간입니다. 전체 시간에는 이미지 읽기부터 판정까지 포함됩니다. "
                  "모델 외 시간은 매 측정에서 모델 호출 시간을 뺀 뒤 구한 중앙값입니다. "
@@ -177,6 +179,22 @@ section{overflow-x:auto}li{margin-bottom:.5rem}p{overflow-wrap:anywhere}small{co
             if r.get(key):
                 parts.append(f"<p>{escape(r[key])}</p>")
         selection = r.get("ramp_candidates")
+        if r.get("task") == "classify" and selection and r.get("model_file") not in reported_candidates:
+            reported_candidates.add(r.get("model_file"))
+            parts.append("<details><summary>분류 후보별 판정과 확률 차이</summary>"
+                         "<p>민감도 이미지에서 FP32와 같은 판정, 최대 확률 차이 0.1%p 이내, "
+                         "정답이 있으면 INT8 이상의 정확도를 확인합니다. 시험 결과는 위의 측정 표에 표시합니다.</p>"
+                         "<table><tr><th>설정</th>"
+                         "<th>FP32 대비 Top-1 변경</th><th>최대 확률 차이</th><th>정답 정확도</th></tr>")
+            candidates = [("FP32", selection["fp32"]), ("INT8", selection["all_int8"])]
+            for item in selection["candidates"]:
+                label = item["policy"] + (" (선택)" if selection["selected"] == item["policy"] else "")
+                candidates.append((label, item["metrics"]))
+            for label, m in candidates:
+                accuracy = "—" if m["accuracy"] is None else f"{m['accuracy']:.2%} ({m['label_count']}장)"
+                cells = (label, m["top1_changes"], f"{100*m['probability_error']:.3f}%p", accuracy)
+                parts.append("<tr>" + "".join(_cell(cell) for cell in cells) + "</tr>")
+            parts.append("</table></details>")
         if selection and r.get("model_file") not in reported_candidates:
             reported_candidates.add(r.get("model_file"))
             parts.append("<details><summary>민감도 타일에서 후보별 IoU·재현율 보기</summary>"
@@ -202,6 +220,8 @@ section{overflow-x:auto}li{margin-bottom:.5rem}p{overflow-wrap:anywhere}small{co
         if r.get("quantized_ops"):
             selected, eligible = r["quantized_ops"]
             parts.append(f"<p>배포 설정에 기록된 양자화 대상 {eligible}개 중 {selected}개를 INT8로 선택했습니다.</p>")
+        if r.get("task") == "classify":
+            parts.append(f"<p>클래스 폴더에서 확인한 시험 정답 {r.get('label_count', 0)}장</p>")
         if r.get("gt_images"):
             ious = " · ".join(f"{k} {v:.2%}" for k,v in r["class_iou"].items())
             parts.append(f"<p>시험 정답 {r['gt_images']}장 · {escape(ious)}</p>")
