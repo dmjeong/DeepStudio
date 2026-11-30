@@ -1,679 +1,94 @@
-{
-  "stage": "수치 진단: PyTorch 자체도 FP32·FP64 출력이 다름. 수치 민감도 확인, 재학습 필요 여부는 미확정; 진단 그래프 최초 차이: features.4; 누적 차이 관측: features.4.2.block.3.0 (단일 연산 원인 미확정)",
-  "error": "최적화·원본 그래프 및 실행 설정 모두 ONNX 검증 실패.\n대표 실패 (입력=valid_random_29): 분류 판정 불일치: PyTorch=[0], ONNX=[1]\n수치 진단: PyTorch 자체도 FP32·FP64 출력이 다름. 수치 민감도 확인, 재학습 필요 여부는 미확정; 진단 그래프 최초 차이: features.4; 누적 차이 관측: features.4.2.block.3.0 (단일 연산 원인 미확정)\n실행 후보 23개 및 최초 실패의 상세 결과는 진단 JSON에 기록합니다.",
-  "versions": {
-    "python": "3.14.7",
-    "studio": "24.02",
-    "torch": "2.14.0+cu132",
-    "torchvision": "0.29.0+cu132",
-    "onnx": "1.22.0",
-    "onnxruntime": "1.29.0",
-    "onnxsim": "not installed"
-  },
-  "opset": 17,
-  "dynamic_batch": false,
-  "platform": {
-    "system": "Windows",
-    "machine": "AMD64"
-  },
-  "events": [
-    "체크포인트 및 ONNX 의존성 로드",
-    "내보내기 시작: efficientnet",
-    "추론 최적화: {'conv_bn_fused': 69, 'channels_last': False}",
-    "분류 검증 입력: 0~255 픽셀 생성 후 체크포인트의 정규화 적용 (이미지 범위 보존)",
-    "ONNX 그래프 생성: opset=17, 입력=(1, 3, 100, 100)",
-    "ONNX Runtime 검증: 원본 체크포인트 PyTorch 출력과 비교 (atol=0.001, rtol=0.0005, probes=seeded+zero)",
-    "고속 FP32 후보 제외 — 다른 실행 방식 검사 중: ONNX 검증 실패: 최대 오차 0.21203184 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.5057878, 허용 오차의 49.86배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9675751, 6.5057878]",
-    "원본 FP32 그래프로 재시도: Conv/BN 사전 융합·상수 폴딩·단순화 제외",
-    "원본 그래프 실행 설정 재시도: 최적화=all, CPU 4 threads",
-    "원본 그래프 실행 설정 재시도: 최적화=basic, CPU 4 threads",
-    "원본 그래프 실행 설정 재시도: 최적화=disabled, CPU 4 threads",
-    "BatchNorm 계수 고정 그래프로 재시도: PyTorch 정규화 계수 보존, Conv 융합 제외",
-    "BatchNorm 연산 방식: native_batch_norm_affine",
-    "BatchNorm 연산 방식: native_batch_norm_affine_fma",
-    "분류 판정 기반 FP32 검증: 유효 픽셀 범위의 결정론적 입력 12개, top-1·softmax 확률·판정 마진 검사",
-    "분류 판정 기반 FP32 후보 없음: 결정론적 분류 판정 검증을 통과한 FP32 후보가 없습니다: 입력=seeded_image: 분류 확률 차이 초과: 0.0035899807 > 0.001 | 입력=seeded_image: 분류 확률 차이 초과: 0.0055964044 > 0.001 | 입력=seeded_image: 분류 확률 차이 초과: 0.0053662057 > 0.001 (후보 16개 상세 결과는 진단 JSON에 기록)",
-    "ONNX 수치 원인 진단: 실행 최적화·FP64·중간 레이어 비교 중",
-    "수치 진단: PyTorch 자체도 FP32·FP64 출력이 다름. 수치 민감도 확인, 재학습 필요 여부는 미확정; 진단 그래프 최초 차이: features.4; 누적 차이 관측: features.4.2.block.3.0 (단일 연산 원인 미확정)"
-  ],
-  "traceback": "Traceback (most recent call last):\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 940, in _export_checkpoint\n    verify_candidate(model)\n    ~~~~~~~~~~~~~~~~^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 936, in verify_candidate\n    else verify_onnx(staged_model, probe, candidate, task=spec[\"task\"], **kwargs))\n         ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 560, in verify_onnx\n    return validate_classification_outputs(expected, actual[0], atol=atol)\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 72, in validate_classification_outputs\n    validate_outputs(expected_array, actual_array, **tolerances)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 489, in validate_outputs\n    raise ValueError(\n    ...<4 lines>...\n        f\"ONNX=[{converted.min():.8g}, {converted.max():.8g}]\")\nValueError: ONNX 검증 실패: 최대 오차 0.21203184 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.5057878, 허용 오차의 49.86배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9675751, 6.5057878]\n\nDuring handling of the above exception, another exception occurred:\n\nTraceback (most recent call last):\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 955, in _export_checkpoint\n    verify_candidate(model)\n    ~~~~~~~~~~~~~~~~^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 936, in verify_candidate\n    else verify_onnx(staged_model, probe, candidate, task=spec[\"task\"], **kwargs))\n         ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 560, in verify_onnx\n    return validate_classification_outputs(expected, actual[0], atol=atol)\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 72, in validate_classification_outputs\n    validate_outputs(expected_array, actual_array, **tolerances)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 489, in validate_outputs\n    raise ValueError(\n    ...<4 lines>...\n        f\"ONNX=[{converted.min():.8g}, {converted.max():.8g}]\")\nValueError: ONNX 검증 실패: 최대 오차 0.37482834 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.6685843, 허용 오차의 86.48배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9564447, 6.6685843]\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 1287, in export_checkpoint\n    result = encrypted_export(run_export, output_path, encryption_key_path, report)\n  File \"D:\\SVM\\DeepStudio\\python\\model_crypto.py\", line 255, in encrypted_export\n    result = exporter(Path(temp) / \"model.onnx\")\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 1266, in run_export\n    return fp32_export(destination)\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 1260, in fp32_export\n    return _export_checkpoint(checkpoint_path, destination, opset_version, dynamic_batch,\n                              simplify, verify, overrides, report, validation_dir=validation_dir,\n                              allow_precision_fallback=allow_precision_fallback,\n                              fp16_reference=precision == \"float16\")\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 1041, in _export_checkpoint\n    _raise_efficientnet_verification_error(\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^\n        reference_model, staged_model, failed_probe, failed_probe_name, opset_version,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        optimized_error, original_error, runtime_attempts, log)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\SVM\\DeepStudio\\python\\export_onnx.py\", line 1153, in _raise_efficientnet_verification_error\n    raise ExportVerificationError(\n    ...<4 lines>...\n    ) from original_error\nexport_onnx.ExportVerificationError: 최적화·원본 그래프 및 실행 설정 모두 ONNX 검증 실패.\n대표 실패 (입력=valid_random_29): 분류 판정 불일치: PyTorch=[0], ONNX=[1]\n수치 진단: PyTorch 자체도 FP32·FP64 출력이 다름. 수치 민감도 확인, 재학습 필요 여부는 미확정; 진단 그래프 최초 차이: features.4; 누적 차이 관측: features.4.2.block.3.0 (단일 연산 원인 미확정)\n실행 후보 23개 및 최초 실패의 상세 결과는 진단 JSON에 기록합니다.\n",
-  "numerical_diagnostic": {
-    "schema_version": 1,
-    "probe": "seeded",
-    "input_shape": [
-      1,
-      3,
-      100,
-      100
-    ],
-    "state": {
-      "dtypes": {
-        "torch.float32": 439,
-        "torch.int64": 69
-      },
-      "nonfinite_tensors": [],
-      "batch_norm": [
-        {
-          "layer": "features.0.1",
-          "min_running_variance": 0.03207547590136528,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.1.0.block.0.1",
-          "min_running_variance": 0.007416443899273872,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.1.0.block.2.1",
-          "min_running_variance": 0.39947012066841125,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.1.1.block.0.1",
-          "min_running_variance": 5.664960861206055,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.1.1.block.2.1",
-          "min_running_variance": 0.1901613473892212,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.0.block.0.1",
-          "min_running_variance": 53.92559814453125,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.0.block.1.1",
-          "min_running_variance": 0.008223701268434525,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.0.block.3.1",
-          "min_running_variance": 27.95785140991211,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.1.block.0.1",
-          "min_running_variance": 4.525021076202393,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.1.block.1.1",
-          "min_running_variance": 0.0005561694852076471,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.1.block.3.1",
-          "min_running_variance": 3.4854371547698975,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.2.block.0.1",
-          "min_running_variance": 110.06298065185547,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.2.block.1.1",
-          "min_running_variance": 0.00013658887473866343,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.2.2.block.3.1",
-          "min_running_variance": 1.254304051399231,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.0.block.0.1",
-          "min_running_variance": 113.3446273803711,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.0.block.1.1",
-          "min_running_variance": 0.0017966317245736718,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.0.block.3.1",
-          "min_running_variance": 2.6116793155670166,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.1.block.0.1",
-          "min_running_variance": 38.41945266723633,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.1.block.1.1",
-          "min_running_variance": 0.0003835977695416659,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.1.block.3.1",
-          "min_running_variance": 1.4756803512573242,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.2.block.0.1",
-          "min_running_variance": 68.52816772460938,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.2.block.1.1",
-          "min_running_variance": 0.0003988688113167882,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.3.2.block.3.1",
-          "min_running_variance": 0.6402491927146912,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.0.block.0.1",
-          "min_running_variance": 20.878923416137695,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.0.block.1.1",
-          "min_running_variance": 4.637637630366953e-06,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.0.block.3.1",
-          "min_running_variance": 1.6853101253509521,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.1.block.0.1",
-          "min_running_variance": 37.193138122558594,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.1.block.1.1",
-          "min_running_variance": 0.00019072530267294496,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.1.block.3.1",
-          "min_running_variance": 0.2664761543273926,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.2.block.0.1",
-          "min_running_variance": 39.122676849365234,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.2.block.1.1",
-          "min_running_variance": 0.00016658127424307168,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.2.block.3.1",
-          "min_running_variance": 0.2983623147010803,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.3.block.0.1",
-          "min_running_variance": 43.77452087402344,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.3.block.1.1",
-          "min_running_variance": 0.00013317550474312156,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.4.3.block.3.1",
-          "min_running_variance": 0.2463701218366623,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.0.block.0.1",
-          "min_running_variance": 54.472450256347656,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.0.block.1.1",
-          "min_running_variance": 0.000333367963321507,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.0.block.3.1",
-          "min_running_variance": 1.3395522832870483,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.1.block.0.1",
-          "min_running_variance": 30.998579025268555,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.1.block.1.1",
-          "min_running_variance": 0.0007390513783320785,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.1.block.3.1",
-          "min_running_variance": 0.28497764468193054,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.2.block.0.1",
-          "min_running_variance": 32.24653244018555,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.2.block.1.1",
-          "min_running_variance": 0.0004954690230078995,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.2.block.3.1",
-          "min_running_variance": 0.33383581042289734,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.3.block.0.1",
-          "min_running_variance": 44.005035400390625,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.3.block.1.1",
-          "min_running_variance": 0.000312686461256817,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.5.3.block.3.1",
-          "min_running_variance": 0.253004252910614,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.0.block.0.1",
-          "min_running_variance": 66.26143646240234,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.0.block.1.1",
-          "min_running_variance": 0.001983797876164317,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.0.block.3.1",
-          "min_running_variance": 2.0908613204956055,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.1.block.0.1",
-          "min_running_variance": 22.432559967041016,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.1.block.1.1",
-          "min_running_variance": 0.000374427909264341,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.1.block.3.1",
-          "min_running_variance": 0.22319872677326202,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.2.block.0.1",
-          "min_running_variance": 23.611600875854492,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.2.block.1.1",
-          "min_running_variance": 0.0005447810399346054,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.2.block.3.1",
-          "min_running_variance": 0.1817726194858551,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.3.block.0.1",
-          "min_running_variance": 28.865306854248047,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.3.block.1.1",
-          "min_running_variance": 0.00029196363175287843,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.3.block.3.1",
-          "min_running_variance": 0.14749474823474884,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.4.block.0.1",
-          "min_running_variance": 30.080894470214844,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.4.block.1.1",
-          "min_running_variance": 0.00018660110072232783,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.6.4.block.3.1",
-          "min_running_variance": 0.09900624305009842,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.0.block.0.1",
-          "min_running_variance": 56.517601013183594,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.0.block.1.1",
-          "min_running_variance": 7.952195301186293e-05,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.0.block.3.1",
-          "min_running_variance": 0.2658288776874542,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.1.block.0.1",
-          "min_running_variance": 8.063582420349121,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.1.block.1.1",
-          "min_running_variance": 6.49161811452359e-05,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.7.1.block.3.1",
-          "min_running_variance": 0.054388370364904404,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        },
-        {
-          "layer": "features.8.1",
-          "min_running_variance": 100.44737243652344,
-          "negative_variances": 0,
-          "epsilon": 1e-05
-        }
-      ]
-    },
+	if (tVisPara.bUseAI)
+	{
+		double dms = .3f;
+		const int worker = omp_get_thread_num();
+		auto& context = *contexts[worker];
+		auto start = std::chrono::high_resolution_clock::now();
+#pragma omp parallel for
+		for (int y = 0; y < TrayInfo.nSlotNumY; y++)
+			for (int x = 0; x < TrayInfo.nSlotNumX; x++)
+			{
+				//if (lpCIB3DSlotResult->nStatus[y][x] != TRAY_DEFECT_SHIFTCHIP)
+				//	continue;
 
-    "finding": "pytorch_precision_sensitive",
-    "summary": "PyTorch 자체도 FP32·FP64 출력이 다름. 수치 민감도 확인, 재학습 필요 여부는 미확정",
-    "runtime_attempts": [
-      {
-        "graph_optimization_level": "all",
-        "num_threads": 4,
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.37482834 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.6685843, 허용 오차의 86.48배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9564447, 6.6685843]"
-      },
-      {
-        "graph_optimization_level": "basic",
-        "num_threads": 4,
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.036819935 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.3305759, 허용 오차의 8.84배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9772296, 6.3305759]"
-      },
-      {
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.24758482 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.5413408, 허용 오차의 57.97배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9662595, 6.5413408]"
-      },
-      {
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "graph": "native_batch_norm_affine",
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.24758482 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.5413408, 허용 오차의 57.97배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9662595, 6.5413408]"
-      },
-      {
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "graph": "native_batch_norm_affine",
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.31713963 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.6108956, 허용 오차의 73.66배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9623857, 6.6108956]"
-      },
-      {
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "graph": "native_batch_norm_affine_fma",
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.15240526 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.4461613, 허용 오차의 36.09배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9719434, 6.4461613]"
-      },
-      {
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "graph": "native_batch_norm_affine_fma",
-        "passed": false,
-        "probe": "seeded",
-        "error": "ONNX 검증 실패: 최대 오차 0.19145632 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.4852123, 허용 오차의 45.13배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9704533, 6.4852123]"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "all",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0035899807 > 0.001"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "all",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0035899807 > 0.001"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "basic",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0055964044 > 0.001"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "basic",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0053662057 > 0.001"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0055964044 > 0.001"
-      },
-      {
-        "graph": "fused_fp32",
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0053662057 > 0.001"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "all",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0055826488 > 0.001"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "all",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0055826488 > 0.001"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "basic",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "valid_random_29",
-        "reason": "분류 판정 불일치: PyTorch=[0], ONNX=[1]"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "basic",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "valid_random_29",
-        "reason": "분류 판정 불일치: PyTorch=[0], ONNX=[1]"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0040846122 > 0.001"
-      },
-      {
-        "graph": "unfused_fp32",
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0049507005 > 0.001"
-      },
-      {
-        "graph": "native_batch_norm_affine",
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0040846122 > 0.001"
-      },
-      {
-        "graph": "native_batch_norm_affine",
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0049507005 > 0.001"
-      },
-      {
-        "graph": "native_batch_norm_affine_fma",
-        "graph_optimization_level": "disabled",
-        "num_threads": 4,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.00272236 > 0.001"
-      },
-      {
-        "graph": "native_batch_norm_affine_fma",
-        "graph_optimization_level": "disabled",
-        "num_threads": 1,
-        "passed": false,
-        "policy": "classification_synthetic_probe_v2",
-        "checking": "seeded_image",
-        "reason": "분류 확률 차이 초과: 0.0033158618 > 0.001"
-      }
-    ],
-    "initial_failures": {
-      "optimized": "ONNX 검증 실패: 최대 오차 0.21203184 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.5057878, 허용 오차의 49.86배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9675751, 6.5057878]",
-      "unfused_fp32": "ONNX 검증 실패: 최대 오차 0.37482834 (atol=0.001, rtol=0.0005); 실패 원소 (0, 3): PyTorch=6.293756, ONNX=6.6685843, 허용 오차의 86.48배; 출력 범위 PyTorch=[-4.9808559, 6.293756], ONNX=[-4.9564447, 6.6685843]"
-    }
-  }
-}
+				int nCx = 0, nCy = 0;
+				// Set Socket Center to ROI
+				if (bUseCenterCompensated)
+				{
+					nCx = (int)lpCIB3DSlotResult->fSocketCenterSX[y][x] - roiSocket[y][x].GetWidth() / 2;
+					nCy = (int)lpCIB3DSlotResult->fSocketCenterSY[y][x] - roiSocket[y][x].GetHeight() / 2;
+				}
+				else
+				{
+					nCx = (int)lpCIB3DSlotResult->fSocketCenterSX[y][x] - roiSocket[y][x].GetWidth() / 2;
+					nCy = (int)lpCIB3DSlotResult->fSocketCenterSY[y][x] - roiSocket[y][x].GetHeight() / 2;
+				}
+				roiSocket[y][x].SetOrgX(nCx);
+				roiSocket[y][x].SetOrgY(nCy);
+
+				auto result = Infer(context, roiSocket[y][x]);
+				string s_name = result.class_name;
+				dms += result.inference_ms;
+
+				CString sname = "", sorg = "shift to ", sinfer = "";
+				if (s_name == "normal")
+				{
+					if (result.confidence > 0.6 && SYS_CFG.IsCLSUse()) {
+
+						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_GOOD;
+						sinfer = "normal";
+						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> good"), x, y);
+					}
+					else {
+						sinfer = "normal_under";
+						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
+					}
+
+				}
+				else if (s_name == "shift")
+				{
+					if (SYS_CFG.IsCLSUse()) {
+
+						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_SHIFTCHIP;
+						sinfer = "shift";
+						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
+					}
+				}
+				else if (s_name == "empty")
+				{
+					//lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_NOCHIP;
+					sinfer = "empty";
+					sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+					SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+					VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> empty"), x, y);
+				}
+				else
+				{
+					if (result.confidence > 0.6 && SYS_CFG.IsCLSUse()) {
+
+						lpCIB3DSlotResult->nStatus[y][x] = TRAY_DEFECT_DOUBLECHIP;
+						sinfer = "double";
+						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> double"), x, y);
+					}
+					else {
+						sinfer = "double_under";
+						sname.Format(_T("%s_%d_%d_%s%s.bmp"), g_Vision.m_CIBInterfaceInfo[eCIBCam_3D].strBoardID, x, y, sorg, sinfer);
+						SaveCropImage(eCLTCam_CIB_3D, RECOG_CIB3D_CHIP_STAT, sname, sinfer, roiSocket[y][x]);
+						VIS_CIB_3D(_T("[DEEP][%d_%d] Result : shift -> shift"), x, y);
+					}
+				}
+			}
+
+		auto end = std::chrono::high_resolution_clock::now();
+		auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+		VIS_CIB_3D(_T("[DEEP] Deep Learing Inference Total Time(series process) : %.3fms;"), dms);
+		VIS_CIB_3D(_T("[DEEP] Deep Learing Inference Total Time(parallel process) : %dms;"), duration);
+	}
