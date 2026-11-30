@@ -1,4 +1,4 @@
-"""Classification-specific FP32 acceptance using images or deterministic probes.
+"""Verify float32 classification outputs using images or deterministic probes.
 
 These are explicitly named deployment policies, not a silent relaxation of the
 strict logit comparator. Each report states the exact inputs it certifies.
@@ -25,8 +25,9 @@ class ClassificationValidationError(ValueError):
         self.numerical_diagnostic = {"classification_validation": {
             "policy": policy, "image_count": image_count, "attempts": attempts}}
         details = []
-        for row in attempts:
-            detail = f"입력={row.get('checking', 'graph_export')}: {row.get('reason', '실패')}"
+        for row in sorted(attempts, key=lambda item: -item.get("real_images_checked", 0)):
+            source = row.get("image_file") or row.get("checking", "graph_export")
+            detail = f"입력={source}: {row.get('reason', '실패')}"
             if detail not in details:
                 details.append(detail)
         super().__init__(message + " " + " | ".join(value[:300] for value in details[:3]) +
@@ -56,15 +57,23 @@ def classification_image_probe(shape, preprocessing, *, seed=42):
 
 
 def classification_center_probe(shape, preprocessing):
+    """Continuous-domain tensor for numerical checks; its pixels may be fractional."""
     mean, std = _normalization(preprocessing, shape[1])
-    # Usually normalized zero. Even a custom mean outside [0, 1] must not
-    # create physically impossible pixels. Allocate only this one probe.
     center = torch.from_numpy((np.clip(mean, 0., 1.) - mean) / std).view(1, -1, 1, 1)
     return center.expand(tuple(shape)).contiguous()
 
 
+def _uint8_center_probe(shape, processor):
+    # A constant image is invariant to resize and crop. Use the deployment
+    # preprocessor's float32 normalization on representable camera pixel values.
+    pixels = np.rint(np.clip(processor.mean.ravel(), 0., 1.) * 255).astype(np.uint8)
+    center = processor.normalize_pixels(pixels.reshape(1, 1, -1))
+    tensor = torch.from_numpy(center).expand(tuple(shape)).contiguous()
+    return tensor, pixels.ravel().tolist()
+
+
 def compare_classification(reference, actual, probability_atol=PROBABILITY_ATOL,
-                           minimum_margin=MINIMUM_PROBABILITY_MARGIN):
+                           minimum_margin=MINIMUM_PROBABILITY_MARGIN, *, class_names=None):
     ref, out = np.asarray(reference, np.float64), np.asarray(actual, np.float64)
     if ref.shape != out.shape or ref.ndim != 2 or not ref.size:
         raise ValueError("분류 출력 형태 불일치")
@@ -75,8 +84,14 @@ def compare_classification(reference, actual, probability_atol=PROBABILITY_ATOL,
         return value / value.sum(axis=1, keepdims=True)
     rp, ap = probabilities(ref), probabilities(out)
     difference = np.abs(rp - ap).max(axis=1)
-    if not np.array_equal(ref.argmax(axis=1), out.argmax(axis=1)):
-        raise ValueError(f"분류 판정 불일치: PyTorch={ref.argmax(axis=1).tolist()}, ONNX={out.argmax(axis=1).tolist()}")
+    ref_top, out_top = ref.argmax(axis=1), out.argmax(axis=1)
+    if not np.array_equal(ref_top, out_top):
+        names = ""
+        if class_names is not None and len(class_names) == ref.shape[1]:
+            i = np.flatnonzero(ref_top != out_top)[0]
+            names = f" ({class_names[ref_top[i]]} → {class_names[out_top[i]]})"
+        raise ValueError(f"분류 판정 불일치: PyTorch={ref_top.tolist()}, ONNX={out_top.tolist()}{names}, "
+                         f"최대 확률 차이={difference.max():.8g}")
     if np.any(difference > probability_atol):
         raise ValueError(f"분류 확률 차이 초과: {difference.max():.8g} > {probability_atol}")
     if ref.shape[1] > 1:
@@ -128,6 +143,8 @@ def _spatial_mean_candidates(reference, fused):
     from efficientnet import prepare_native_bn_export, prepare_spatial_mean_export
     yield "spatial_mean_fused_fp32", prepare_spatial_mean_export(fused)
     yield "spatial_mean_unfused_fp32", prepare_spatial_mean_export(reference)
+    yield "block_mean_fused_fp32", prepare_spatial_mean_export(fused, block_dtype=torch.float32)
+    yield "block_mean_unfused_fp32", prepare_spatial_mean_export(reference, block_dtype=torch.float32)
     native = prepare_native_bn_export(reference, emulate_fma=True)
     yield "spatial_mean_native_bn_fp32", prepare_spatial_mean_export(native)
 
@@ -173,7 +190,7 @@ def export_validated_synthetic_fp32(reference, spec, path, dummy, *, opset,
         "top-1·softmax 확률·판정 마진 검사")
     try:
         for graph, candidate, levels in candidates():
-            constant_folding = graph in {"fused_fp32", "spatial_mean_fused_fp32"}
+            constant_folding = graph in {"fused_fp32", "spatial_mean_fused_fp32", "block_mean_fused_fp32"}
             try:
                 export_to_onnx(candidate, dummy, path, opset, dynamic_batch,
                                constant_folding=constant_folding)
@@ -304,9 +321,9 @@ def collect_images(directory, class_names):
 
 
 def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
-                          opset, dynamic_batch, log):
+                          opset, dynamic_batch, log, allow_precision_fallback=False):
     import onnxruntime as ort
-    from efficientnet import prepare_for_inference
+    from efficientnet import prepare_for_inference, prepare_spatial_mean_export
     from export_onnx import export_to_onnx, create_inference_config
     from onnx_classifier import ImageClassifier
     from onnx_session import cpu_session_options
@@ -335,10 +352,11 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
             expected.append(reference(torch.from_numpy(processor.preprocess(pixels))).numpy().copy())
         # Direct callers may still supply a Gaussian tracing tensor. It is not
         # evidence about deployable images; use bounded pixels for verification.
-        probes = [dummy, classification_center_probe(dummy.shape, spec["preprocessing"])]
+        center, center_pixels = _uint8_center_probe(dummy.shape, processor)
+        probes = [("seeded", dummy), ("uint8_center", center)]
         if dynamic_batch:
-            probes.append(dummy.repeat(2, 1, 1, 1))
-        probe_reference = [reference(probe).numpy().copy() for probe in probes]
+            probes.append(("batch2", dummy.repeat(2, 1, 1, 1)))
+        probe_reference = [reference(probe).numpy().copy() for _, probe in probes]
 
     class Runtime(ImageClassifier):
         def logits(self, tensor):
@@ -355,6 +373,12 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                 yield graph, model
                 if winner is not None:
                     break
+        if winner is None and allow_precision_fallback:
+            log("FP32 검증 실패 · 공간 평균의 블록 합만 고정밀로 누적한 후보를 같은 이미지로 검사합니다.")
+            for graph, model in (("block_mean_mixed_fused", fused), ("block_mean_mixed_unfused", reference)):
+                yield graph, prepare_spatial_mean_export(model, block_dtype=torch.float64)
+                if winner is not None:
+                    break
 
     available_threads = max(1, torch.get_num_threads())
     profiles = [(level, threads) for level in ("all", "basic", "disabled")
@@ -362,42 +386,50 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
     attempts, winner, best_key = [], None, (True, float("inf"))
     best_path = Path(path).with_name(".validated-fp32.onnx")
     for graph, candidate in candidates():
+        precision = getattr(candidate, "inference_optimization", {}).get("compute_precision", "float32")
         try:
             export_to_onnx(candidate, dummy, path, opset, dynamic_batch,
-                           constant_folding=graph in {"fused_fp32", "spatial_mean_fused_fp32"})
+                           constant_folding=graph in {"fused_fp32", "spatial_mean_fused_fp32", "block_mean_fused_fp32", "block_mean_mixed_fused"})
         except Exception as exc:
             attempts.append({"graph": graph, "passed": False, "checking": "graph_export",
                              "reason": str(exc), "real_images_checked": 0})
-            log(f"FP32 그래프 생성 실패 {graph}: {exc}")
+            log(f"그래프 생성 실패 {graph}: {exc}")
             continue
         for level, threads in profiles:
             settings = {"graph_optimization_level": level, "num_threads": threads}
-            row = {"graph": graph, **settings, "passed": False, "real_images_checked": 0}
+            row = {"graph": graph, **settings, "compute_precision": precision, "passed": False, "real_images_checked": 0}
             runtime = None
             try:
                 runtime = Runtime(config)
                 runtime.session = ort.InferenceSession(str(path), cpu_session_options(**settings), providers=["CPUExecutionProvider"])
                 runtime.input_name = runtime.session.get_inputs()[0].name
                 probability_error, logit_error = 0., 0.
-                for probe_index, (probe, ref) in enumerate(zip(probes, probe_reference)):
-                    row["checking"] = ["seeded", "zero", "batch2"][probe_index]
-                    detail = compare_classification(ref, runtime.logits(probe.numpy()))
-                    probability_error = max(probability_error, detail["max_probability_error"])
-                    logit_error = max(logit_error, detail["max_logit_error"])
+                row["checking"] = "warmup"
                 for _ in range(3):
-                    runtime.logits(dummy.numpy())
+                    seeded_logits = runtime.logits(dummy.numpy())
                 times = []
                 for index, file in enumerate(files):
                     row["checking"] = f"image_{index + 1}"
+                    row["image_file"] = file.relative_to(validation_dir).as_posix()
                     pixels = read_image(file, spec["in_channels"])
                     if hashlib.sha256(pixels.tobytes()).hexdigest() != hashes[index]:
                         raise ValueError("검증 중 이미지가 변경되었습니다")
                     result = runtime.predict_rgb(pixels)
                     row["real_images_checked"] += 1
-                    detail = compare_classification(expected[index], runtime.last_logits)
+                    detail = compare_classification(expected[index], runtime.last_logits, class_names=spec["class_names"])
                     probability_error = max(probability_error, detail["max_probability_error"])
                     logit_error = max(logit_error, detail["max_logit_error"])
                     times.append(result["total_ms"])
+                    row.pop("image_file")
+                    # Reject a failing pixel probe after one real image, before
+                    # paying for the rest of a large corpus for every profile.
+                    if index == 0:
+                        for (name, probe), ref in zip(probes, probe_reference):
+                            row["checking"] = name
+                            actual = seeded_logits if name == "seeded" else runtime.logits(probe.numpy())
+                            detail = compare_classification(ref, actual, class_names=spec["class_names"])
+                            probability_error = max(probability_error, detail["max_probability_error"])
+                            logit_error = max(logit_error, detail["max_logit_error"])
                 median, p95 = float(np.median(times)), float(np.percentile(times, 95))
                 row.update(passed=True, image_count=len(files), max_probability_error=probability_error,
                            max_logit_error=logit_error, pipeline_median_ms=median, pipeline_p95_ms=p95,
@@ -408,12 +440,11 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
                 if key < best_key:
                     shutil.copyfile(path, best_path)
                     winner, best_key = (graph, candidate, settings, dict(row)), key
-                log(f"FP32 후보 {graph}/{level}/{threads}T: 모든 이미지 판정 일치, 전체 처리 중앙값 {median:.2f}ms / p95 {p95:.2f}ms")
+                log(f"후보 {graph}/{level}/{threads}T: 모든 이미지 판정 일치, 전체 처리 중앙값 {median:.2f}ms / p95 {p95:.2f}ms")
             except Exception as exc:
                 row["reason"] = str(exc)
-                checking = row.get("checking", "세션 초기화")
-                label = "합성 균일 입력(zero)" if checking == "zero" else checking
-                log(f"FP32 후보 제외 {graph}/{level}/{threads}T · 입력 {label} · "
+                label = row.get("image_file") or row.get("checking", "세션 초기화")
+                log(f"후보 제외 {graph}/{level}/{threads}T · 입력 {label} · "
                     f"실제 이미지 검사 {row['real_images_checked']}/{len(files)}장: {exc}")
             finally:
                 runtime = None  # Do not keep idle ORT thread pools alive while profiling.
@@ -421,8 +452,9 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
     if winner is None:
         best_path.unlink(missing_ok=True)
         checked = max((row["real_images_checked"] for row in attempts), default=0)
+        tried = "FP32·고정밀" if allow_precision_fallback else "FP32"
         raise ClassificationValidationError(
-            f"실제 이미지 분류 검증을 통과한 FP32 후보가 없습니다. 후보당 실제 이미지 검사 최대 {checked}/{len(files)}장.",
+            f"실제 이미지 분류 검증을 통과한 {tried} 후보가 없습니다. 후보당 실제 이미지 검사 최대 {checked}/{len(files)}장.",
             attempts, policy="classification_dataset_v1", image_count=len(files))
     graph, model, settings, result = winner
     shutil.copyfile(best_path, path)
@@ -431,21 +463,44 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
     runtime = Runtime(config)
     runtime.session = ort.InferenceSession(str(path), cpu_session_options(**settings), providers=["CPUExecutionProvider"])
     runtime.input_name = runtime.session.get_inputs()[0].name
-    for probe, ref in zip(probes, probe_reference):
-        compare_classification(ref, runtime.logits(probe.numpy()))
+    for (name, probe), ref in zip(probes, probe_reference):
+        try:
+            compare_classification(ref, runtime.logits(probe.numpy()), class_names=spec["class_names"])
+        except ValueError as exc:
+            raise ValueError(f"최종 ONNX 재검증 실패 · 합성 입력 {name}: {exc}") from exc
     for index, file in enumerate(files):
         pixels = read_image(file, spec["in_channels"])
         if hashlib.sha256(pixels.tobytes()).hexdigest() != hashes[index]:
             raise ValueError("최종 검증 중 이미지가 변경되었습니다")
-        compare_classification(expected[index], runtime.logits(processor.preprocess(pixels)))
+        try:
+            compare_classification(expected[index], runtime.logits(processor.preprocess(pixels)), class_names=spec["class_names"])
+        except ValueError as exc:
+            raise ValueError(f"최종 ONNX 재검증 실패 · 이미지 {file.name}: {exc}") from exc
+    # Normalized zero can correspond to fractional 8-bit pixels. Keep a
+    # diagnostic for tensor callers without certifying those inputs as images.
+    diagnostic = {"same_as_uint8_center": True}
+    shape = (1, spec["in_channels"], 1, 1)
+    original_center = classification_center_probe(shape, spec["preprocessing"])
+    if not torch.equal(original_center, center[:1, :, :1, :1]):
+        probe = original_center.expand_as(dummy).contiguous()
+        with torch.inference_mode(), torch.autocast(device_type="cpu", enabled=False):
+            ref = reference(probe).numpy()
+        actual = runtime.logits(probe.numpy())
+        try:
+            diagnostic = {"same_as_uint8_center": False, "passed": True,
+                          **compare_classification(ref, actual, class_names=spec["class_names"])}
+        except ValueError as exc:
+            diagnostic = {"same_as_uint8_center": False, "passed": False, "reason": str(exc)}
+            log(f"참고 · 8비트 이미지로 만들 수 없는 정규화 중심 텐서: {exc}")
     report = {"policy": "classification_dataset_v1", "image_count": len(files),
-              "probe_policy": SYNTHETIC_POLICY, "input_domain": "normalized_pixels_0_to_1",
+              "probe_policy": "classification_dataset_uint8_probes_v1", "input_domain": "normalized_uint8_images",
+              "center_pixel_values": center_pixels, "normalized_center_diagnostic": diagnostic,
               "criteria": {"top1_equal": True, "probability_atol": PROBABILITY_ATOL,
                            "minimum_margin_error_ratio": 2},
               "dataset_sha256": hashlib.sha256("".join(hashes).encode()).hexdigest(),
               "corpus_coverage": corpus,
               "scope": "provided_images_and_synthetic_probes", "custom_thresholds_validated": False,
-              "selected": result, "attempts": attempts,
+              "selected": result, "attempts": [{k: v for k, v in row.items() if k != "image_file"} for row in attempts],
               "latency_scope": "preprocess_inference_postprocess_excluding_file_decode",
               "target_ms": 8., "target_metric": "max_observed",
               "target_met": result["pipeline_max_ms"] <= 8.}
@@ -453,5 +508,5 @@ def export_validated_fp32(reference, spec, path, dummy, *, validation_dir,
     import copy
     model = copy.deepcopy(model)
     model.inference_optimization = {**getattr(model, "inference_optimization", {}),
-        "fallback": graph, "compute_precision": "float32", "io_precision": "float32"}
+        "fallback": graph, "compute_precision": result["compute_precision"], "io_precision": "float32"}
     return model, settings, report

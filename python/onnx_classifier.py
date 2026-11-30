@@ -83,6 +83,10 @@ class ImageClassifier:
             pixels = resize(pixels, (cfg["input_height"], cfg["input_width"]))
         else:
             require_native_region(pixels, native)
+        return self.normalize_pixels(pixels)
+
+    def normalize_pixels(self, pixels):
+        """Pack already cropped, resized uint8 pixels in the model's channel order."""
         chw = pixels[None] if pixels.ndim == 2 else pixels.transpose(2, 0, 1)
         return np.ascontiguousarray(((chw.astype(np.float32) / np.float32(255) - self.mean) / self.std)[None])
 

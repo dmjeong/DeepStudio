@@ -52,6 +52,7 @@ def test_efficientnet_project_binds_local_images_and_never_enables_fp64_by_defau
         widget.set_project(project)
         assert widget.dataset_verify_check.isChecked()
         assert widget.validation_edit.text() == project.data.train_dir
+        assert widget.precision_check.isEnabled()
         assert not widget.precision_check.isChecked()
         other = ProjectManager.create_new("other", "segment", str(tmp_path / "other"), ["background", "part"])
         widget.set_project(other)
@@ -83,7 +84,8 @@ def test_efficientnet_project_accepts_training_folder_with_empty_class(tmp_path)
         app.processEvents()
 
 
-def test_export_worker_passes_explicit_validation_options(monkeypatch):
+@pytest.mark.parametrize("allow", [False, True])
+def test_export_worker_passes_explicit_validation_options(monkeypatch, allow):
     from widgets import export_widget
     captured = {}
     def export(*args, **kwargs):
@@ -91,10 +93,10 @@ def test_export_worker_passes_explicit_validation_options(monkeypatch):
         return {}
     monkeypatch.setattr(export_widget, "export_checkpoint", export)
     worker = export_widget.ExportWorker("source.pt", "output.onnx", 17, False, False, True,
-                                       validation_dir="local-images", allow_precision_fallback=False)
+                                       validation_dir="local-images", allow_precision_fallback=allow)
     worker.run()
     assert captured["validation_dir"] == "local-images"
-    assert captured["allow_precision_fallback"] is False
+    assert captured["allow_precision_fallback"] is allow
 
 
 @pytest.mark.parametrize("with_images", [False, True])

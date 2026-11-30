@@ -252,7 +252,8 @@ class ExportWidget(QWidget):
         validation_hint.setWordWrap(True)
         validation_hint.setStyleSheet("color: #8A92A4;")
         opt_layout.addRow("", validation_hint)
-        self.precision_check = QCheckBox("고정밀 호환 내보내기 허용 (느려질 수 있음, 실제 이미지 검증 모드에서는 미사용)")
+        self.precision_check = QCheckBox("FP32 검증 실패 시 고정밀 계산 허용 (추론이 느려질 수 있음)")
+        self.precision_check.setToolTip("EfficientNet 실제 이미지 검증에서는 공간 평균의 누적 정밀도를 높여 같은 폴더 전체를 재검사합니다.")
         opt_layout.addRow("", self.precision_check)
         self._previous_precision = "float32"
         self.export_precision.currentIndexChanged.connect(self._precision_changed)
@@ -509,7 +510,7 @@ class ExportWidget(QWidget):
         self.verify_check.setText("출력 검증 (PyTorch → FP32 ONNX → FP16 ONNX)" if fp16 else
                                   "출력 검증 (PyTorch vs ONNX)")
         self.verify_check.setEnabled(not fp16)
-        self.precision_check.setEnabled(not fp16)
+        self.precision_check.setEnabled(precision == "float32")
         self.calibration_edit.setEnabled(not fp16)
         self.calibration_browse.setEnabled(not fp16)
         if self.project is not None:
@@ -641,7 +642,7 @@ class ExportWidget(QWidget):
             verify=self.verify_check.isChecked(), parent=self,
             validation_dir=validation_dir,
             precision=precision, calibration_dir=(self.calibration_edit.text().strip() or None) if precision == "int8" else None,
-            allow_precision_fallback=precision != "float16" and self.precision_check.isChecked(),
+            allow_precision_fallback=precision == "float32" and self.precision_check.isChecked(),
             encryption_key_path=encryption_key_path,
             merge_with=merge_with,
             overrides=({"region_size": [self.region_w.value(), self.region_h.value()]}
@@ -762,10 +763,14 @@ class ExportWidget(QWidget):
         if validation:
             measured = validation["selected"]
             if validation["policy"] == "classification_dataset_v1":
-                text += (f"\n실제 이미지 {validation['image_count']}장: 분류 일치·확률 검증 통과 (FP32)"
+                precision = "공간 평균 혼합 정밀도" if optimization.get("spatial_average") == "block_sum_fp64" else "FP32"
+                text += (f"\n실제 이미지 {validation['image_count']}장: 분류 일치·확률 검증 통과 ({precision})"
                          f"\n전처리+추론+후처리: 중앙값 {measured['pipeline_median_ms']:.2f} / "
                          f"p95 {measured['pipeline_p95_ms']:.2f} / 최대 {measured['pipeline_max_ms']:.2f} ms"
                          f"\n8ms 목표: {'측정 이미지 모두 충족' if validation['target_met'] else '미달성 — 내보내기 검증 통과와 별개'}")
+                diagnostic = validation.get("normalized_center_diagnostic", {})
+                if diagnostic.get("passed") is False:
+                    text += f"\n8비트 영상으로 만들 수 없는 정규화 중심 텐서에서만 별도 진단 실패: {diagnostic['reason']}"
             else:
                 text += (f"\n결정론적 합성 입력 {validation['probe_count']}개: top-1·확률·판정 마진 검증 통과 (FP32)"
                          f"\n현재 PC 모델 추론 중앙값: {measured['model_median_ms']:.2f} ms"

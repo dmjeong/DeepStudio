@@ -293,14 +293,45 @@ class _SpatialMeanFP32(nn.Module):
         return x.mean(dim=3, keepdim=True).mean(dim=2, keepdim=True)
 
 
-def prepare_spatial_mean_export(model):
+class _BlockSpatialMean(nn.Module):
+    """Reduce short FP32 blocks before the final sum, without padding the feature map."""
+
+    def __init__(self, dtype):
+        super().__init__()
+        self.dtype = dtype
+
+    def forward(self, x):
+        flat = x.flatten(2)
+        # Export supports fixed spatial dimensions and an optional dynamic batch.
+        pixels = int(flat.shape[2])
+        count = pixels
+        while count > 32:
+            groups, tail = divmod(count, 32)
+            stop = groups * 32
+            blocks = flat[:, :, :stop].reshape(x.shape[0], x.shape[1], groups, 32).sum(dim=3)
+            if tail:
+                blocks = torch.cat((blocks, flat[:, :, stop:].sum(dim=2, keepdim=True)), dim=2)
+            flat = blocks
+            count = groups + int(bool(tail))
+            if self.dtype == torch.float64:
+                break
+        total = flat.to(self.dtype).sum(dim=2)
+        return (total / pixels).to(x.dtype)[:, :, None, None]
+
+
+def prepare_spatial_mean_export(model, *, block_dtype=None):
+    if block_dtype not in (None, torch.float32, torch.float64):
+        raise ValueError("공간 평균 누적에는 FP32 또는 FP64가 필요합니다.")
     candidate = copy.deepcopy(model).cpu().float().eval()
     for module in candidate.modules():
         if isinstance(getattr(module, "avgpool", None), nn.AdaptiveAvgPool2d):
             if module.avgpool.output_size in (1, (1, 1)):
-                module.avgpool = _SpatialMeanFP32()
+                module.avgpool = _BlockSpatialMean(block_dtype) if block_dtype else _SpatialMeanFP32()
+    method = {None: "width_then_height_fp32", torch.float32: "block_sum_fp32", torch.float64: "block_sum_fp64"}
     candidate.inference_optimization = {**getattr(candidate, "inference_optimization", {}),
-                                        "spatial_average": "width_then_height_fp32"}
+        "spatial_average": method[block_dtype]}
+    if block_dtype == torch.float64:
+        candidate.inference_optimization["compute_precision"] = "mixed_float32_float64"
     return candidate
 
 

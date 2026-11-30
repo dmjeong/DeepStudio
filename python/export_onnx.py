@@ -906,7 +906,8 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                 from classification_export_validation import export_validated_fp32
                 model, runtime_settings, classification_validation = export_validated_fp32(
                     reference_model, spec, staged_model, dummy, validation_dir=validation_dir,
-                    opset=opset_version, dynamic_batch=dynamic_batch, log=log)
+                    opset=opset_version, dynamic_batch=dynamic_batch, log=log,
+                    allow_precision_fallback=allow_precision_fallback)
                 runtime_attempts = classification_validation["attempts"]
             else:
                 export_to_onnx(model, dummy, staged_model, opset_version, dynamic_batch,
@@ -1083,6 +1084,7 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                 manifest["export"]["classification_validation"] = classification_validation
                 manifest["export"]["strict_logit_tolerance_diagnostic_only"] = manifest["export"].pop("verification_tolerance")
                 manifest["export"]["verification_policy"] = classification_validation["policy"]
+                manifest["export"]["verification_input_domain"] = classification_validation["input_domain"]
             if runtime_settings is not None:
                 # Earlier SDKs must reject this contract instead of silently
                 # enabling ALL again and undoing the verified fallback.
@@ -1259,7 +1261,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
                     Path(destination).parent, verify=verify, opset=opset_version, log=report)
             return _export_checkpoint(checkpoint_path, destination, opset_version, dynamic_batch,
                                       simplify, verify, overrides, report, validation_dir=validation_dir,
-                                      allow_precision_fallback=allow_precision_fallback,
+                                      allow_precision_fallback=allow_precision_fallback and precision == "float32",
                                       fp16_reference=precision == "float16")
         def run_export(destination):
             if precision == "float32":

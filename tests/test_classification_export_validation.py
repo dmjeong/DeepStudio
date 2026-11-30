@@ -54,7 +54,7 @@ def test_wrong_rank_confidence_boundary_or_nonfinite_never_pass(ref, out):
         compare_classification(ref, out)
 
 
-@pytest.mark.parametrize("corrupt", [False, True, "actual_image"])
+@pytest.mark.parametrize("corrupt", [False, True, "actual_image", "second_image", "confidence"])
 def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, corrupt):
     import onnxruntime as ort
     from onnx_classifier import OnnxClassifier
@@ -71,6 +71,7 @@ def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, 
     source, output = tmp_path / "model.pt", tmp_path / "model.onnx"
     torch.save(checkpoint, source)
     output.write_bytes(b"previous")
+    output.with_suffix(".json").write_bytes(b"previous settings")
     real_export = export_onnx.export_to_onnx
     real_session = ort.InferenceSession
 
@@ -83,15 +84,19 @@ def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, 
 
         def run(self, names, feed, *args, **kwargs):
             values = self.session.run(names, feed, *args, **kwargs)
-            # Only the actual black image changes class. The random and
-            # normalized-zero probes still pass, which cannot certify images.
-            if np.allclose(next(iter(feed.values())), -.449 / .226):
-                values[0] = values[0][:, ::-1].copy()
+            # Synthetic probes pass even when a particular real image fails.
+            normalized = ((1. if corrupt == "second_image" else 0.) - .449) / .226
+            if np.allclose(next(iter(feed.values())), normalized):
+                if corrupt == "confidence":
+                    probabilities = torch.from_numpy(values[0]).softmax(dim=1)
+                    values[0] = (probabilities + torch.tensor([[-.005, .005]])).log().numpy()
+                else:
+                    values[0] = values[0][:, ::-1].copy()
             return values
 
     def session_factory(*args, **kwargs):
         session = real_session(*args, **kwargs)
-        return ImageMismatch(session) if corrupt == "actual_image" else session
+        return ImageMismatch(session) if corrupt in ("actual_image", "second_image", "confidence") else session
 
     def altered_export(candidate, dummy, path, *args, **kwargs):
         candidate = copy.deepcopy(candidate)
@@ -106,14 +111,17 @@ def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, 
             with pytest.raises(ValueError, match="통과한 FP32 후보가 없습니다"):
                 export_onnx.export_checkpoint(source, output, validation_dir=data, log=lambda _: None)
             assert output.read_bytes() == b"previous"
+            assert output.with_suffix(".json").read_bytes() == b"previous settings"
             diagnostic = json.loads(output.with_suffix(".export-error.json").read_text(encoding="utf-8"))
             validation = diagnostic["numerical_diagnostic"]["classification_validation"]
             assert validation["image_count"] == 2
             assert validation["attempts"]
             assert all(not row["passed"] for row in validation["attempts"])
-            failed_input = "image_1" if corrupt == "actual_image" else "seeded"
-            assert all(row["checking"] == failed_input for row in validation["attempts"])
-            assert all("판정 불일치" in row["reason"] for row in validation["attempts"])
+            index, file = (2, "b/sample.png") if corrupt == "second_image" else (1, "a/sample.png")
+            assert all(row["checking"] == f"image_{index}" and row["image_file"] == file
+                       for row in validation["attempts"])
+            reason = "분류 확률 차이 초과" if corrupt == "confidence" else "판정 불일치"
+            assert all(reason in row["reason"] for row in validation["attempts"])
             return
         result = export_onnx.export_checkpoint(source, output, validation_dir=data, dynamic_batch=True, log=lambda _: None)
     report = result["classification_validation"]
@@ -352,7 +360,8 @@ def test_large_uniform_input_pooling_matches_pytorch_after_separable_reduction(t
     np.testing.assert_allclose(session.run(None, {"input_image": x.numpy()})[0], expected, atol=1e-5, rtol=1e-6)
 
 
-def test_real_corpus_retries_spatial_mean_after_uniform_probe_failure(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["fractional_pixel", "uint8_center", "representable_zero", "needs_blocks", "needs_mixed"])
+def test_real_corpus_uniform_probe_and_spatial_recovery(tmp_path, monkeypatch, failure):
     import onnx
     import onnxruntime as ort
     images = tmp_path/"val"
@@ -362,23 +371,66 @@ def test_real_corpus_retries_spatial_mean_after_uniform_probe_failure(tmp_path, 
     with torch.no_grad():
         model.classifier[1].bias.copy_(torch.tensor([2., -2.]))
     checkpoint = make_checkpoint_metadata("classify", 2, ["a","b"], (48,64), 1)
+    if failure == "representable_zero":
+        checkpoint["preprocessing"]["mean"] = [128 / 255]
     checkpoint.update(engine="efficientnet", model_config=model.checkpoint_config(), model_state_dict=model.state_dict())
     pt = tmp_path/"model.pt"
     torch.save(checkpoint, pt)
     real_session = ort.InferenceSession
     def simulate_uniform_mismatch(path, *args, **kwargs):
         session=real_session(path, *args, **kwargs)
-        if any(n.op_type=="GlobalAveragePool" for n in onnx.load(str(path)).graph.node):
+        nodes = onnx.load(str(path)).graph.node
+        ops = {n.op_type for n in nodes}
+        mixed = "ReduceSum" in ops and any(n.op_type == "Cast" and any(
+            attr.name == "to" and attr.i == onnx.TensorProto.DOUBLE for attr in n.attribute) for n in nodes)
+        standard_pool = failure in {"uint8_center", "representable_zero"} and "GlobalAveragePool" in ops
+        if (failure == "fractional_pixel" or standard_pool or
+                (failure == "needs_mixed" and not mixed) or (failure == "needs_blocks" and "ReduceSum" not in ops)):
             run = session.run
             def predict(names, feed):
                 values = run(names, feed)
-                if not np.any(next(iter(feed.values()))):
+                x = next(iter(feed.values()))
+                center = (np.float32(114) / np.float32(255) - np.float32(.449)) / np.float32(.226)
+                if np.all(x == (0 if failure in {"fractional_pixel", "representable_zero"} else center)):
                     return [values[0][:, ::-1]]
                 return values
             session.run = predict
         return session
     monkeypatch.setattr(ort,"InferenceSession",simulate_uniform_mismatch)
-    result=export_onnx.export_checkpoint(pt,tmp_path/"model.onnx",validation_dir=images,log=lambda s:None)
+    result=export_onnx.export_checkpoint(pt,tmp_path/"model.onnx",validation_dir=images,
+                                          allow_precision_fallback=failure == "needs_mixed",log=lambda s:None)
     report=result["classification_validation"]
-    assert report["selected"]["graph"]=="spatial_mean_fused_fp32" and report["selected"]["real_images_checked"]==1
-    assert all(row["checking"]=="zero" and row["real_images_checked"]==0 for row in report["attempts"] if not row["passed"])
+    assert report["selected"]["real_images_checked"] == 1
+    assert report["center_pixel_values"] == ([128] if failure == "representable_zero" else [114])
+    diagnostic = report["normalized_center_diagnostic"]
+    if failure == "fractional_pixel":
+        assert all(row["passed"] for row in report["attempts"])
+        assert not diagnostic["passed"] and "판정 불일치" in diagnostic["reason"]
+    else:
+        if failure == "representable_zero":
+            assert diagnostic == {"same_as_uint8_center": True}
+        else:
+            assert diagnostic["passed"]
+        expected_graph = {"needs_mixed": "block_mean_mixed_fused", "needs_blocks": "block_mean_fused_fp32"}.get(
+            failure, "spatial_mean_fused_fp32")
+        assert report["selected"]["graph"] == expected_graph
+        excluded = [row for row in report["attempts"] if not row["passed"]]
+        assert excluded and all(row["checking"] == "uint8_center" and row["real_images_checked"] == 1 for row in excluded)
+    config = json.loads((tmp_path/"model.json").read_text())
+    expected_precision = "mixed_float32_float64" if failure == "needs_mixed" else "float32"
+    assert config["export"]["compute_precision"] == expected_precision
+
+
+@pytest.mark.parametrize("size", [(3, 5), (8, 8), (37, 53)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_block_spatial_mean_preserves_tail_and_dynamic_batch_in_ort(tmp_path, size, dtype):
+    import onnxruntime as ort
+    from efficientnet import _BlockSpatialMean
+    from onnx_session import cpu_session_options
+    x = torch.randn(2, 3, *size, generator=torch.Generator().manual_seed(23))
+    x[:, :, -1, -1] = 4.
+    path = tmp_path / "mean.onnx"
+    export_onnx.export_to_onnx(_BlockSpatialMean(dtype).eval(), x[:1], path, 17, True)
+    session = ort.InferenceSession(str(path), cpu_session_options(num_threads=1), providers=["CPUExecutionProvider"])
+    out = session.run(None, {session.get_inputs()[0].name: x.numpy()})[0]
+    np.testing.assert_allclose(out, x.double().mean((2,3), keepdim=True).numpy(), atol=1e-7, rtol=1e-6)
