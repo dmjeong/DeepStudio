@@ -55,7 +55,8 @@ def run(output, *, require_cuda_runtime=True):
     import importlib
     runtime_modules = ("timm", "scipy", "safetensors", "model_dependencies", "segmentation_models",
                        "modern_segmentation", "cracksegnet", "eomt", "dinomaly", "dense_deployment",
-                       "quantize_dense", "export_fp16_onnx", "benchmark_fp16",
+                       "quantize_dense", "export_fp16_onnx", "benchmark_fp16", "benchmark_ramp",
+                       "segmentation_mixed_precision",
                        "onnxruntime.transformers.float16", "dinov2_segmentation", "core.project_generation",
                        "widgets.project_generation_widget")
     for module in runtime_modules:

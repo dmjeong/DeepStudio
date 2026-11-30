@@ -282,7 +282,7 @@ class ExportWidget(QWidget):
         btn_row.addStretch()
 
         self.benchmark_btn = QPushButton("CPU 실행기·정밀도 비교…")
-        self.benchmark_btn.setToolTip("ONNX Runtime과 OpenVINO의 정밀도와 CPU 스레드 수를 비교합니다.")
+        self.benchmark_btn.setToolTip("ONNX Runtime과 OpenVINO의 FP32·FP16·INT8을 비교합니다. 의미 분할은 RAMP도 선택할 수 있습니다.")
         self.benchmark_btn.clicked.connect(self._open_precision_benchmark)
         btn_row.addWidget(self.benchmark_btn)
 
@@ -384,19 +384,22 @@ class ExportWidget(QWidget):
         )), image_dirs[0] if image_dirs else "")
         fp32_path = self._benchmark_reference if os.path.isfile(self._benchmark_reference) else ""
         output = self.output_edit.text().strip()
-        fp16_path = int8_path = ""
+        fp16_path = int8_path = ramp_path = ""
         if output and Path(output).suffix.lower() == ".onnx":
             config = Path(output).with_suffix(".json")
             if config.is_file():
                 try:
                     manifest = json.loads(config.read_text(encoding="utf-8"))
-                    precision = manifest.get("export", {}).get("precision", "float32")
+                    from benchmark_ramp import precision_kind
+                    precision = precision_kind(manifest.get("export", {}))
                     if manifest.get("model_path") and precision == "float32":
                         fp32_path = str(config)
                     elif manifest.get("model_path") and precision == "float16":
                         fp16_path = str(config)
                     elif manifest.get("model_path") and precision == "int8":
                         int8_path = str(config)
+                    elif manifest.get("model_path") and precision == "ramp":
+                        ramp_path = str(config)
                 except (OSError, ValueError, AttributeError, TypeError):
                     pass  # The chooser remains available for exported manifests in other locations.
         checkpoint = self.ckpt_edit.text().strip()
@@ -411,8 +414,13 @@ class ExportWidget(QWidget):
             model_id = getattr(getattr(self.project, "model", None), "model_id", "")
             if model_id.startswith("sam2_hiera_"):
                 temporary_export["sam2_model_id"] = model_id
+        semantic = None
+        if self.project:
+            model_id = getattr(self.project.model, "model_id", "") or ""
+            semantic = self.project.task == "segment" and not model_id.startswith("sam2_")
         self._benchmark_dialog = PrecisionBenchmarkDialog(
-            self, fp32_path=fp32_path, fp16_path=fp16_path, int8_path=int8_path,
+            self, fp32_path=fp32_path, fp16_path=fp16_path, int8_path=int8_path, ramp_path=ramp_path,
+            semantic_project=semantic,
             checkpoint_export=temporary_export, image_dir=image_dir,
             calibration_dir=self.calibration_edit.text().strip(),
             browse_dir=str(Path(output).parent) if output else "",

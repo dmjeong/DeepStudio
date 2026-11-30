@@ -10,6 +10,7 @@ from time import monotonic, perf_counter
 
 import cv2
 import numpy as np
+from benchmark_ramp import precision_kind, supports_ramp
 from center_crop import center_crop_box
 from onnx_session import cpu_session_options, deployment_session_settings
 from opencv_preprocess import convert_channels, require_native_region, resize
@@ -131,11 +132,14 @@ def _manifest(path, precision, reference=None):
     if not isinstance(cfg, dict) or not cfg.get("cpp_supported") or cfg.get("encryption"):
         raise ValueError("암호화하지 않은 C++ 배포용 ONNX 설정 JSON을 선택하세요.")
     export = cfg.get("export", {})
-    declared = export.get("precision", "float32")
+    declared = precision_kind(export)
     if declared != precision:
         raise ValueError(f"설정 파일의 정밀도가 {precision}과 다릅니다 ({declared}).")
     fields = ("task", "backend", "input_channels", "input_height", "input_width", "num_classes",
               "class_names", "normalize_mean", "normalize_std", "preprocessing", "postprocessing", "patches")
+    if (precision == "ramp" and reference and cfg.get("architecture") and reference.get("architecture")
+            and cfg["architecture"] != reference["architecture"]):
+        raise ValueError("FP32와 RAMP의 모델 구조가 다릅니다. 같은 모델의 배포 JSON을 선택하세요.")
     if reference and any(cfg.get(key) != reference.get(key) for key in fields):
         raise ValueError("FP32와 모델 입출력·전처리·판정 설정이 다릅니다. 같은 모델의 내보내기 파일을 선택하세요.")
     return cfg
@@ -484,7 +488,7 @@ def _summarize(cfg, comparisons):
 
 
 def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, baseline, cache, progress,
-             cancelled=lambda: False):
+             cancelled=lambda: False, mask_paths=None):
     runner = _Runner(path, cfg, threads, backend)
     total_ms, model_ms, comparisons = [], [], []
     for index in range(warmup):
@@ -494,6 +498,9 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
         progress(f"워밍업 {index + 1}/{warmup} · {source.name}")
         runner.predict(source)
     outputs = [] if reference else None
+    matrix = None
+    if mask_paths is not None:
+        matrix = np.zeros((cfg["num_classes"], cfg["num_classes"]), dtype=np.int64)
     for repeat in range(repeats):
         for index, source in enumerate(paths):
             if cancelled():
@@ -505,6 +512,8 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
             total_ms.append((perf_counter() - started) * 1000)
             model_ms.append(runner.model_seconds * 1000)
             if repeat == 0:
+                if matrix is not None:
+                    matrix += _mask_confusion(source, mask_paths[index], cfg, prediction[0])
                 if reference:
                     if cfg["task"] == "segment":
                         mask, verdict = prediction
@@ -519,7 +528,14 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
                         file, verdict = expected
                         expected = (np.load(file, mmap_mode="r", allow_pickle=False), verdict)
                     comparisons.append(_comparison(cfg, expected, prediction))
+    quality = {}
+    if matrix is not None:
+        from core.segment_defects import class_iou
+        by_class = {row["class_name"]: row["iou"] for row in class_iou(matrix, cfg.get("class_names", ()))}
+        quality = {"foreground_miou": float(np.mean(list(by_class.values()))) if by_class else None,
+                   "class_iou": by_class, "gt_images": len(paths)}
     return {
+        **quality,
         "p50_ms": float(np.median(total_ms)),
         "p95_ms": float(np.percentile(total_ms, 95)),
         "model_p50_ms": float(np.median(model_ms)),
@@ -529,6 +545,25 @@ def _measure(path, cfg, threads, backend, paths, warmup, repeats, *, reference, 
         "samples": len(total_ms),
         "detail": runner.detail,
     }, outputs
+
+
+def _mask_confusion(image_path, mask_path, cfg, predicted):
+    from core.segment_defects import upsample_labels
+    from spatial_data import load_semantic_mask
+
+    classes = cfg["num_classes"]
+    truth, size = load_semantic_mask(image_path, mask_path, classes)
+    prep = cfg["preprocessing"]
+    crop = prep.get("center_crop")
+    if not crop and prep.get("whole_image"):
+        w, h = prep["whole_image"]["region"]
+        crop = {"width": w, "height": h}
+    x, y, right, bottom = center_crop_box(size, crop)
+    truth = truth[y:bottom, x:right]
+    labels = upsample_labels(predicted, right-x, bottom-y)
+    valid = truth != 255
+    pairs = truth[valid].astype(np.int64) * classes + labels[valid]
+    return np.bincount(pairs, minlength=classes * classes).reshape(classes, classes)
 
 
 def _select_benchmark_input(fp32_path, image_dir, image_count, *, progress):
@@ -559,7 +594,8 @@ def _prepare_precision(precision, fp32_path, reference, calibration_dir, output,
 
 
 def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp16_path=None, int8_path=None,
-                         calibration_dir=None, run_fp16=True, run_int8=True, image_count=5, repeats=2, warmup=2,
+                         ramp_path=None, run_ramp=False, mask_dir=None, calibration_dir=None, run_fp16=True, run_int8=True,
+                         image_count=5, repeats=2, warmup=2,
                          backends=("onnxruntime",), log=print, cancelled=lambda: False, on_row=None,
                          stage_timeout=None, workspace=None):
     """Benchmark one image at a time, optionally supervising each native operation in a worker."""
@@ -579,6 +615,21 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
     inline_options = {"cancelled": cancelled} if stage_timeout is None else {}
     reference, paths = run_step(_select_benchmark_input, fp32_path, image_dir, image_count,
                                 stage="배포 설정과 시험 이미지 확인 중", progress=log)
+    semantic = supports_ramp(reference)
+    if run_ramp and not semantic:
+        raise ValueError("RAMP 비교는 단일 출력 의미 분할 모델에서 지원합니다.")
+    metric_options = {}
+    if mask_dir and semantic:
+        from spatial_data import semantic_file_index
+        index = semantic_file_index(mask_dir)
+        keys = [path.relative_to(Path(image_dir)).with_suffix("") for path in paths]
+        for key in keys:
+            if key not in index:
+                raise ValueError(f"시험 이미지에 대응하는 정답 마스크 없음: {Path(mask_dir) / key}")
+        if len(set(keys)) != len(keys):
+            raise ValueError("파일명이 같은 시험 이미지가 한 마스크에 중복 대응합니다.")
+        gt_paths = [index[key] for key in keys]
+        metric_options["mask_paths"] = gt_paths
     rows, baselines = [], {}
 
     def record(row):
@@ -594,6 +645,8 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
             variants.append(("FP16", "float16", fp16_path))
         if run_int8:
             variants.append(("INT8", "int8", int8_path))
+    if run_ramp:
+        variants.append(("RAMP", "ramp", ramp_path))
     log(f"{reference.get('architecture') or reference['backend']} · 입력 "
         f"{reference['input_width']}×{reference['input_height']} · "
         f"{len(variants) * len(backends) * len(counts)}개 조합 · "
@@ -604,11 +657,21 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
             if cancelled():
                 break
             try:
-                if not path:
+                if precision == "ramp" and not path:
+                    from benchmark_ramp import create_candidate
+                    path = run_step(create_candidate, fp32_path, reference, calibration_dir, temporary, paths,
+                                    stage="RAMP 임시 후보 준비", progress=log)
+                elif not path:
                     stage = "FP16 비교용 그래프 변환 중" if precision == "float16" else "INT8 보정 및 검증 중"
                     path = run_step(_prepare_precision, precision, fp32_path, reference, calibration_dir, temporary,
                                     stage=stage, progress=log, **inline_options)
                 cfg = reference if precision == "float32" else _manifest(path, precision, reference)
+                if precision == "ramp":
+                    digest = cfg["export"].get("quantization", {}).get("source_sha256")
+                    if digest:
+                        from segmentation_mixed_precision import _sha
+                        if _sha(Path(fp32_path).parent / reference["model_path"]) != digest:
+                            raise ValueError("RAMP 생성에 사용한 FP32 모델과 선택한 기준 모델이 다릅니다.")
             except Exception as error:
                 if cancelled():
                     return rows
@@ -630,7 +693,7 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                             _measure, path, cfg, threads, backend, paths, warmup, repeats,
                             reference=is_reference, baseline=baselines.get(threads), cache=temporary,
                             stage=f"모델 로딩 중 · {Path(path).name}",
-                            progress=lambda step: log(f"{title} · {step}"), **inline_options,
+                            progress=lambda step: log(f"{title} · {step}"), **inline_options, **metric_options,
                         )
                         if measured is None:
                             return rows

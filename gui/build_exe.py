@@ -241,6 +241,8 @@ def build():
         "--hidden-import", "export_fp16_onnx",
         "--hidden-import", "model_version",
         "--hidden-import", "benchmark_fp16",
+        "--hidden-import", "benchmark_ramp",
+        "--hidden-import", "segmentation_mixed_precision",
         "--hidden-import", "detection_quantization",
         "--hidden-import", "segmentation_distillation",
         "--hidden-import", "classification_distillation",
