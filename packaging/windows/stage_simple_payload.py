@@ -31,7 +31,8 @@ PayloadStageError = _stage_api["PayloadStageError"]
 _TOP_LEVEL = frozenset({"app", "Examples", "THIRD_PARTY_NOTICES.md"})
 _DINO_EXAMPLE = "cpp/dinov2_openvino"
 _DINO_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
-               "device.txt", "main.cpp", "segmenter.h", "evision_inspection.h")
+               "device.txt", "main.cpp", "segmenter.h", "evision_inspection.h",
+               "seg_openvino.h", "seg_pixels.h", "demo_png.h")
 _REQUIRED_FILES = frozenset({
     "app/DeepVisionStudio.exe",
     "app/README.ko.md",

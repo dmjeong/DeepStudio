@@ -1,3 +1,7 @@
+# 28.35 — C++ 분할을 헤더로 직접 연결 (+0.1)
+
+- 검사 EXE가 Intel 런타임을 직접 로드합니다. [프로젝트에 넣을 파일](example/cpp/dinov2_openvino/README.ko.md)
+
 # 28.25 — DINOv2 분할 ONNX의 C++ OpenVINO 추론 (+1.0)
 
 - 분할 ONNX를 명시한 CPU 또는 Intel GPU에서 열고 원본 좌표의 클래스 마스크를 반환합니다. [예제 및 필요한 파일](example/cpp/dinov2_openvino/README.ko.md)

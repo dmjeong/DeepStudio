@@ -1,35 +1,293 @@
 #pragma once
-#include "vision_runtime_c.h"
-#include <memory>
-#include <stdexcept>
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#include "seg_openvino.h"
+#include "seg_pixels.h"
+#include <nlohmann/json.hpp>
+#include <chrono>
+#include <fstream>
+#include <mutex>
 
-// Keep one Segmenter alive for the inspection run. Input is borrowed until Infer returns.
 class Segmenter {
-public:
-    enum class Device { CPU, GPU };
-    using Result = std::unique_ptr<dv_result, decltype(&dv_release_result)>;
+    using Size = dvs_seg::Size;
+    using Json = nlohmann::json;
+    using Clock = std::chrono::steady_clock;
+    static double Ms(Clock::time_point begin) {
+        return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    }
+    static int Integer(const Json &v, int lo, int hi) {
+        if (!v.is_number_integer() || v.get<double>() < lo || v.get<double>() > hi)
+            throw std::invalid_argument("Invalid segmentation JSON integer: " + v.dump());
+        return v.get<int>();
+    }
+    static Size Pair(const Json &v) {
+        if (!v.is_array() || v.size() != 2)
+            throw std::invalid_argument("Expected a pair of dimensions");
+        return {Integer(v.at(0), 1, 65536), Integer(v.at(1), 1, 65536)};
+    }
+    static bool Area(const Json &options) {
+        const auto name = options.value("interpolation", std::string("INTER_LINEAR_EXACT"));
+        if (name == "INTER_AREA")
+            return true;
+        if (name == "INTER_LINEAR_EXACT")
+            return false;
+        throw std::invalid_argument("Unknown resize interpolation: " + name);
+    }
+    static dvs_seg::Rule ReadRule(const Json &row, dvs_seg::Rule rule) {
+        if (!row.is_object())
+            throw std::invalid_argument("Invalid defect rule");
+        if (row.contains("min_area"))
+            rule.min_area = Integer(row.at("min_area"), 1, (std::numeric_limits<int>::max)());
+        rule.min_score = row.value("min_score", rule.min_score);
+        if (!(rule.min_score >= 0 && rule.min_score <= 1))
+            throw std::invalid_argument("min_score outside [0,1]");
+        return rule;
+    }
+    Size input_, crop_, whole_, scaled_;
+    int channels_ = 0, classes_ = 0, tile_ = 0, overlap_ = 0;
+    bool area_ = false, native_ = false;
+    double scale_ = 1;
+    dvs_seg::Lookup lut_{};
+    std::vector<dvs_seg::Rule> rules_;
+    std::unique_ptr<dvs_seg::Vino> net_;
+    mutable std::mutex request_mutex_;
 
-    Segmenter(const char* json_path_utf8, Device device, int cpu_threads = 4) {
-        const char* backend = device == Device::GPU ? "openvino:GPU" : "openvino:CPU";
-        dv_session_options opts{sizeof(opts), DV_ABI_VERSION, backend, cpu_threads};
-        dv_session* session = nullptr;
-        if (dv_create_session(json_path_utf8, &opts, &session) != DV_STATUS_OK)
-            throw std::runtime_error(dv_last_error(nullptr));
-        session_.reset(session);
+  public:
+    enum class Device { CPU, GPU };
+    struct Output {
+        int mask_width, mask_height, mask_stride_bytes, mask_classes;
+        std::vector<uint8_t> storage;
+        uint8_t *const mask;
+        double preprocess_ms = 0, model_ms = 0, postprocess_ms = 0, total_ms = 0;
+        Output(Size size, int classes)
+            : mask_width(size.w), mask_height(size.h), mask_stride_bytes(size.w), mask_classes(classes),
+              storage(size.Area()), mask(storage.data()) {}
+        Output(const Output &) = delete;
+        Output &operator=(const Output &) = delete;
+    };
+    using Result = std::unique_ptr<Output>;
+
+    Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4) {
+        if (!json_path_utf8 || cpu_threads < -1)
+            throw std::invalid_argument("Invalid JSON path or thread count");
+        const auto path = std::filesystem::u8path(json_path_utf8);
+        std::ifstream stream(path);
+        if (!stream)
+            throw std::runtime_error("Cannot open " + path.u8string());
+        const auto doc = Json::parse(stream);
+        const int version = Integer(doc.at("schema_version"), 5, 8);
+        if (doc.at("task") != "segment" || !doc.value("cpp_supported", false) ||
+            (doc.at("backend") != "builtin" && doc.at("backend") != "custom") || doc.contains("patches"))
+            throw std::invalid_argument("Expected a DeepStudio semantic segmentation export");
+        input_ = {Integer(doc.at("input_width"), 1, 65536), Integer(doc.at("input_height"), 1, 65536)};
+        classes_ = Integer(doc.at("num_classes"), 1, 256);
+        channels_ = Integer(doc.at("input_channels"), 1, 3);
+        const auto &prep = doc.at("preprocessing");
+        if (channels_ == 2 || prep.at("resize_implementation") != "opencv_linear_exact_v1" ||
+            prep.at("interpolation") != "INTER_LINEAR_EXACT" || prep.at("antialias") != false ||
+            prep.value("layout", std::string("NCHW")) != "NCHW" ||
+            prep.value("resize", std::string("bilinear")) != "bilinear" ||
+            prep.value("resize_mode", std::string("stretch")) != "stretch" ||
+            prep.value("value_scale", 255.) != 255. || prep.value("in_channels", channels_) != channels_ ||
+            prep.at("color_order") != (channels_ == 1 ? "GRAY" : "RGB"))
+            throw std::invalid_argument("Unsupported segmentation input contract");
+        const auto means = doc.at("normalize_mean").get<std::vector<float>>(),
+                   stds = doc.at("normalize_std").get<std::vector<float>>();
+        if (means.size() != static_cast<size_t>(channels_) || stds.size() != means.size())
+            throw std::invalid_argument("Wrong normalization channel count");
+        for (int c = 0; c < channels_; ++c) {
+            if (!std::isfinite(means[c]) || !std::isfinite(stds[c]) || stds[c] <= 0)
+                throw std::invalid_argument("Invalid normalization");
+            for (int v = 0; v < 256; ++v)
+                lut_[c][v] = (v / 255.f - means[c]) / stds[c];
+        }
+        if (prep.contains("center_crop") && !prep.at("center_crop").is_null()) {
+            const auto &crop = prep.at("center_crop");
+            crop_ = {Integer(crop.at("width"), 1, 65536), Integer(crop.at("height"), 1, 65536)};
+        }
+        if (prep.contains("whole_image") && !prep.at("whole_image").is_null()) {
+            const auto &options = prep.at("whole_image");
+            whole_ = Pair(options.at("region"));
+            scaled_ = Pair(options.at("scaled"));
+            area_ = Area(options);
+            if (!(Pair(options.at("input")) == input_) || scaled_.w > input_.w || scaled_.h > input_.h ||
+                (crop_.w && !(crop_ == whole_)) || options.at("pad") != "zero_after_normalize")
+                throw std::invalid_argument("Inconsistent whole-image segmentation dimensions");
+        } else if (prep.contains("tiling") && !prep.at("tiling").is_null()) {
+            const auto &options = prep.at("tiling");
+            tile_ = Integer(options.at("tile"), 32, 4096);
+            overlap_ = Integer(options.at("overlap"), 0, tile_ - 1);
+            scale_ = options.value("scale", 1.0);
+            area_ = Area(options);
+            if (version != 8 || !(scale_ > 0 && scale_ <= 1) || tile_ != input_.h || tile_ != input_.w ||
+                options.at("blend") != "center_weighted_softmax")
+                throw std::invalid_argument("Invalid tile contract");
+        }
+        if (prep.contains("original_size_region")) {
+            native_ = true;
+            if (!(Pair(prep.at("original_size_region")) == input_) || tile_ || (crop_.w && !(crop_ == input_)))
+                throw std::invalid_argument("Invalid native region");
+        }
+        if (doc.contains("postprocessing") && doc.at("postprocessing").contains("defect_rules")) {
+            const auto &rules = doc.at("postprocessing").at("defect_rules");
+            auto defaults = ReadRule(rules, {});
+            rules_.assign(classes_, defaults);
+            if (rules.contains("classes"))
+                for (const auto &r : rules.at("classes"))
+                    rules_[Integer(r.at("class_id"), 1, classes_ - 1)] = ReadRule(r, defaults);
+        }
+        net_ = std::make_unique<dvs_seg::Vino>(
+            path.parent_path() / std::filesystem::u8path(doc.at("model_path").get<std::string>()),
+            doc.at("input_name").get<std::string>(), doc.at("output_name").get<std::string>(), channels_, input_.h,
+            input_.w, classes_, device == Device::GPU,
+            cpu_threads == -1 ? doc.value("num_threads", 0) : cpu_threads);
+        if (tile_ && (net_->out_w != tile_ || net_->out_h != tile_))
+            throw std::invalid_argument("Tile model must output full-resolution logits");
     }
 
-    // 1 = BW8, 3 = BGR8, 4 = BGRA8. Row pitch is in bytes, including ROI padding.
-    Result Infer(const uint8_t* pixels, int width, int height, int channels, int row_pitch) const {
-        dv_image_view view{sizeof(view), DV_ABI_VERSION, pixels, width, height, channels, row_pitch};
-        dv_result* raw = nullptr;
-        if (dv_infer(session_.get(), &view, &raw) != DV_STATUS_OK)
-            throw std::runtime_error(dv_last_error(session_.get()));
-        Result result(raw, dv_release_result);
-        if (!result || result->kind != DV_RESULT_SEGMENTATION || !result->mask)
-            throw std::runtime_error("Expected a segmentation class-ID mask. Check model.json.");
+    Result Infer(const uint8_t *pixels, int width, int height, int channels, int row_pitch) const {
+        const auto started = Clock::now();
+        if (!pixels || width <= 0 || height <= 0 || (channels != 1 && channels != 3 && channels != 4) ||
+            static_cast<int64_t>(width) * channels > (std::numeric_limits<int>::max)())
+            throw std::invalid_argument("Invalid uint8 camera buffer");
+        if (!row_pitch)
+            row_pitch = width * channels;
+        if (row_pitch < width * channels)
+            throw std::invalid_argument("Row pitch smaller than the pixel row");
+        const Size source{width, height}, roi = crop_.w ? crop_ : source;
+        if (roi.w > width || roi.h > height || (whole_.w && !(whole_ == roi)) || (native_ && !(input_ == roi)))
+            throw std::invalid_argument("Camera ROI dimensions disagree with the export");
+        const int left = (width - roi.w) / 2, top = (height - roi.h) / 2;
+        auto result = std::make_unique<Output>(source, classes_);
+        Size scaled = whole_.w ? scaled_ : input_;
+        if (tile_)
+            scaled = {std::max(1, static_cast<int>(std::nearbyint(roi.w * scale_))),
+                      std::max(1, static_cast<int>(std::nearbyint(roi.h * scale_)))};
+        const Size padded{std::max(input_.w, scaled.w), std::max(input_.h, scaled.h)};
+        auto image =
+            dvs_seg::Prepare({pixels + static_cast<size_t>(top) * row_pitch + static_cast<size_t>(left) * channels,
+                              roi, channels, row_pitch},
+                             channels_, scaled, padded, area_, lut_);
+        result->preprocess_ms = Ms(started);
+        const Size grid = tile_ ? scaled : Size{net_->out_w, net_->out_h};
+        std::vector<float> merged;
+        Size valid = whole_.w ? Size{std::min(scaled.w, grid.w), std::min(scaled.h, grid.h)} : grid;
+        std::vector<uint8_t> ids(valid.Area());
+        std::vector<float> scores(rules_.empty() ? 0 : valid.Area());
+        {
+            const std::lock_guard<std::mutex> lock(request_mutex_);
+            const float *data = nullptr;
+            if (tile_) {
+                merged = Tiles(image, scaled, padded, *result);
+                data = merged.data();
+            } else {
+                auto begin = Clock::now();
+                std::copy(image.begin(), image.end(), net_->Input());
+                data = net_->Run();
+                result->model_ms = Ms(begin);
+            }
+            for (int y = 0; y < valid.h; ++y)
+                for (int x = 0; x < valid.w; ++x) {
+                    const float *p = data + static_cast<size_t>(y) * grid.w + x;
+                    const auto i = static_cast<size_t>(y) * valid.w + x;
+                    int best = 0;
+                    for (int c = 0; c < classes_; ++c) {
+                        const float v = p[c * grid.Area()];
+                        if (!std::isfinite(v))
+                            throw std::runtime_error("Nonfinite model output");
+                        if (v > p[best * grid.Area()])
+                            best = c;
+                    }
+                    ids[i] = static_cast<uint8_t>(best);
+                    if (!scores.empty()) {
+                        if (tile_)
+                            scores[i] = p[best * grid.Area()];
+                        else {
+                            double sum = 0;
+                            for (int c = 0; c < classes_; ++c)
+                                sum += std::exp(static_cast<double>(p[c * grid.Area()] - p[best * grid.Area()]));
+                            scores[i] = static_cast<float>(1 / sum);
+                        }
+                    }
+                }
+        }
+        const auto xs = dvs_seg::Nearest(valid.w, roi.w), ys = dvs_seg::Nearest(valid.h, roi.h);
+        std::vector<uint8_t> mapped(roi.Area());
+        std::vector<float> confidence(scores.empty() ? 0 : roi.Area());
+        for (int y = 0; y < roi.h; ++y)
+            for (int x = 0; x < roi.w; ++x) {
+                const auto i = static_cast<size_t>(y) * roi.w + x,
+                           j = static_cast<size_t>(ys[y]) * valid.w + xs[x];
+                mapped[i] = ids[j];
+                if (!scores.empty())
+                    confidence[i] = scores[j];
+            }
+        if (!rules_.empty())
+            dvs_seg::Filter(mapped, roi, confidence, rules_);
+        for (int y = 0; y < roi.h; ++y)
+            std::copy_n(mapped.data() + static_cast<size_t>(y) * roi.w, roi.w,
+                        result->mask + static_cast<size_t>(top + y) * width + left);
+        result->total_ms = Ms(started);
+        result->postprocess_ms = result->total_ms - result->preprocess_ms - result->model_ms;
         return result;
     }
 
-private:
-    std::unique_ptr<dv_session, decltype(&dv_close_session)> session_{nullptr, dv_close_session};
+  private:
+    std::vector<int> Origins(int length) const {
+        std::vector<int> out{0};
+        while (out.back() < length - tile_)
+            out.push_back(std::min(length - tile_, out.back() + tile_ - overlap_));
+        return out;
+    }
+    std::vector<float> Tiles(const std::vector<float> &image, Size scaled, Size padded, Output &timing) const {
+        std::vector<float> sum(classes_ * scaled.Area()), weight(scaled.Area()), prob(classes_);
+        const int margin = overlap_ / 2;
+        const auto origins_x = Origins(padded.w), origins_y = Origins(padded.h);
+        for (int y : origins_y)
+            for (int x : origins_x) {
+                auto begin = Clock::now();
+                float *input = net_->Input();
+                for (int c = 0; c < channels_; ++c)
+                    for (int h = 0; h < tile_; ++h)
+                        std::copy_n(image.data() + c * padded.Area() + static_cast<size_t>(y + h) * padded.w + x,
+                                    tile_, input + c * input_.Area() + static_cast<size_t>(h) * tile_);
+                timing.preprocess_ms += Ms(begin);
+                begin = Clock::now();
+                const float *logits = net_->Run();
+                timing.model_ms += Ms(begin);
+                for (int h = 0; h < std::min(tile_, scaled.h - y); ++h)
+                    for (int w = 0; w < std::min(tile_, scaled.w - x); ++w) {
+                        size_t i = static_cast<size_t>(h) * tile_ + w,
+                               p = static_cast<size_t>(y + h) * scaled.w + x + w;
+                        float maxval = -std::numeric_limits<float>::infinity();
+                        for (int c = 0; c < classes_; ++c) {
+                            float v = logits[c * input_.Area() + i];
+                            if (!std::isfinite(v))
+                                throw std::runtime_error("Nonfinite tile logits");
+                            maxval = std::max(maxval, v);
+                        }
+                        float total = 0;
+                        for (int c = 0; c < classes_; ++c) {
+                            prob[c] = std::exp(logits[c * input_.Area() + i] - maxval);
+                            total += prob[c];
+                        }
+                        float wx =
+                            ((x > 0 && w < margin) || (x + tile_ < padded.w && w >= tile_ - margin)) ? 1e-4f : 1.f;
+                        float wy =
+                            ((y > 0 && h < margin) || (y + tile_ < padded.h && h >= tile_ - margin)) ? 1e-4f : 1.f;
+                        weight[p] += wx * wy;
+                        for (int c = 0; c < classes_; ++c)
+                            sum[c * scaled.Area() + p] += wx * wy * prob[c] / total;
+                    }
+            }
+        for (int c = 0; c < classes_; ++c)
+            for (size_t i = 0; i < weight.size(); ++i)
+                sum[c * scaled.Area() + i] /= weight[i];
+        return sum;
+    }
 };
+
+#pragma pop_macro("max")
+#pragma pop_macro("min")
