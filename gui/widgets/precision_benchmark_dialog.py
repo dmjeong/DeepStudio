@@ -115,7 +115,7 @@ class PrecisionBenchmarkDialog(QDialog):
             choice.setChecked(True)
             choices.addWidget(choice)
         self.run_ramp = QCheckBox("RAMP (INT8 + FP32)")
-        self.run_ramp.setToolTip("기존 RAMP 모델을 측정하거나 보정 영상으로 임시 후보를 만듭니다. 레이어별 민감도 분석에는 시간이 걸립니다.")
+        self.run_ramp.setToolTip("기존 RAMP 모델을 측정하거나, 보정 영상으로 연속 INT8 구간을 찾습니다. 새 후보는 ONNX Runtime CPU에서 정수 연산이 실제로 이어지는지 확인합니다.")
         choices.addWidget(self.run_ramp)
         choices.addStretch()
         form.addRow("비교 정밀도 (FP32 포함)", choices)

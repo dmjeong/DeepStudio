@@ -50,6 +50,52 @@ def tiny_seg(tmp_path):
     return manifest
 
 
+def test_ramp_follows_activation_flow_across_interleaved_residuals():
+    from onnx import helper
+    from ramp_blocks import block_policies, linear_chains
+
+    def op(kind, name, inputs):
+        return helper.make_node(kind, inputs, [name], name=name)
+
+    graph = helper.make_graph([
+        op("Conv", "stem", ["image", "w"]),
+        op("Conv", "skip", ["image", "w"]),
+        op("Relu", "activation", ["stem"]),
+        op("Conv", "body", ["activation", "w"]),
+        op("Add", "residual", ["skip", "body"]),
+        op("Conv", "output", ["residual", "w"]),
+        op("Sigmoid", "float_gate", ["output"]),
+        op("Conv", "isolated", ["float_gate", "w"]),
+    ], "residual", [], [])
+    scores = dict.fromkeys(("stem", "skip", "body", "output", "isolated"), 0.0)
+    candidates = list(block_policies(linear_chains(graph, scores), scores, len(scores)))
+    assert candidates
+    assert all(len(p["nodes"]) >= 2 and "isolated" not in p["nodes"] and "skip" not in p["nodes"]
+               for p in candidates)
+    full = next(p for p in candidates if len(p["nodes"]) == 3)
+    assert full["nodes"] == ["stem", "body", "output"] and full["bridges"] == ["activation", "residual"]
+    # Excluding a protected node must split the region, not create a shortcut.
+    assert not linear_chains(graph, {"stem", "isolated"})
+
+
+def test_cpu_integer_path_breaks_on_requantization():
+    from onnx import helper
+    from ramp_blocks import integer_path_stats
+
+    def path(ops):
+        return helper.make_graph([helper.make_node(op, [str(i)], [str(i + 1)]) for i, op in enumerate(ops)],
+                                 "flow", [], [])
+
+    assert integer_path_stats(path(["QLinearConv", "Transpose", "QLinearConv"]))["longest_int8_path"] == 2
+    broken = integer_path_stats(path(["QLinearConv", "DequantizeLinear", "Relu", "QuantizeLinear", "QLinearConv"]))
+    assert broken == {"longest_int8_path": 1, "quantize_ops": 1, "dequantize_ops": 1}
+    graph = path(["QLinearConv", "QLinearConv", "DequantizeLinear", "QuantizeLinear", "QLinearConv"])
+    for i in (0, 1, 4):
+        graph.node[i].name = f"conv{i}_quant_token_7"
+    assert integer_path_stats(graph, ["conv0", "conv1"])["verified_layers"] == 2
+    assert integer_path_stats(graph, ["conv0", "conv4"])["verified_layers"] == 1
+
+
 def test_both_ramp_manifest_formats_and_fp32_fallback():
     policy = {"policy": "segmentation_layerwise_jsd_kmeans_v1"}
     assert precision_kind({"precision": "int8", "quantization": policy}) == "ramp"
@@ -239,6 +285,9 @@ def test_shared_ranges_use_all_windows_and_external_export_matches(tiny_seg):
     assert original == (ranges.read_bytes(), ranges.stat().st_mtime_ns)
     assert mixed["range_sha256"] == int8["range_sha256"] and mixed["calibration_tiles"] == 12
     assert mixed["selection_labels"] == "ground_truth"
+    assert mixed["policy"] == "connected_int8_block_v1"
+    assert mixed["cpu_block"]["longest_int8_path"] == len(mixed["nodes_to_quantize"]) == 2
+    assert mixed["nodes_to_quantize"] in (["conv0", "conv1"], ["conv1", "conv2"])
     select = mixed["selection"]
     assert select["fp32"]["per_class"][1]["support"] > 0
     assert len(select["candidates"]) >= 1 and select["selected"] in [c["policy"] for c in select["candidates"]]

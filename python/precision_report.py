@@ -179,6 +179,19 @@ section{overflow-x:auto}li{margin-bottom:.5rem}p{overflow-wrap:anywhere}small{co
             if r.get(key):
                 parts.append(f"<p>{escape(r[key])}</p>")
         selection = r.get("ramp_candidates")
+        if selection and r.get("model_file") not in reported_candidates:
+            blocks = [c for c in selection["candidates"] if c.get("cpu_block")]
+            if blocks:
+                parts.append("<details><summary>연속 INT8 구간과 ORT CPU 검증 입력 시간</summary>"
+                             "<p>같은 검증 입력 하나로 워밍업 후 5회 측정한 모델 실행 중앙값입니다.</p>"
+                             "<table><tr><th>후보</th><th>이어진 연산</th><th>Q / DQ</th><th>검증 입력</th></tr>")
+                for candidate in blocks:
+                    block = candidate["cpu_block"]
+                    label = candidate["policy"] + (" (선택)" if candidate["policy"] == selection["selected"] else "")
+                    cells = (label, " → ".join(candidate["nodes"]), f"{block['quantize_ops']} / {block['dequantize_ops']}",
+                             f"{block['probe_median_ms']:.2f} ms")
+                    parts.append("<tr>" + "".join(_cell(cell) for cell in cells) + "</tr>")
+                parts.append("</table></details>")
         if r.get("task") == "classify" and selection and r.get("model_file") not in reported_candidates:
             reported_candidates.add(r.get("model_file"))
             parts.append("<details><summary>분류 후보별 판정과 확률 차이</summary>"

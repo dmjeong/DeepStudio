@@ -10,14 +10,6 @@ def folder_label(path, root, class_names):
     return matches[0] if len(matches) == 1 else None
 
 
-def conservative_policies(scores):
-    # A single outlier can put almost the entire network in the lowest K-means
-    # group. Try smaller nested sets if no clustering candidate keeps the decisions.
-    ranked = sorted(scores, key=lambda row: (row["balanced_jsd"], row["node"]))
-    for count in dict.fromkeys((max(1, len(ranked)//2), max(1, len(ranked)//4), 1)):
-        yield {"name": f"low_jsd_{count}", "nodes": sorted(row["node"] for row in ranked[:count])}
-
-
 class Ranking:
     def __init__(self, cfg, paths, root, source, progress):
         self.cfg = cfg

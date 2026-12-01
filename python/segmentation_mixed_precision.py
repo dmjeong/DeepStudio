@@ -67,35 +67,6 @@ def balanced_jsd(reference, candidate, labels):
             "pixel_mean_jsd":float(jsd[y != 255].mean()), "class_jsd":rows}
 
 
-def cluster_policies(rows, ks=(2, 3, 4)):
-    """Deterministic 1D Lloyd clustering; quantize prefixes of low-JSD clusters."""
-    names = [row["node"] for row in rows]
-    values = np.array([row["balanced_jsd"] for row in rows], dtype=np.float64)
-    if not len(values) or not np.isfinite(values).all() or (values < 0).any() or len(set(names)) != len(names):
-        raise ValueError("Unique nodes with finite nonnegative sensitivities required")
-    policies, seen = [], set()
-    for k in ks:
-        k = min(k, len(np.unique(values)))
-        if k < 2:
-            continue
-        centers = np.quantile(values, np.linspace(0, 1, k))
-        for _ in range(100):
-            groups = np.abs(values[:, None]-centers).argmin(1)
-            updated = np.sort([values[groups == i].mean() if (groups == i).any() else centers[i] for i in range(k)])
-            if np.allclose(updated, centers, rtol=1e-10, atol=0):
-                break
-            centers = updated
-        groups = np.abs(values[:, None]-centers).argmin(1)
-        for keep in range(1, k):
-            nodes = tuple(sorted(name for name, group in zip(names, groups) if group < keep))
-            if not nodes or len(nodes) == len(names) or nodes in seen:
-                continue
-            seen.add(nodes)
-            policies.append({"name":f"mixed_k{k}_low{keep}", "nodes":list(nodes),
-                             "centers":centers.tolist(), "float_nodes":[n for n in names if n not in nodes]})
-    return policies
-
-
 def quality_gate(reference, candidate, max_drop=.01):
     """Absolute IoU/recall decline <= 1 percentage point for EACH defect class."""
     if not 0 <= max_drop <= 1:
@@ -196,7 +167,7 @@ def _validate_data(work):
 
 
 def optimize(work, threads=4):
-    """Scan every quantizable ONNX node; save sensitivity and cluster candidates.
+    """Scan layer sensitivities; export only connected, CPU-verified INT8 blocks.
 
     Calibration cache is private to this model/data/settings hash. A cache from a
     different model must never be reused, even though ORT does not check this.
@@ -206,6 +177,7 @@ def optimize(work, threads=4):
     import onnxruntime as ort
     from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
     from onnxruntime.quantization.shape_inference import quant_pre_process
+    from ramp_blocks import HEAVY_OPS, BRIDGES, linear_chains, block_policies, inspect_cpu_block
 
     work = Path(work); _validate_data(work)
     if "calibration_cache_path" not in inspect.signature(quantize_static).parameters:
@@ -219,7 +191,8 @@ def optimize(work, threads=4):
                 "selection_sha256":_sha(work/"data/selection.npz"),
                 "normal_selection_sha256":_sha(work/"data/normal_selection.npz"),
                 "ort":ort.__version__, "threads":threads, "format":"QDQ", "activations":"uint8",
-                "weights":"int8", "per_channel":True, "op_types":["Conv", "MatMul", "Gemm"]}
+                "weights":"int8", "per_channel":True, "op_types":list(HEAVY_OPS),
+                "calibration_op_types":[*HEAVY_OPS, *BRIDGES]}
     provenance = out/"provenance.json"
     if provenance.exists() and json.loads(provenance.read_text()) != settings:
         raise ValueError("Stale mixed_precision folder: model/data/runtime/settings changed; use a new work folder")
@@ -232,6 +205,7 @@ def optimize(work, threads=4):
     nodes = [{"node":n.name, "op_type":n.op_type} for n in graph.graph.node if n.op_type in settings["op_types"]]
     if not nodes or any(not r["node"] for r in nodes) or len({r["node"] for r in nodes}) != len(nodes):
         raise ValueError("Quantizable nodes need unique non-empty names")
+    chains = linear_chains(graph.graph, {r["node"] for r in nodes})
     del graph; gc.collect()
     x, y = _split(work, "selection"); nx, ny = _split(work, "normal_selection")
     x, y = np.concatenate((x, nx)), np.concatenate((y, ny))
@@ -248,7 +222,7 @@ def optimize(work, threads=4):
             sample = next(self.items, None)
             return None if sample is None else {config["input_name"]: sample[None]}
 
-    def quantize(path, selected):
+    def quantize(path, selected, bridges=()):
         if not selected:
             # ORT interprets [] as ALL nodes, not NO nodes.
             raise ValueError("Empty node list must use the original FP32 graph")
@@ -256,7 +230,8 @@ def optimize(work, threads=4):
         try:
             quantize_static(str(prepared), str(temporary), Reader(), quant_format=QuantFormat.QDQ,
                             activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,
-                            op_types_to_quantize=settings["op_types"], nodes_to_quantize=selected,
+                            op_types_to_quantize=settings["calibration_op_types"],
+                            nodes_to_quantize=[*selected, *bridges],
                             calibration_cache_path=out/"ranges.json", extra_options={"CalibStridedMinMax":1})
             onnx.checker.check_model(str(temporary))
             temporary.replace(path)
@@ -294,13 +269,18 @@ def optimize(work, threads=4):
         raise ValueError("Sensitivity rows do not match this graph")
     policies = [{"name":"fp32", "path":str(source.resolve()), "nodes":[]},
                 {"name":"all_int8", "path":str(all_path.resolve()), "nodes":[r["node"] for r in nodes]}]
-    for policy in cluster_policies(rows):
+    scores = {r["node"]: r["balanced_jsd"] for r in rows}
+    for policy in block_policies(chains, scores, len(nodes)):
         path = out/f"{policy['name']}.onnx"
-        quantize(path, policy["nodes"])
-        policies.append({**policy, "path":str(path.resolve())})
+        quantize(path, policy["nodes"], policy["bridges"])
+        block = inspect_cpu_block(path, {"num_threads": threads}, selected=policy["nodes"])
+        if block["verified_layers"] != len(policy["nodes"]):
+            path.unlink()
+            continue
+        policies.append({**policy, "cpu_block": block, "path":str(path.resolve())})
         print(f"Built {policy['name']}: INT8 {len(policy['nodes'])}/{len(nodes)}", flush=True)
     _save(out/"policies.json", {"reference_selection":ref_metrics, "quantizable_nodes":len(nodes),
-                               "policies":policies, "method":"OAT class-balanced JSD / 1D K-means"})
+                               "policies":policies, "method":"class-balanced JSD / connected INT8 block verified on ORT CPU"})
 
 
 def evaluate_experiment(work, threads=4, iterations=30):
@@ -420,6 +400,7 @@ def publish_candidate(work, original, policy, runtime_name, evidence, threads):
     """Keep native JSON/FP32 tensor contracts. Quantization is NOT FP32 equivalence."""
     import shutil
     from model_version import stamp_model_version
+    from ramp_blocks import POLICY
     if not evidence.get("accepted") or evidence.get("selected") != policy["name"]:
         raise ValueError("Only the locked candidate passing held-out verification may be published")
     out = Path(work)/"mixed_precision"
@@ -435,11 +416,16 @@ def publish_candidate(work, original, policy, runtime_name, evidence, threads):
     metadata["precision"] = "int8" if policy["nodes"] else "float32"
     if policy["nodes"] and "verification_tolerance" in metadata:
         metadata["fp32_verification_tolerance"] = metadata.pop("verification_tolerance")
-    metadata["quantization"] = {"format":"QDQ", "policy":"segmentation_layerwise_jsd_kmeans_v1",
+    policy_id = POLICY if "cpu_block" in policy else "segmentation_layerwise_jsd_kmeans_v1"
+    if policy["name"] in ("fp32", "all_int8"):
+        policy_id = policy["name"]
+    metadata["quantization"] = {"format":"QDQ", "policy":policy_id,
                                 "nodes_to_quantize":policy["nodes"], "experimental":True,
                                 "selection_runtime":runtime_name.removeprefix("refined_"), "selection_threads":threads,
                                 "source_sha256":_sha(Path(work)/original["model_path"]),
                                 "production_accuracy_verified":False}
+    if "cpu_block" in policy:
+        metadata["quantization"].update(cpu_block=policy["cpu_block"], bridges=policy["bridges"])
     # Record tested options; never silently force OpenVINO in an ORT native loader.
     metadata["verification_policy"] = "synthetic_segmentation_quality_compared_v1"
     config["verification"] = "int8_compared" if policy["nodes"] else original.get("verification", "passed")

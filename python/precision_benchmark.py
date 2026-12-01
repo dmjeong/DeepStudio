@@ -649,7 +649,7 @@ def benchmark_precisions(fp32_path, image_dir, *, thread_counts=(1, 2, 4, 8), fp
                     from benchmark_ramp import create_candidate
                     path = run_step(create_candidate, fp32_path, reference, calibration_dir, temporary, paths,
                                     stage="RAMP 임시 후보 준비", progress=log, sensitivity_dir=sensitivity_dir,
-                                    sensitivity_mask_dir=sensitivity_mask_dir)
+                                    sensitivity_mask_dir=sensitivity_mask_dir, selection_threads=counts[0])
                 elif precision == "int8" and not path and run_ramp and not ramp_path:
                     from benchmark_ramp import prepare_baseline
                     path = run_step(prepare_baseline, fp32_path, reference, calibration_dir, temporary, paths,

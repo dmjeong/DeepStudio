@@ -130,6 +130,10 @@ def quantize_dense(
         staged = Path(directory) / output.with_suffix(".onnx").name
         cache = (range_cache_options(quantize_static, directory, range_workspace)
                  if config["task"] in {"classify", "segment"} else {})
+        op_options = {"op_types_to_quantize": ["Conv"] if detect else ["Conv", "MatMul", "Gemm"]}
+        if cache:
+            from ramp_blocks import calibration_options
+            op_options = calibration_options(source)
         # Fixed shapes preserve query masks, positions and attention domains.
         quantize_static(
             str(source),
@@ -141,7 +145,7 @@ def quantize_dense(
             weight_type=QuantType.QInt8,
             per_channel=True,
             reduce_range=reduce_range,
-            op_types_to_quantize=["Conv"] if detect else ["Conv", "MatMul", "Gemm"],
+            **op_options,
             extra_options={"CalibStridedMinMax": 1},
         )
         quantized = onnx.load(str(staged))

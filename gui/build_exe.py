@@ -243,6 +243,7 @@ def build():
         "--hidden-import", "benchmark_fp16",
         "--hidden-import", "benchmark_ramp",
         "--hidden-import", "classification_ramp",
+        "--hidden-import", "ramp_blocks",
         "--hidden-import", "precision_report",
         "--hidden-import", "precision_profile",
         "--hidden-import", "segmentation_mixed_precision",
