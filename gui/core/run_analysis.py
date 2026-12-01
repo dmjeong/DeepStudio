@@ -74,7 +74,8 @@ def best_results(run, task):
 def history_summary(run, series):
     best = f"Best {run.best_epoch}에폭" if run.best_epoch > 0 else "Best 미기록"
     loss = [(e, v) for e, v in sorted(series.get("val_loss", {}).items()) if v is not None]
-    status = {"completed": "완료", "cancelled": "중지", "failed": "실패", "running": "진행 중"}.get(run.status, run.status)
+    status = {"completed": "완료", "cancelled": "중지", "failed": "실패", "running": "진행 중",
+              "unclosed": "종료 미확인"}.get(run.status, run.status)
     text = f"{status} · {best}"
     if not loss:
         return text
@@ -118,3 +119,39 @@ def result_label(key, task):
     else:
         label = metric_label(metric, task)
     return f"{name} / {label}" if name else label
+
+
+def recorded_series(run, directory=None):
+    series = epoch_series(run)
+    if directory is not None:
+        from core.training_journal import recorded_classes
+        epochs = set(run.metrics_history.get("epoch", [])) or {e for points in series.values() for e in points}
+        series.update(recorded_classes(directory, epochs))
+    return series
+
+
+def export_epoch_csv(path, runs, archive_paths=None):
+    """Write one wide metric row per epoch, with run identity on every row."""
+    import csv
+    from core.training_artifacts import _atomic_write
+    from core.training_progress import run_model_name
+    archives = archive_paths or {}
+    histories = [recorded_series(r, archives.get((r.config_snapshot.get("job_id"), r.run_id))) for r in runs]
+    keys = sorted({key for series in histories for key in series})
+    settings = [run_settings(run) for run in runs]
+    parameters = sorted({key for config in settings for key in config})
+
+    def write(stream):
+        writer = csv.writer(stream)
+        writer.writerow(["run_id", "job_id", "started_at", "status", "task", "model", "best_epoch", "epoch",
+                         *("metric." + key for key in keys), *("param." + k for k in parameters)])
+        for run, series, config in zip(runs, histories, settings):
+            epochs = sorted({e for points in series.values() for e in points})
+            info = [run.run_id, run.config_snapshot.get("job_id", ""), run.started_at,
+                    run.status, run.config_snapshot.get("task") or config.get("effective.task", ""),
+                    run_model_name(run), run.best_epoch or ""]
+            values = [json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v
+                      for v in (config.get(k) for k in parameters)]
+            for epoch in epochs or [None]:
+                writer.writerow([*info, epoch, *(series.get(key, {}).get(epoch) for key in keys), *values])
+    _atomic_write(path, write)

@@ -869,10 +869,7 @@ class TrainingWidget(TrainingForm, QWidget):
         self.efficientnet_no_decay_check.setChecked(cfg.efficientnet_no_decay)
 
         # 기존 학습 기록이 있으면 비교 테이블 갱신
-        if project.runs:
-            self.compare_widget.update_comparison(project)
-        else:
-            self.compare_widget.clear()
+        self.compare_widget.update_comparison(project)
         self.loss_chart.clear()
         self.metric_chart.clear()
         self.lr_chart.clear()

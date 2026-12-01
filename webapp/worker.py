@@ -23,6 +23,7 @@ class JobContext:
         self.directory = Path(directory)
         self.parent_closed = threading.Event()
         self.failure = ""
+        self.training_journal = None
         self.monitor_done = threading.Event()
         if monitor_parent:
             threading.Thread(target=self._parent_process, args=(parent_pid, parent_started), daemon=True).start()
@@ -46,6 +47,13 @@ class JobContext:
     def emit(self, event, args):
         if event == "training_error":
             self.failure = str(args[0])
+        journal = self.training_journal
+        if journal is not None and not journal.header.get("journal_error"):
+            try:
+                journal.event(event, args)
+            except (OSError, ValueError) as exc:
+                journal.header["journal_error"] = f"프로젝트 학습 로그 저장 중단 ({journal.directory}): {exc}"
+                self.emit("log_message", [journal.header["journal_error"]])
         message = json.dumps(json_value({"event": event, "args": args}), ensure_ascii=False, allow_nan=False)
         with (self.directory / "events.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(message + "\n")
@@ -122,6 +130,10 @@ def _train_builtin_project(context, project, device, *, class_report=False):
             for key in ("epoch_time_sec", "elapsed_time_sec"):
                 if key in message and key not in event_metrics:
                     event_metrics[key] = message[key]
+            if message.get("per_class"):
+                context.emit("validation_classes", [epoch, message["per_class"]])
+            if message.get("learning_rate") is not None:
+                context.emit("lr_updated", [epoch, float(message["learning_rate"])])
             context.emit("epoch_finished", [epoch, float(message["train_loss"]),
                                               float(message["val_loss"]), event_metrics])
             context.emit("progress_updated", [epoch, total])
@@ -303,6 +315,8 @@ def _train_upstream_project(context, project, device):
         metrics.setdefault(event.get("metric_name", "metric"), event["metric"])
         metrics["epoch_time_sec"] = event.get("epoch_time_sec", 0.0)
         metrics["elapsed_time_sec"] = event.get("elapsed_time_sec", 0.0)
+        if event.get("detection_per_class"):
+            context.emit("validation_classes", [int(event["epoch"]), event["detection_per_class"]])
         context.emit("epoch_finished", [int(event["epoch"]), float(event["train_loss"]),
                                         float(event["val_loss"]), metrics])
         if event.get("learning_rate") is not None:
@@ -909,6 +923,12 @@ def run_job(request_path, monitor_parent=True):
         write_json(request_path.parent / "worker.json", {"pid": os.getpid(), "started": psutil.Process().create_time()})
         context = JobContext(request_path.parent, monitor_parent=monitor_parent,
                              parent_pid=request.get("parent_pid"), parent_started=request.get("parent_started"))
+        if request["kind"] == "train":
+            from core.training_journal import TrainingJournal
+            try:
+                context.training_journal = TrainingJournal(request["payload"]["project"], context.directory.name)
+            except OSError as exc:
+                context.emit("log_message", [f"프로젝트 학습 로그를 열 수 없습니다: {exc}"])
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
@@ -926,6 +946,12 @@ def run_job(request_path, monitor_parent=True):
         if context is not None:
             context.monitor_done.set()
     result["duration_sec"] = time.perf_counter() - started
+    if context is not None and context.training_journal is not None:
+        try:
+            context.training_journal.finish(result, context.directory)
+        except (OSError, ValueError) as exc:
+            context.training_journal = None
+            context.emit("log_message", [f"학습 로그 종료 결과를 저장할 수 없습니다: {exc}"])
     write_json(request_path.parent / "result.json", result)
     return result
 

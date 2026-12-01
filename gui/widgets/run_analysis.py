@@ -1,12 +1,14 @@
 """Project-local comparison of saved runs in the desktop training screen."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QHeaderView,
-                               QLabel, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QFileDialog, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from core.best_metrics import metric_label
-from core.run_analysis import (best_results, epoch_series, evaluation_scope, history_summary,
+from core.run_analysis import (best_results, epoch_series, recorded_series, evaluation_scope, export_epoch_csv, history_summary,
                                result_label, run_settings, value_text)
 from core.training_progress import run_description, run_model_name
+from core.training_journal import recent_messages
 from widgets.training_results import CHART_COLORS, HAS_MATPLOTLIB, _BaseChart
 
 
@@ -34,9 +36,10 @@ def _fill(table, headers, rows):
 
 
 class RunAnalysisDialog(QDialog):
-    def __init__(self, project, selected=0, parent=None):
+    def __init__(self, project, selected=0, parent=None, *, runs=None, archive_paths=None):
         super().__init__(parent)
-        self.runs = list(reversed(project.runs))
+        self.runs = list(reversed(project.runs if runs is None else runs))
+        self.archive_paths = archive_paths or {}
         self.task = project.task
         self.setWindowTitle("학습 로그 분석")
         self.resize(940, 740)
@@ -81,11 +84,35 @@ class RunAnalysisDialog(QDialog):
         self.settings_table = _table()
         box.addWidget(self.settings_table)
         tabs.addTab(config, "학습 설정")
+        logs = QWidget()
+        box = QVBoxLayout(logs)
+        self.log_text = QPlainTextEdit()
+        self.log_text.setReadOnly(True)
+        box.addWidget(self.log_text)
+        self.open_folder = QPushButton("실행 A의 로그 폴더 열기")
+        self.open_folder.clicked.connect(self.open_log_folder)
+        box.addWidget(self.open_folder)
+        tabs.addTab(logs, "실행 A 로그 · 최근 200건")
+        export = QPushButton("전체 실행 에폭 CSV 저장…")
+        export.clicked.connect(self.save_csv)
+        layout.addWidget(export, alignment=Qt.AlignmentFlag.AlignRight)
         self.first.currentIndexChanged.connect(self.refresh)
         self.second.currentIndexChanged.connect(self.refresh)
         self.metric_combo.currentIndexChanged.connect(self.draw_series)
         self.only_changes.toggled.connect(self.show_settings)
         self.refresh()
+
+    def open_log_folder(self):
+        if self.log_dir is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.log_dir)))
+
+    def save_csv(self):
+        path, _ = QFileDialog.getSaveFileName(self, "전체 실행 에폭 지표 저장", "training_history.csv", "CSV (*.csv)")
+        if path:
+            try:
+                export_epoch_csv(path, self.runs, self.archive_paths)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                QMessageBox.warning(self, "CSV 저장 오류", str(exc))
 
     def refresh(self):
         if self.second.currentData() == self.first.currentData():
@@ -94,7 +121,22 @@ class RunAnalysisDialog(QDialog):
             self.second.blockSignals(False)
         indices = [self.first.currentData(), self.second.currentData()]
         self.selected = [self.runs[i] for i in dict.fromkeys(indices) if i is not None]
-        self.series = [epoch_series(run) for run in self.selected]
+        first = self.selected[0]
+        self.log_dir = self.archive_paths.get((first.config_snapshot.get("job_id"), first.run_id))
+        self.open_folder.setEnabled(self.log_dir is not None)
+        try:
+            text = recent_messages(self.log_dir) if self.log_dir is not None else "이 실행의 원문 로그가 없습니다."
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            text = f"로그를 읽을 수 없습니다. {exc}"
+        self.log_text.setPlainText(text or "아직 기록된 메시지가 없습니다.")
+        self.series = []
+        for run in self.selected:
+            directory = self.archive_paths.get((run.config_snapshot.get("job_id"), run.run_id))
+            try:
+                self.series.append(recorded_series(run, directory))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self.series.append(epoch_series(run))
+                self.log_text.appendPlainText(f"{run.run_id} 클래스별 기록 읽기 오류: {exc}")
         self.settings = [run_settings(run) for run in self.selected]
         lines = []
         for name, run, series in zip("AB", self.selected, self.series):

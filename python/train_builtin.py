@@ -765,25 +765,27 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         log(f"  Epoch {epoch + 1} 시간 | 소요 {format_hms(epoch_time_sec)} | "
             f"누적 {format_hms(elapsed_time_sec)}")
         completed_epochs = epoch + 1
+        class_metrics = {}
+        if report:
+            # Persist the validation classes at their actual epoch, including on resume.
+            class_metrics["per_class"] = [
+                {"name": class_names[i], "iou": iou if truth else None,
+                 "dice": 2 * iou / (1 + iou) if truth else None,
+                 "support": int(truth), "predicted_pixels": int(predicted)}
+                for i, (iou, truth, predicted) in enumerate(zip(report["iou"], report["truth"], report["predicted"]))
+            ]
         log({"event": "epoch_finished", "epoch": completed_epochs,
              "train_loss": train_loss, "val_loss": val_loss,
              "metric": val_metric, "total_epochs": epochs, "metrics": event_metrics,
+             "learning_rate": float(optimizer.param_groups[0]["lr"]), **class_metrics,
              "selected_metric": policy.metric, "selected_value": selected_value})
-        history.append({"epoch": completed_epochs, "train_loss": train_loss,
+        history.append({"epoch": completed_epochs, "train_loss": train_loss, **class_metrics,
                         "train_metric": train_metric, "val_loss": val_loss,
                         "val_metric": val_metric,
                         "metrics": validation_metrics, "selected_value": selected_value,
                         "learning_rate": float(optimizer.param_groups[0]["lr"]),
                         "epoch_time_sec": epoch_time_sec,
                         "elapsed_time_sec": elapsed_time_sec})
-        if report:
-            # Persist the validation classes at their actual epoch, including on resume.
-            history[-1]["per_class"] = [
-                {"name": class_names[i], "iou": iou if truth else None,
-                 "dice": 2 * iou / (1 + iou) if truth else None,
-                 "support": int(truth), "predicted_pixels": int(predicted)}
-                for i, (iou, truth, predicted) in enumerate(zip(report["iou"], report["truth"], report["predicted"]))
-            ]
         if scheduler is not None:
             scheduler.step()
         save_builtin_checkpoint(destination / "last.pt", model, model_id=model_id,
