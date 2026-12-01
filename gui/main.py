@@ -93,6 +93,18 @@ if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "--studio-wor
     run_job(sys.argv[2])
     sys.exit(0)
 
+if __name__ == "__main__" and len(sys.argv) in (3, 4) and sys.argv[1] == "--mlflow-ui":
+    status_path = sys.argv[3] if len(sys.argv) == 4 else None
+    try:
+        from core.mlflow_viewer import serve
+        serve(sys.argv[2], status_path)
+    except (Exception, SystemExit) as exc:
+        if status_path:
+            from webapp.storage import write_json
+            write_json(status_path, {"error": str(exc)})
+        raise
+    sys.exit(0)
+
 # 자동 배포 검증의 예외가 windowed 오류 창에 갇히지 않도록 종료 코드를 남긴다.
 if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "--smoke-test":
     try:

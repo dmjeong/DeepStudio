@@ -24,6 +24,7 @@ class JobContext:
         self.parent_closed = threading.Event()
         self.failure = ""
         self.training_journal = None
+        self.mlflow = None
         self.monitor_done = threading.Event()
         if monitor_parent:
             threading.Thread(target=self._parent_process, args=(parent_pid, parent_started), daemon=True).start()
@@ -54,9 +55,19 @@ class JobContext:
             except (OSError, ValueError) as exc:
                 journal.header["journal_error"] = f"프로젝트 학습 로그 저장 중단 ({journal.directory}): {exc}"
                 self.emit("log_message", [journal.header["journal_error"]])
+        if event == "epoch_finished":
+            self.sync_mlflow()
         message = json.dumps(json_value({"event": event, "args": args}), ensure_ascii=False, allow_nan=False)
         with (self.directory / "events.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(message + "\n")
+
+    def sync_mlflow(self):
+        if self.mlflow is not None and self.training_journal is not None:
+            try:
+                self.mlflow.sync(self.training_journal.directory)
+            except Exception as exc:
+                self.mlflow = None
+                self.emit("log_message", [f"MLflow 기록 보류: {exc}. MLflow 화면을 열면 프로젝트 로그로 다시 시도합니다."])
 
 
 def _container_model_spec(project):
@@ -929,6 +940,13 @@ def run_job(request_path, monitor_parent=True):
                 context.training_journal = TrainingJournal(request["payload"]["project"], context.directory.name)
             except OSError as exc:
                 context.emit("log_message", [f"프로젝트 학습 로그를 열 수 없습니다: {exc}"])
+            if context.training_journal is not None:
+                try:
+                    from core.mlflow_tracking import ProjectTracking
+                    context.mlflow = ProjectTracking(request["payload"]["project"]["filepath"])
+                    context.sync_mlflow()
+                except Exception as exc:
+                    context.emit("log_message", [f"MLflow를 연결할 수 없습니다: {exc}. 프로젝트 학습 로그에 계속 기록합니다."])
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
@@ -949,6 +967,7 @@ def run_job(request_path, monitor_parent=True):
     if context is not None and context.training_journal is not None:
         try:
             context.training_journal.finish(result, context.directory)
+            context.sync_mlflow()
         except (OSError, ValueError) as exc:
             context.training_journal = None
             context.emit("log_message", [f"학습 로그 종료 결과를 저장할 수 없습니다: {exc}"])

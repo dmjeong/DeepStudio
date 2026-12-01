@@ -48,6 +48,15 @@ def test_run_job_reopen_and_export_after_job_cleanup(tmp_path):
     result = run_job(path, monitor_parent=False)
     assert result["status"] == "completed", result
     shutil.rmtree(path.parent)
+    from core.mlflow_viewer import load_history
+    tracker = load_history(ProjectManager.get_active_filepath(project))
+    observed, = tracker.client.search_runs([tracker.experiment_id])
+    record = result["output"]["runs"][0]
+    assert observed.info.status == "FINISHED" and observed.data.params["training.batch_size"] == "2"
+    assert observed.data.metrics["best/mIoU"] == record["best_metric"]
+    assert observed.data.metrics["best/class/crack/iou"] == record["eval_results"]["per_class"][1]["iou"]
+    assert {m.step: m.value for m in tracker.client.get_metric_history(observed.info.run_id, "val_loss")} == dict(
+        zip(record["metrics_history"]["epoch"], record["metrics_history"]["val_loss"]))
     # No duplication when the same result is in both the project and the archive.
     saved = ProjectManager.load(ProjectManager.get_active_filepath(project))
     for source in (saved, project):

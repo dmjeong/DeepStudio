@@ -25,6 +25,8 @@
 PySide6>=6.5.0              # Qt for Python (LGPL)
 
 # ── 차트 / 시각화 ──
+mlflow==3.18.0
+filelock>=3.12
 matplotlib>=3.7.0           # 학습 Loss/Metric 차트
 
 # ── 핵심 (python/ 의존성) ──

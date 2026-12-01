@@ -76,6 +76,7 @@ REQUIRED_RUNTIME_MODULES = {
     "ONNX": "onnx",
     "ONNX Runtime": "onnxruntime",
     "psutil": "psutil",
+    "MLflow Tracking": "mlflow",
     "OpenCV": "cv2",
     "cryptography": "cryptography",
     "SAM2": "sam2",
@@ -285,6 +286,17 @@ def build():
         "--collect-submodules", "truststore",
         "--hidden-import", "certifi",
         "--collect-data", "certifi",
+
+        # MLflow loads the browser assets and Alembic migration scripts by file path.
+        "--collect-data", "mlflow",
+        "--add-data", f"{Path(find_spec('mlflow').origin).parent / 'store' / 'db_migrations'}{os.pathsep}mlflow/store/db_migrations",
+        "--recursive-copy-metadata", "mlflow",
+        "--hidden-import", "mlflow.server.fastapi_app",
+        "--hidden-import", "mlflow.store.tracking.sqlalchemy_store",
+        "--hidden-import", "uvicorn.loops.asyncio",
+        "--hidden-import", "uvicorn.protocols.http.h11_impl",
+        "--hidden-import", "uvicorn.lifespan.on",
+        "--hidden-import", "sqlalchemy.dialects.sqlite",
 
         # 경로 유틸리티 (PyInstaller frozen 환경 대응)
         "--hidden-import", "core.paths",

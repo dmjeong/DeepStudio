@@ -24,6 +24,7 @@ def test_desktop_smoke_ui_contract_on_source_cpu(tmp_path, monkeypatch):
         assert not result["frozen"]
         assert result["project_class_generation_saved"]
         assert result["defect_review_saved"]
+        assert result["mlflow_tracking_ui"]
         assert result["persistent_results"]
         assert result["openvino_cpu_version"]
         assert result["inference_status"] != "error"

@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QFrame, QTableWidget
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QColor
 
-from core.project import ProjectData
+from core.project import ProjectData, ProjectManager
+from widgets.mlflow_viewer import MlflowButton
 from core.training_journal import analysis_history
 from core.metrics import TASK_METRIC_NAMES
 from core.training_progress import record_epoch
@@ -589,6 +590,9 @@ class ModelCompareWidget(QWidget):
         self.analyze_button.clicked.connect(self.open_analysis)
         layout.addWidget(self.analyze_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
+        self.mlflow_button = MlflowButton(self)
+        layout.addWidget(self.mlflow_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
         self.compare_table = QTableWidget(0, 1)
         self.compare_table.setHorizontalHeaderLabels(["Run"])
         self.compare_table.horizontalHeader().setStretchLastSection(True)
@@ -635,6 +639,7 @@ class ModelCompareWidget(QWidget):
     def update_comparison(self, project: ProjectData):
         """프로젝트의 모든 학습 기록을 비교 테이블로 표시"""
         self.project = project
+        self.mlflow_button.use_project(ProjectManager.get_active_filepath(project))
         self.reload_button.setEnabled(True)
         runs, self.archive_paths, issues = analysis_history(project)
         self.analysis_runs = runs
@@ -742,6 +747,7 @@ class ModelCompareWidget(QWidget):
         self.analysis_runs = []
         self.archive_paths = {}
         self.read_warning.hide()
+        self.mlflow_button.use_project("")
         self.reload_button.setEnabled(False)
         self.analyze_button.setEnabled(False)
         self.compare_table.setRowCount(0)
