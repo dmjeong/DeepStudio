@@ -28,7 +28,7 @@ def remaining_seconds(elapsed, current_epoch, total_epochs, start_epoch):
     return elapsed / completed * max(0, total_epochs - current_epoch)
 
 
-def run_description(run):
+def run_model_name(run):
     """Describe the selected run from recorded execution settings, not the form."""
     config = run.config_snapshot
     training = config.get("training", {})
@@ -37,6 +37,8 @@ def run_description(run):
         model = config.get("model_id") or config.get("model", {}).get("model_id") or "기본 모델"
     elif config.get("engine") == "upstream" or mode.startswith("upstream_"):
         model = config.get("model_id") or config.get("model", {}).get("model_id") or "Native 모델"
+    elif config.get("engine") in ("dinomaly", "sam2") and config.get("model_id"):
+        model = config["model_id"]
     elif mode.startswith("efficientnet"):
         model = training.get("efficientnet_model", "EfficientNet")
     elif run.config_snapshot.get("task") == "anomaly" and training.get("anomaly_method") == "patchcore":
@@ -45,5 +47,10 @@ def run_description(run):
         model = "Custom CSP"
     else:
         model = "모델 미기록"
-    checksum = config.get("checkpoint_sha256")
+    return model
+
+
+def run_description(run):
+    model = run_model_name(run)
+    checksum = run.config_snapshot.get("checkpoint_sha256")
     return f"Run: {run.run_id} | 모델: {model} | SHA-256: {checksum or '미기록'}"

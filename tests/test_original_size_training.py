@@ -57,6 +57,11 @@ def test_desktop_worker_keeps_original_region(tmp_path, model_id, crop, expected
         from webapp.worker import _train_builtin_project
         context = SimpleNamespace(emit=lambda *_: None, cancelled=lambda: False)
         record = _train_builtin_project(context, project, "cpu", class_report=True)
+        from core.run_analysis import best_results
+        scores = best_results(record, "segment")
+        assert 0 <= scores["crack", "iou"] <= 1
+        assert scores["crack", "support"] == 24
+        assert scores["crack", "dice"] == pytest.approx(2 * scores["crack", "iou"] / (1 + scores["crack", "iou"]))
     else:
         from core.trainer import TrainWorker
         worker = TrainWorker(project)

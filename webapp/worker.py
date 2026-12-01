@@ -223,8 +223,11 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     for name in ("epoch_time_sec", "elapsed_time_sec"):
         if any(name in item for item in records):
             metrics_history[name] = [item.get(name) for item in records]
-    lr_history = [float(item["learning_rate"]) for item in full_history
-                  if "learning_rate" in item]
+    lr_history = ([item.get("learning_rate") for item in records]
+                  if any("learning_rate" in item for item in records) else [])
+    best_row = next((item for item in records if item["epoch"] == best_epoch), {})
+    best_eval = ({"task": project.task, "per_class": best_row["per_class"]}
+                 if best_row.get("per_class") else {})
     policy = selection_policy(cfg, "builtin", project.task)
     named_checkpoint, selection = publish_best(
         best, run_dir, metrics_history, epoch=best_epoch, metric=metric_name, value=metric,
@@ -243,7 +246,7 @@ def _train_builtin_project(context, project, device, *, class_report=False):
                            "cancelled" if context.cancelled() else "completed"),
                        epochs_done=completed_epochs, best_metric=metric, best_epoch=best_epoch,
                        best_metric_name=metric_name, checkpoint_path=named_checkpoint,
-                       metrics_history=metrics_history, lr_history=lr_history,
+                       metrics_history=metrics_history, lr_history=lr_history, eval_results=best_eval,
                        config_snapshot={"engine": "builtin", "model_id": model_id,
                                         "training": applied_training,
                                         "center_crop": crop, "best_selection": selection})

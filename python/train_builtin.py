@@ -203,7 +203,7 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
                 progress(index + 1)
     if samples == 0 or intersection is None:
         raise ValueError("segmentation loader contains no samples")
-    if class_report_out is not None:  # 클래스별 IoU·예측/정답 픽셀 수 (지표에는 넣지 않는다: 로그용)
+    if class_report_out is not None:
         class_report_out.update(iou=(intersection / union.clamp(min=1)).tolist(),
                                 predicted=predicted_area.tolist(), truth=gt_area.tolist())
     if pixel_counts_out is not None:  # 이 epoch에 본 클래스별 정답 픽셀 수 (255 제외)
@@ -776,6 +776,14 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                         "learning_rate": float(optimizer.param_groups[0]["lr"]),
                         "epoch_time_sec": epoch_time_sec,
                         "elapsed_time_sec": elapsed_time_sec})
+        if report:
+            # Persist the validation classes at their actual epoch, including on resume.
+            history[-1]["per_class"] = [
+                {"name": class_names[i], "iou": iou if truth else None,
+                 "dice": 2 * iou / (1 + iou) if truth else None,
+                 "support": int(truth), "predicted_pixels": int(predicted)}
+                for i, (iou, truth, predicted) in enumerate(zip(report["iou"], report["truth"], report["predicted"]))
+            ]
         if scheduler is not None:
             scheduler.step()
         save_builtin_checkpoint(destination / "last.pt", model, model_id=model_id,
