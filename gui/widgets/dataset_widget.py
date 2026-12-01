@@ -438,6 +438,7 @@ class DatasetWidget(QWidget):
     - 드래그 & 드롭 지원
     """
 
+    vlm_review_requested = Signal(str)
     about_to_change = Signal()
     project_changed = Signal(object)
     dataset_index_updated = Signal()  # 스캔 결과가 바뀌면 열린 영역 목록이 다시 읽는다
@@ -1853,6 +1854,8 @@ class DatasetWidget(QWidget):
         menu.addSeparator()
 
         if len(items) == 1:
+            review = menu.addAction("VLM으로 이 이미지 검토")
+            review.triggered.connect(lambda: self.vlm_review_requested.emit(thumb.image_path))
             rename_action = menu.addAction("이름 변경 (정답 함께)")
             rename_action.triggered.connect(lambda: self._rename_image(thumb.image_path, thumb.split))
 

@@ -1,5 +1,7 @@
 # Deep Vision Studio
 
+[Qwen3.5-9B VLM 불량 검토 · GPU 학습 및 시험](docs/RELEASE_27.25.md)
+
 [분할 교사 학습과 교사·학생 FP16 ONNX 배포](docs/SEGMENTATION_TEACHERS.md) · Mask2Former Swin-Small, SegFormer B2, DINOv2-Base
 
 21.57에서 분류·객체 탐지·분할·이상검출 모델의 **학습 → 학습 이미지 → 원본 크기로 학습**을 지원합니다. [입력 조건과 배포 방법](docs/RELEASE_21.57.md)

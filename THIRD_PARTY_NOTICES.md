@@ -115,3 +115,7 @@ no NVIDIA SegFormer or ADE20K Mask2Former weights.
 
 - [Transformers license](https://github.com/huggingface/transformers/blob/v4.57.6/LICENSE)
 - [Microsoft Swin-Small model card](https://huggingface.co/microsoft/swin-small-patch4-window7-224/tree/1e8f54cc3d19ded9cda11db863080c79b1096289)
+
+## Qwen3.5-9B
+
+Optional visual-language review uses the Apache-2.0 weights published by the Qwen team at https://huggingface.co/Qwen/Qwen3.5-9B (revision c202236235762e1c871ad0ccb60c8ee5ba337b9a). The optional worker downloads the original repository files from the publisher. Preserve the upstream license and notices when redistributing the weights.
