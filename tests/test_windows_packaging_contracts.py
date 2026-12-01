@@ -122,6 +122,9 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "with_evision/csv_model_manager.h", "with_evision/sevision_csv_example.cpp",
                  "with_evision/sevision_csv_example.h",
                  "with_evision/models.csv", "with_evision/FILENAME_CSV_MODELS.md",
+                 "dinov2_openvino/main.cpp", "dinov2_openvino/build.bat", "dinov2_openvino/segmenter.h",
+                 "dinov2_openvino/README.ko.md", "dinov2_openvino/CMakeLists.txt", "dinov2_openvino/run.bat",
+                 "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt", "dinov2_openvino/evision_inspection.h",
                  "dense_models/main.cpp", "dense_models/CMakeLists.txt", "dense_models/build.bat",
                  "nlohmann/json.hpp", "nlohmann/LICENSE.MIT", "nlohmann/CMakeLists.txt",
                  "with_evision/classifier.h", "with_evision/bw8_preprocess.h"):
@@ -152,6 +155,7 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     for name in ("cpp/encrypted.cpp", "cpp/build_encrypted.bat", "cpp/build_encrypted.cmake", "cpp/with_evision/encrypted.cpp", "cpp/model_crypto.h", "csharp/encrypted/EncryptedExample.csproj", "csharp/encrypted/Program.cs"):
         p = examples / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("encrypted example")
     (cpp / "include/model_crypto.h").write_text("crypto loader")
+    (examples / "cpp/dinov2_openvino/image.png").write_bytes(b"private inspection image")
     payload = simple["stage_simple_payload"](
         tmp_path / "payload", app=app, example_root=examples, cpp_runtime_root=cpp,
         csharp_runtime_root=csharp, notice=notice,
@@ -164,6 +168,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/cpp/with_evision/csv_reload.cpp").is_file()
     assert (payload / "Examples/cpp/with_evision/CSV_MODEL_RELOAD.md").is_file()
     assert (payload / "Examples/assets/reload/model.dvsenc").read_bytes() == b"reload example"
+    assert (payload / "Examples/cpp/dinov2_openvino/segmenter.h").is_file()
+    assert not (payload / "Examples/cpp/dinov2_openvino/image.png").exists()
     assert (payload / "Examples/assets/reload/models.csv").is_file()
     assert (payload / "Examples/cpp/with_evision/csv_model_manager.h").is_file()
     assert (payload / "Examples/cpp/with_evision/sevision_csv_example.cpp").is_file()

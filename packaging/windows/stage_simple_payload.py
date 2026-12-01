@@ -29,6 +29,9 @@ PayloadStageError = _stage_api["PayloadStageError"]
 
 
 _TOP_LEVEL = frozenset({"app", "Examples", "THIRD_PARTY_NOTICES.md"})
+_DINO_EXAMPLE = "cpp/dinov2_openvino"
+_DINO_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
+               "device.txt", "main.cpp", "segmenter.h", "evision_inspection.h")
 _REQUIRED_FILES = frozenset({
     "app/DeepVisionStudio.exe",
     "app/README.ko.md",
@@ -66,6 +69,7 @@ _REQUIRED_FILES = frozenset({
     "Examples/cpp/vision-runtime/include/ort_vs2017.cmake",
     "Examples/cpp/vision-runtime/src/vision_inference.cpp",
     "Examples/cpp/vision-runtime/src/dense_tiles.h",
+    *(f"Examples/{_DINO_EXAMPLE}/{name}" for name in _DINO_FILES),
     "Examples/cpp/dense_models/main.cpp",
     "Examples/cpp/dense_models/CMakeLists.txt",
     "Examples/cpp/dense_models/build.bat",
@@ -144,6 +148,7 @@ def stage_simple_payload(
             ("Examples/cpp/nlohmann", examples / "cpp" / "nlohmann"),
             ("Examples/cpp/with_opencv", examples / "cpp" / "with_opencv"),
             ("Examples/cpp/with_evision", examples / "cpp" / "with_evision"),
+            *((f"Examples/{_DINO_EXAMPLE}/{name}", examples / _DINO_EXAMPLE / name) for name in _DINO_FILES),
             ("Examples/cpp/dense_models", examples / "cpp" / "dense_models"),
             ("Examples/cpp/vision-runtime/CMakeLists.txt", cpp / "CMakeLists.txt"),
             ("Examples/cpp/vision-runtime/include", cpp / "include"),

@@ -1,3 +1,7 @@
+# 28.25 — DINOv2 분할 ONNX의 C++ OpenVINO 추론 (+1.0)
+
+- 분할 ONNX를 명시한 CPU 또는 Intel GPU에서 열고 원본 좌표의 클래스 마스크를 반환합니다. [예제 및 필요한 파일](example/cpp/dinov2_openvino/README.ko.md)
+
 # 27.25 — Qwen3.5-9B 불량 검토 (+1.0)
 
 - VLM Review 화면에서 NVIDIA GPU로 4비트 QLoRA 학습, 저장한 어댑터의 4·8비트 시험, 정상 기준 이미지와 후보 ROI 비교를 지원합니다. [사용법](docs/RELEASE_27.25.md)

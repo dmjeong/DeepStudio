@@ -327,8 +327,11 @@ int main(int argc, char** argv)
         broken = engine.GetConfig(); broken.num_classes = 3; broken.class_names.clear();
         require(!engine.Initialize(broken), "OpenVINO accepted wrong class count.");
         check_classification(gray);
-        require(!engine.InitializeFromJson((root / "segment.json").u8string(), "openvino", 1), "OpenVINO accepted segmentation.");
-        check_classification(gray);
+        require(engine.InitializeFromJson((root / "segment.json").u8string()), "ORT segmentation load failed.");
+        const auto reference = engine.Segment(gray).mask;
+        require(engine.InitializeFromJson((root / "segment.json").u8string(), "openvino:CPU", 1), "OpenVINO segmentation load failed.");
+        require(cv::countNonZero(reference != engine.Segment(gray).mask) == 0, "OpenVINO segmentation mask mismatch.");
+        require(!engine.InitializeFromJson((root / "segment.json").u8string(), "openvino:invalid", 1), "Unknown device accepted.");
         require(engine.InitializeFromJson((root / "classify.json").u8string(), "onnxruntime", 1), "Runtime switch back failed.");
 #else
         require(!engine.InitializeFromJson((root / "classify.json").u8string(), "openvino", 1), "Missing OpenVINO silently fell back.");

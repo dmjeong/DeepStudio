@@ -46,7 +46,7 @@ typedef struct dv_detection {
 typedef struct dv_session_options {
     uint32_t struct_size;
     uint32_t abi_version;
-    const char* runtime_utf8; /* NULL means onnxruntime. */
+    const char* runtime_utf8; /* NULL = onnxruntime; openvino / openvino:CPU / openvino:GPU select a native device. */
     int32_t num_threads;      /* -1 means use the JSON/default value. */
 } dv_session_options;
 

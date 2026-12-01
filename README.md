@@ -1,5 +1,7 @@
 # Deep Vision Studio
 
+[DINOv2 분할 ONNX · C++ OpenVINO CPU/GPU 예제](example/cpp/dinov2_openvino/README.ko.md)
+
 [Qwen3.5-9B VLM 불량 검토 · GPU 학습 및 시험](docs/RELEASE_27.25.md)
 
 [분할 교사 학습과 교사·학생 FP16 ONNX 배포](docs/SEGMENTATION_TEACHERS.md) · Mask2Former Swin-Small, SegFormer B2, DINOv2-Base

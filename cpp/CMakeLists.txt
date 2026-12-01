@@ -20,7 +20,7 @@
 
 cmake_minimum_required(VERSION 3.14)
 option(VISION_BUILD_DEMO "Build the optional highgui desktop demo" ON)
-option(VISION_WITH_OPENVINO "Enable OpenVINO FP32 CPU classification" OFF)
+option(VISION_WITH_OPENVINO "Enable OpenVINO classification and semantic segmentation on CPU or GPU" OFF)
 
 project(VisionInference
     VERSION 5.7

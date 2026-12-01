@@ -86,7 +86,7 @@ struct InferenceConfig
 
     // ── 추론 옵션 ──
     int num_threads = 0;          ///< CPU 스레드 수 (0: 자동)
-    std::string runtime = "onnxruntime"; ///< onnxruntime or optional openvino (classification)
+    std::string runtime = "onnxruntime"; ///< onnxruntime or optional openvino (classification / semantic segmentation)
     std::string ort_graph_optimization_level = "all"; ///< all, basic, disabled; loaded from deployment JSON
     int ort_allow_spinning = -1;  ///< -1: SDK default, 0: sleep, 1: spin
     int ort_dynamic_block_base = 0; ///< 0: SDK default; e.g. 4: dynamic work partitioning
@@ -264,6 +264,7 @@ public:
      * @brief 초기화 상태 확인
      */
     bool IsReady() const { return m_bInitialized; }
+    const std::string& LastInitializationError() const { return m_init_error; }
     const InferenceConfig& GetConfig() const { return m_config; }
 
     // ── 추론 ──
@@ -309,6 +310,7 @@ public:
     void PrintModelInfo() const;
 
 private:
+    Ort::Value RunDenseTensor(Ort::Value& input, const char* output_name);
     bool InitializeModel(const InferenceConfig& config, const dvs_crypto::Package* package);
     bool InitializeDocument(const nlohmann::json& doc, const std::string& config_path,
                             const std::string& runtime, int num_threads, const dvs_crypto::Package* package);
@@ -354,6 +356,7 @@ private:
     static float IntersectionOverUnion(const Detection& left, const Detection& right);
 
     // ── 멤버 변수 ──
+    std::string m_init_error;
     InferenceConfig m_config;            ///< 추론 설정
     bool m_bInitialized = false;         ///< 초기화 상태
 
