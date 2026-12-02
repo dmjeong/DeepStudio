@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
             ("Export", "ONNX 모델 변환"),
             ("Defect Gen", "합성 불량 이미지 생성"),
             ("Settings", "기본 모델과 추가 Docker 모델 관리"),
-            ("VLM Review", "Qwen3.5-9B 불량 검토 · 학습 · 시험"),
+            ("VLM Review", "Gemma · Ministral 불량 검토 · 학습 · 시험"),
         ]
 
         for idx, (text, tooltip) in enumerate(nav_items):

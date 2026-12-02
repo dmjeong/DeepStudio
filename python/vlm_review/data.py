@@ -7,8 +7,6 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 EXTENSIONS = {".png", ".bmp", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
-DEFAULT_MODEL = "Qwen/Qwen3.5-9B"
-REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 
 
 def read_rgb(path, box=None):

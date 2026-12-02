@@ -14,6 +14,8 @@ from core.paths import PYTHON_DIR
 from core.class_management import validate_class_name
 from widgets.vlm_region_dialog import VlmRegionDialog
 from vlm_review.data import save_review_sample
+from vlm_review.models import MODELS, read_adapter
+from vlm_review.setup_runtime import home as runtime_home
 
 
 def setup_python_candidates(managed):
@@ -46,18 +48,21 @@ class VlmReviewWidget(QWidget):
         scroll.setWidgetResizable(True)
         panel = QWidget()
         body = QVBoxLayout(panel)
-        body.addWidget(QLabel("Qwen3.5-9B · 불량 검토"))
+        body.addWidget(QLabel("이미지 불량 검토"))
         help_text = QLabel("학습·시험 영상은 train, val, test 아래에 클래스 이름별로 넣으세요. "
                            "정상 기준 영상은 검사 대상과 같은 위치를 잘라 선택하세요.")
         help_text.setWordWrap(True)
         body.addWidget(help_text)
         form = QFormLayout()
         body.addLayout(form)
+        self.model = QComboBox()
+        for key, spec in MODELS.items():
+            self.model.addItem(spec.title, key)
+        form.addRow("VLM 모델", self.model)
         self.data = self.path_row(form, "데이터 폴더")
         self.out = self.path_row(form, "저장 폴더")
         self.base = self.path_row(form, "원본 가중치 폴더 (선택)")
-        self.base.setToolTip("학습과 원본 모델 시험에서 사용합니다. 학습한 모델은 저장된 원본 설정을 사용합니다.")
-        self.base.setPlaceholderText("비우면 공식 Qwen3.5-9B를 최초 1회 다운로드")
+        self.base.setToolTip("다른 PC로 옮긴 경우 학습에 사용한 원본 가중치가 있는 폴더를 선택하세요.")
         self.adapter = self.path_row(form, "학습한 모델 폴더 (선택)")
         self.adapter.setPlaceholderText("비우면 사전학습 모델로 시험")
         self.classes = QLineEdit()
@@ -88,12 +93,10 @@ class VlmReviewWidget(QWidget):
         self.epochs.setRange(1, 200)
         self.epochs.setValue(3)
         form.addRow("학습 에폭", self.epochs)
-        self.edge = QComboBox()
-        self.edge.addItems(["256", "384", "512", "768"])
-        self.edge.setCurrentText("512")
-        form.addRow("이미지당 픽셀 예산 (변 길이²)", self.edge)
+        self.budget = QComboBox()
+        form.addRow("이미지 한 장 처리량", self.budget)
         self.bits = QComboBox()
-        self.bits.addItems(["8", "4"])
+        self.bits.addItems(["4", "8"])
         form.addRow("테스트 가중치 정밀도 (비트)", self.bits)
         self.explain = QCheckBox("한 장 검사 시 모델의 관찰 설명도 생성")
         form.addRow(self.explain)
@@ -116,6 +119,7 @@ class VlmReviewWidget(QWidget):
         body.addWidget(self.log)
         scroll.setWidget(panel)
         layout.addWidget(scroll)
+        self.model.currentIndexChanged.connect(self.model_changed)
         self.set_project(None)
 
     def path_row(self, form, label, image=False):
@@ -142,8 +146,7 @@ class VlmReviewWidget(QWidget):
         self.data.setText(str(data))
         output = project_root / "runs" / "vlm"
         self.out.setText(str(output))
-        saved = sorted(output.glob("model-*/review.json"), key=lambda p: p.stat().st_mtime)
-        self.adapter.setText(str(saved[-1].parent) if saved else "")
+        self.model_changed()
         self.image.clear()
         self.roi.clear()
         self.reference.clear()
@@ -152,6 +155,26 @@ class VlmReviewWidget(QWidget):
         if project:
             self.label.addItems(project.data.class_names)
         self.label.setCurrentIndex(-1)
+
+    def model_changed(self):
+        key = self.model.currentData()
+        spec = MODELS[key]
+        self.base.clear()
+        self.base.setPlaceholderText(f"비우면 {spec.repository} 사용")
+        self.budget.clear()
+        for value in spec.budgets:
+            label = f"{value} 토큰" if spec.architecture == "gemma4" else f"긴 변 {value} px"
+            self.budget.addItem(label, value)
+        self.budget.setCurrentIndex(self.budget.findData(spec.default_budget))
+        self.adapter.clear()
+        for manifest in sorted(Path(self.out.text()).glob(f"model-{key}-*/review.json"),
+                               key=lambda p: p.stat().st_mtime_ns, reverse=True):
+            try:
+                read_adapter(manifest.parent, key)
+            except ValueError:
+                continue
+            self.adapter.setText(str(manifest.parent))
+            break
 
     def show_image(self, path):
         self.image.setText(path)
@@ -194,7 +217,7 @@ class VlmReviewWidget(QWidget):
     def start(self, action):
         if self.process is not None:
             return
-        external = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DeepVisionStudio/qwen35-v1/Scripts/python.exe"
+        external = runtime_home() / "Scripts/python.exe"
         args = ["-X", "utf8", "-u", "-s"]
         if action == "setup":
             if sys.platform != "win32":
@@ -207,8 +230,8 @@ class VlmReviewWidget(QWidget):
         if not Path(program).is_file():
             QMessageBox.warning(self, "실행 환경", "먼저 ‘VLM 환경 준비’를 누르세요.")
             return
-        args.extend([str(self.script_dir / "runner.py"), action, "--bits", self.bits.currentText(),
-                     "--edge", self.edge.currentText(), "--epochs", str(self.epochs.value())])
+        args.extend([str(self.script_dir / "runner.py"), action, "--model", self.model.currentData(),
+                     "--bits", self.bits.currentText(), "--image-budget", str(self.budget.currentData()), "--epochs", str(self.epochs.value())])
         for flag, editor in [("--data", self.data), ("--output", self.out), ("--base", self.base)]:
             if editor.text().strip():
                 args.extend([flag, editor.text().strip()])
@@ -279,6 +302,7 @@ class VlmReviewWidget(QWidget):
         self.pending = b""
         self.action = action
         self.process = process
+        self.model.setEnabled(False)
         for btn in self.actions:
             btn.setEnabled(False)
         self.stop.setEnabled(action not in {"setup", "probe"})
@@ -318,6 +342,7 @@ class VlmReviewWidget(QWidget):
         self.drain(final=True)
         self.process = None
         proc.deleteLater()
+        self.model.setEnabled(True)
         for btn in self.actions:
             btn.setEnabled(True)
         self.stop.setEnabled(False)

@@ -1,4 +1,4 @@
-"""Isolated Qwen3.5 worker, called by the desktop or directly from a terminal."""
+"""Isolated Gemma and Ministral image review worker, called by the desktop or directly from a terminal."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,8 @@ import sys
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vlm_review.data import DEFAULT_MODEL, REVISION, check_split, fingerprints, messages, read_rgb, samples
+from vlm_review.models import DEFAULT_MODEL_KEY, MODELS, read_adapter
+from vlm_review.data import check_split, fingerprints, messages, read_rgb, samples
 
 
 def dump(path, value):
@@ -24,22 +25,35 @@ def dump(path, value):
     tmp.replace(path)
 
 
-def cuda_model(base, bits):
+# Transformers matches module paths from the root of the multimodal model.
+FULL_PRECISION_MODULES = ["model.vision_tower", "model.audio_tower", "model.embed_vision",
+                          "model.embed_audio", "model.multi_modal_projector", "lm_head"]
+
+
+def cuda_model(spec, base, bits):
     import torch
-    from transformers import AutoProcessor, BitsAndBytesConfig, Qwen3_5ForConditionalGeneration
+    from transformers import (AutoConfig, AutoProcessor, BitsAndBytesConfig, Gemma4ForConditionalGeneration,
+                              Mistral3ForConditionalGeneration)
 
     if not torch.cuda.is_available():
         raise RuntimeError("이 VLM 실행기는 NVIDIA CUDA GPU가 필요합니다. VLM 환경 준비와 드라이버를 확인하세요.")
     if bits == 8 and torch.cuda.get_device_capability()[0:2] < (7, 5):
         raise RuntimeError("8비트 테스트는 NVIDIA Turing 이상이 필요합니다. 4비트를 선택하세요.")
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
-    quant = BitsAndBytesConfig(load_in_4bit=bits == 4, load_in_8bit=bits == 8,
-                               bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
-                               bnb_4bit_compute_dtype=dtype, llm_int8_skip_modules=["visual", "lm_head"])
-    options = {"revision": REVISION} if base == DEFAULT_MODEL else {"local_files_only": True}
+    quant = BitsAndBytesConfig(
+        load_in_4bit=bits == 4, load_in_8bit=bits == 8, bnb_4bit_quant_type="nf4",
+        bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype,
+        llm_int8_skip_modules=FULL_PRECISION_MODULES)
+    options = {"revision": spec.revision} if base == spec.repository else {"local_files_only": True}
+    config = AutoConfig.from_pretrained(base, **options)
+    if (config.model_type != spec.architecture or config.text_config.hidden_size != spec.text_width
+            or config.text_config.num_hidden_layers != spec.text_layers or getattr(config, "quantization_config", None)):
+        raise ValueError(f"{spec.title}의 원본 Transformers 가중치 폴더를 선택하세요: {spec.repository}")
+    gemma = spec.architecture == "gemma4"
+    model_class = Gemma4ForConditionalGeneration if gemma else Mistral3ForConditionalGeneration
     print(f"{torch.cuda.get_device_name()} / {bits} bit / 모델 로드 중", flush=True)
-    processor = AutoProcessor.from_pretrained(base, **options)
-    model = Qwen3_5ForConditionalGeneration.from_pretrained(
+    processor = AutoProcessor.from_pretrained(base, **options, **({} if gemma else {"fix_mistral_regex": True}))
+    model = model_class.from_pretrained(
         base, dtype=dtype, quantization_config=quant, device_map={"": torch.cuda.current_device()},
         **options)
     return model, processor
@@ -49,22 +63,25 @@ def attach_lora(model):
     from peft import LoraConfig, get_peft_model
     model.requires_grad_(False)
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    # Both full-attention and linear-attention blocks of the language model. Keep vision frozen.
-    targets = r".*language_model\.layers\.\d+\.(self_attn\.(q_proj|v_proj)|linear_attn\.(in_proj_qkv|out_proj))"
+    # Train only language attention adapters on both multimodal backbones.
+    targets = r".*language_model\.layers\.\d+\.self_attn\.(q_proj|v_proj)"
     return get_peft_model(model, LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05,
                                            target_modules=targets, bias="none"))
 
 
 class Reviewer:
-    def __init__(self, model, processor, classes, reference, edge):
+    def __init__(self, model, processor, classes, reference, budget, spec):
         import torch
         self.model, self.processor = model, processor
-        self.classes, self.reference, self.edge = classes, reference, edge
+        self.classes, self.reference, self.budget = classes, reference, budget
+        self.spec = spec
+        if budget not in spec.budgets:
+            raise ValueError(f"{spec.title} 이미지 처리량을 확인하세요: {spec.budgets}")
         self.device = next(model.parameters()).device
         messages(classes, None)  # validate the class vocabulary before tokenization
         ids = [processor.tokenizer.encode(chr(65+i), add_special_tokens=False) for i in range(len(classes))]
         if any(len(index) != 1 for index in ids) or len({i[0] for i in ids}) != len(ids):
-            raise ValueError("클래스 코드가 단일 Qwen 토큰으로 구분되지 않습니다.")
+            raise ValueError("클래스 코드가 단일 모델 토큰으로 구분되지 않습니다.")
         self.codes = torch.tensor([i[0] for i in ids], device=self.device)
 
     def inputs(self, image, explain=None):
@@ -73,10 +90,15 @@ class Reviewer:
             chat[0]["content"][-1]["text"] = (
                 f"Review the possible label '{explain}' in the last image. In one short Korean sentence "
                 "describe what is visible. If the image provides insufficient evidence, say 판단 보류.")
+        if self.spec.architecture == "gemma4":
+            image_options = {"max_soft_tokens": self.budget}
+        else:
+            image_options = {"size": {"longest_edge": self.budget}}
+            chat.insert(0, {"role": "system", "content": "Inspect the provided industrial images."})
         return self.processor.apply_chat_template(
-            chat, tokenize=True, add_generation_prompt=True, enable_thinking=False,
-            processor_kwargs={"images_kwargs": {"size": {"shortest_edge": 64*64, "longest_edge": self.edge**2}}},
-            return_dict=True, return_tensors="pt").to(self.device)
+            chat, tokenize=True, add_generation_prompt=True,
+            processor_kwargs={"images_kwargs": image_options},
+            return_dict=True, return_tensors="pt").to(self.device, dtype=self.model.dtype)
 
     def scores(self, image):
         # Optimize exactly the same next-token class scores as those used in testing.
@@ -133,10 +155,12 @@ def train(args, load_model=cuda_model):
         used.update(ref_digest)
     randomizer = random.Random(args.seed)
     torch.manual_seed(args.seed)
-    base, processor = load_model(args.base, 4)
+    spec = MODELS[args.model]
+    source = args.base or spec.repository
+    base, processor = load_model(spec, source, 4)
     model = attach_lora(base)
     reference = read_rgb(args.reference) if args.reference else None
-    engine = Reviewer(model, processor, classes, reference, args.edge)
+    engine = Reviewer(model, processor, classes, reference, args.image_budget, spec)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr)
     cuda = engine.device.type == "cuda"
@@ -144,8 +168,6 @@ def train(args, load_model=cuda_model):
     scaler = torch.amp.GradScaler("cuda", enabled=fp16)
     scale_dtype = torch.float16 if fp16 else torch.bfloat16
     history, best_key, best_weights, best_epoch = [], None, None, None
-    if cuda:
-        torch.cuda.reset_peak_memory_stats()
     for epoch in range(1, args.epochs + 1):
         model.train()
         randomizer.shuffle(training)
@@ -176,14 +198,15 @@ def train(args, load_model=cuda_model):
             best_key, best_epoch = key, epoch
             best_weights = {k: v.detach().cpu().clone() for k, v in get_peft_model_state_dict(model, save_embedding_layers=False).items()}
     set_peft_model_state_dict(model, best_weights)
-    out = result_dir(args.output, "model")
+    out = result_dir(args.output, "model-" + args.model)
     model.save_pretrained(out, save_embedding_layers=False)
     if reference is not None:
         reference.save(out / "reference.png")
-    dump(out / "review.json", {"schema": 1, "model": args.base, "revision": REVISION if args.base == DEFAULT_MODEL else None,
-                               "classes": classes, "edge": args.edge, "reference": reference is not None,
+    dump(out / "review.json", {"schema": 2, "model_key": args.model, "model": source, "revision": spec.revision,
+                               "classes": classes, "image_budget": args.image_budget, "reference": reference is not None,
                                "best_epoch": best_epoch, "seen": sorted(used), "history": history,
                                "peak_allocated_gib": torch.cuda.max_memory_allocated()/2**30 if cuda else None,
+                               "peak_reserved_gib": torch.cuda.max_memory_reserved()/2**30 if cuda else None,
                                "learning_rate": args.lr, "accumulation": args.accumulate, "seed": args.seed})
     return out
 
@@ -198,14 +221,13 @@ def test_or_review(args, load_model=cuda_model):
     import torch
     from peft import PeftModel
     adapter = Path(args.adapter) if args.adapter else None
+    spec = MODELS[args.model]
     if adapter:
-        meta = json.loads((adapter / "review.json").read_text(encoding="utf-8"))
-        if meta["schema"] != 1 or (meta["model"] == DEFAULT_MODEL and meta["revision"] != REVISION):
-            raise ValueError("어댑터와 기본 모델 버전이 다릅니다.")
-        classes, base, edge = meta["classes"], meta["model"], meta["edge"]
+        meta = read_adapter(adapter, args.model)
+        classes, base, budget = meta["classes"], args.base or meta["model"], meta["image_budget"]
         reference = read_rgb(adapter / "reference.png") if meta["reference"] else None
     else:
-        base, edge = args.base, args.edge
+        base, budget = args.base or spec.repository, args.image_budget
         classes = args.classes or sorted({c for _, c in samples(args.data, "train")})
         reference = read_rgb(args.reference) if args.reference else None
     messages(classes, None)
@@ -217,19 +239,23 @@ def test_or_review(args, load_model=cuda_model):
         check_split(rows, classes, used)
     else:
         image = read_rgb(args.image, args.roi)
-    model, processor = load_model(base, args.bits)
+    if base != spec.repository and not Path(base).is_dir():
+        raise ValueError("원본 가중치 폴더를 찾지 못했습니다. 이 PC에서 같은 원본 가중치 폴더를 선택하세요.")
+    model, processor = load_model(spec, base, args.bits)
     if adapter:
         model = PeftModel.from_pretrained(model, adapter)
     model.eval()
-    engine = Reviewer(model, processor, classes, reference, edge)
+    engine = Reviewer(model, processor, classes, reference, budget, spec)
     if args.action == "test":
         metrics, results = evaluate(engine, rows, progress=True)
+        if engine.device.type == "cuda":
+            metrics["peak_reserved_gib"] = torch.cuda.max_memory_reserved()/2**30
         out = result_dir(args.output, "test")
         with (out/"predictions.csv").open("w", newline="", encoding="utf-8-sig") as stream:
             writer = csv.writer(stream)
             writer.writerow(["image", "expected", "predicted"])
             writer.writerows(results)
-        dump(out/"metrics.json", {"model": base, "adapter": str(adapter) if adapter else None,
+        dump(out/"metrics.json", {"model_key": args.model, "model": base, "adapter": str(adapter) if adapter else None,
                                   "bits": args.bits, **metrics})
         print(f"시험 {len(rows)}장 · 정확도 {metrics['accuracy']:.1%} · 평균 재현율 {metrics['macro_recall']:.1%}", flush=True)
         for name, recall in metrics["class_recall"].items():
@@ -249,7 +275,8 @@ def main():
     parser.add_argument("action", choices=["train", "test", "review"])
     parser.add_argument("--data", type=Path)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--base", default=DEFAULT_MODEL)
+    parser.add_argument("--model", choices=MODELS, default=DEFAULT_MODEL_KEY)
+    parser.add_argument("--base", help="선택한 모델의 로컬 원본 가중치 폴더")
     parser.add_argument("--adapter")
     parser.add_argument("--reference")
     parser.add_argument("--image")
@@ -260,14 +287,27 @@ def main():
     parser.add_argument("--lr", type=float, default=0.0001)
     parser.add_argument("--accumulate", type=int, default=4)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--bits", type=int, choices=[4, 8], default=8)
-    parser.add_argument("--edge", type=int, choices=[256, 384, 512, 768], default=512)
+    parser.add_argument("--bits", type=int, choices=[4, 8], default=4)
+    budget_group = parser.add_mutually_exclusive_group()
+    budget_group.add_argument("--edge", type=int, choices=[256, 384, 512, 768],
+                              help="기존 픽셀 옵션. Gemma에서는 가까운 지원 이미지 토큰 수로 변환")
+    budget_group.add_argument("--image-budget", type=int, help="Gemma 이미지 토큰 수 또는 Ministral 긴 변 픽셀 수")
     args = parser.parse_args()
     if sys.platform == "win32":
         # A frozen parent may have set its private DLL directory for children.
         import ctypes
         ctypes.windll.kernel32.SetDllDirectoryW(None)
-    if args.base != DEFAULT_MODEL:
+    spec = MODELS[args.model]
+    if args.edge is not None:
+        if spec.architecture == "gemma4":
+            args.image_budget = min(spec.budgets, key=lambda n: abs(n - (args.edge / 48)**2))
+        else:
+            args.image_budget = args.edge
+    if args.image_budget is None:
+        args.image_budget = spec.default_budget
+    if args.image_budget not in spec.budgets:
+        parser.error(f"{spec.title} 이미지 처리량: {spec.budgets}")
+    if args.base and args.base != spec.repository:
         args.base = str(Path(args.base).resolve())
     if args.action in {"train", "test"} and (not args.data or not args.output):
         parser.error("학습·테스트에는 --data, --output이 필요합니다.")
@@ -276,12 +316,16 @@ def main():
     if args.epochs < 1 or args.accumulate < 1 or not 0 < args.lr < 1:
         parser.error("에폭, 학습률, 누적 배치 값을 확인하세요.")
     import torch
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     try:
         path = train(args) if args.action == "train" else test_or_review(args)
     except torch.OutOfMemoryError as exc:
-        hint = ("학습 픽셀 예산을 384 또는 256으로 줄여 주세요." if args.action == "train" else
-                "4비트 테스트를 선택하고 다른 GPU 작업을 종료해 주세요.")
+        hint = ("학습 이미지 처리량을 한 단계 줄여 주세요." if args.action == "train" else
+                "4비트 추론을 선택하고 다른 GPU 작업을 종료해 주세요.")
         raise SystemExit("GPU 메모리가 부족합니다. " + hint + "\n" + str(exc)) from exc
+    if torch.cuda.is_available():
+        print(f"PyTorch 최대 GPU 예약 메모리 {torch.cuda.max_memory_reserved()/2**30:.2f} GiB", flush=True)
     if path:
         print("RESULT " + str(path.resolve()), flush=True)
 

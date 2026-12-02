@@ -1,3 +1,7 @@
+# 32.37 — Gemma·Ministral VLM 모델 선택 (+1.0)
+
+- VLM Review에서 두 모델을 선택해 4비트 어댑터 학습, 원본·학습 모델 시험, 4·8비트 한 장 검사를 수행합니다. [사용 안내](docs/VLM_REVIEW.md)
+
 # 31.37 — VLM 환경 준비의 Python 탐색 오류 수정 (+0.01)
 
 - Windows 런처가 Python 3.11을 열지 못해도 기존 설치를 찾아 Qwen 환경을 준비합니다. 직접 설치 경로를 선택할 수도 있습니다. [VLM 사용법](docs/RELEASE_27.25.md)

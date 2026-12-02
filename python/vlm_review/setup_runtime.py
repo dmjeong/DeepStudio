@@ -1,4 +1,4 @@
-"""Install Qwen's optional runtime outside the desktop's Python environment."""
+"""Install the optional image-language runtime outside the desktop's Python environment."""
 from importlib.util import find_spec
 import os
 import subprocess
@@ -8,7 +8,13 @@ from pathlib import Path
 
 
 def home():
-    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DeepVisionStudio" / "qwen35-v1"
+    root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DeepVisionStudio"
+    current = root / "vlm-v2"
+    legacy = root / "qwen35-v1"
+    # Reuse the already-installed CUDA wheels; model weights are stored separately.
+    if not current.exists() and (legacy / "Scripts/python.exe").is_file():
+        return legacy
+    return current
 
 
 def check_python():
@@ -54,7 +60,7 @@ def main():
 import bitsandbytes as bnb
 import peft
 import torch
-from transformers import Qwen3_5ForConditionalGeneration
+from transformers import Gemma4ForConditionalGeneration, Gemma4Processor, Mistral3ForConditionalGeneration, PixtralProcessor
 if not torch.cuda.is_available():
     raise SystemExit("NVIDIA CUDA GPU를 사용할 수 없습니다.")
 # Exercise the same NF4 kernel and its input gradient before downloading the base weights.

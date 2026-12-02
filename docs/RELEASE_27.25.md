@@ -1,5 +1,7 @@
 # Qwen3.5-9B로 검사 영상 학습·검토하기
 
+이 문서는 27.25 버전용입니다. 32.37부터 제공하는 Gemma와 Ministral의 설치·학습·추론 방법은 [현재 VLM 사용 안내](VLM_REVIEW.md)를 참고하세요.
+
 ## Windows에서 시작
 
 1. Deep Vision Studio에서 왼쪽 **VLM Review → VLM 환경 준비**를 누른다. Windows x64, Python 3.11 x64, NVIDIA GPU 및 CUDA 12.6과 호환되는 드라이버가 필요하다. 앱은 기존 VLM 환경, PyCharm 등 앱을 실행한 Python, Windows에 설치된 Python을 차례로 확인한다. 자동으로 찾지 못하면 **python.exe 선택**으로 설치된 Python 3.11 x64를 지정한다. 3.11이 없다면 공식 페이지의 **Windows installer (64-bit)**로 한 번 설치한 후 **VLM 환경 준비**를 다시 누른다. [Python 3.11 설치 파일](https://www.python.org/downloads/release/python-3119/) 전용 환경은 사용자 계정의 `%LOCALAPPDATA%\DeepVisionStudio\qwen35-v1`에 설치된다.
