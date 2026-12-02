@@ -1,7 +1,8 @@
 import json
 import os
-from pathlib import Path
+import subprocess
 import sys
+import sysconfig
 import time
 
 import pytest
@@ -138,3 +139,100 @@ def test_select_a_region_from_the_original_photo(tmp_path):
     assert dialog.box is not None
     assert all(abs(actual-expected) <= 1 for actual, expected in zip(dialog.box, (22, 40, 126, 160)))
     dialog.close()
+
+
+def test_setup_discovery_prefers_app_python_and_skips_frozen_exe(monkeypatch, tmp_path):
+    pytest.importorskip("PySide6")
+    from widgets import vlm_review_widget as widget
+    managed = tmp_path / "not installed" / "python.exe"
+    app_python = tmp_path / "PyCharm 환경" / "python.exe"
+    app_python.parent.mkdir()
+    app_python.touch()
+    monkeypatch.setattr(sys, "executable", str(app_python))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    monkeypatch.setattr(widget.shutil, "which", lambda name: {"py": "launcher.exe", "python": str(app_python)}.get(name))
+    assert widget.setup_python_candidates(managed) == [(str(app_python),), ("launcher.exe", "-3.11")]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(widget.shutil, "which", lambda name: "launcher.exe" if name == "py" else None)
+    assert widget.setup_python_candidates(managed) == [("launcher.exe", "-3.11")]
+
+
+@pytest.mark.parametrize("install_exit", [0, 1])
+def test_vlm_setup_recovers_from_missing_launcher_but_preserves_install_errors(tmp_path, install_exit):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    from widgets.vlm_review_widget import VlmReviewWidget
+    app = QApplication.instance() or QApplication([])
+    page = VlmReviewWidget()
+    page.script_dir = tmp_path / "설치 폴더"
+    page.script_dir.mkdir()
+    (page.script_dir / "setup_runtime.py").write_text(
+        "import sys\n"
+        "if '--check-python' in sys.argv: print('DVS_VLM_PYTHON_OK')\n"
+        f"else: print('QWEN_SETUP_STARTED'); sys.exit({install_exit})\n", encoding="utf-8")
+    python = sys.executable
+    candidates = iter([(str(tmp_path / "missing.exe"),),
+                       (python, "-c", "import sys; print('No suitable Python runtime found'); sys.exit(103)"),
+                       (python, "-c", "pass"), (python,), ("must-not-retry-after-setup",)])
+    page.probe_next(candidates)
+    end = time.monotonic() + 10
+    while page.process is not None and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(.01)
+    assert page.process is None and all(btn.isEnabled() for btn in page.actions)
+    log = page.log.toPlainText()
+    assert "No suitable Python runtime found" in log and log.count("QWEN_SETUP_STARTED") == 1
+    assert "must-not-retry" not in log
+    assert ("종료 코드 1" if install_exit else "완료") in log
+    page.close()
+
+
+@pytest.mark.parametrize(("version", "platform", "accepted"),
+                         [((3, 11), "win-amd64", True), ((3, 12), "win-amd64", False),
+                          ((3, 11), "win32", False), ((3, 11), "win-arm64", False)])
+def test_setup_checks_actual_python_before_install(monkeypatch, version, platform, accepted):
+    from vlm_review import setup_runtime
+    monkeypatch.setattr(setup_runtime.sysconfig, "get_platform", lambda: platform)
+    monkeypatch.setattr(sys, "version_info", version)
+    if accepted:
+        setup_runtime.check_python()
+    else:
+        with pytest.raises(SystemExit, match="Python 3.11 필요"):
+            setup_runtime.check_python()
+
+
+def test_actual_setup_script_probe_leaves_environment_untouched(tmp_path):
+    from vlm_review import setup_runtime
+    check = subprocess.run([sys.executable, "-I", "-X", "utf8", setup_runtime.__file__, "--check-python"],
+                           env={**os.environ, "LOCALAPPDATA": str(tmp_path)}, capture_output=True,
+                           encoding="utf-8", timeout=10)
+    supported = sys.version_info[:2] == (3, 11) and sysconfig.get_platform() == "win-amd64"
+    assert (check.returncode == 0) == supported
+    assert ("DVS_VLM_PYTHON_OK" in check.stdout) == supported
+    assert not list(tmp_path.iterdir())
+
+
+def test_setup_manual_python_choice(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    from widgets.vlm_review_widget import VlmReviewWidget
+    app = QApplication.instance() or QApplication([])
+    page = VlmReviewWidget()
+    page.script_dir = tmp_path
+    (tmp_path / "setup_runtime.py").write_text(
+        "import sys\nprint('DVS_VLM_PYTHON_OK' if '--check-python' in sys.argv else 'MANUAL_SETUP')\n")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args: (sys.executable, ""))
+    def pick_python():
+        box = app.activeModalWidget()
+        assert isinstance(box, QMessageBox)
+        next(btn for btn in box.buttons() if btn.text() == "python.exe 선택").click()
+    QTimer.singleShot(0, pick_python)
+    page.probe_next(iter([]))
+    end = time.monotonic() + 10
+    while page.process is not None and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(.01)
+    assert page.process is None and "MANUAL_SETUP" in page.log.toPlainText()
+    page.close()

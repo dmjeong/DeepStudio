@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from PySide6.QtCore import QProcess, QProcessEnvironment
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                                QSpinBox, QVBoxLayout, QWidget)
@@ -14,6 +14,25 @@ from core.paths import PYTHON_DIR
 from core.class_management import validate_class_name
 from widgets.vlm_region_dialog import VlmRegionDialog
 from vlm_review.data import save_review_sample
+
+
+def setup_python_candidates(managed):
+    paths = [managed]
+    if not getattr(sys, "frozen", False):
+        app_python = Path(sys.executable)
+        paths.append(app_python.with_name("python.exe") if app_python.name.lower() == "pythonw.exe" else app_python)
+    for env, suffix in (("LOCALAPPDATA", "Programs/Python/Python311"), ("ProgramFiles", "Python311")):
+        if os.environ.get(env):
+            paths.append(Path(os.environ[env]) / suffix / "python.exe")
+    commands = [(str(path),) for path in paths if path.is_file()]
+    launcher = shutil.which("py")
+    if launcher:
+        commands.append((launcher, "-3.11"))
+    for name in ("python3.11", "python"):
+        found = shutil.which(name)
+        if found and Path(found).parent.name.lower() != "windowsapps":
+            commands.append((found,))
+    return list(dict.fromkeys(commands))
 
 
 class VlmReviewWidget(QWidget):
@@ -181,49 +200,75 @@ class VlmReviewWidget(QWidget):
             if sys.platform != "win32":
                 QMessageBox.information(self, "VLM 환경", "이 설치 버튼은 Windows NVIDIA GPU용입니다.")
                 return
-            program = shutil.which("py")
-            if program:
-                args = ["-3.11", *args]
-            elif not getattr(sys, "frozen", False) and sys.version_info[:2] == (3, 11):
-                program = sys.executable
-            else:
-                QMessageBox.warning(self, "Python 3.11", "Python 3.11 x64와 Windows Python Launcher가 필요합니다.")
+            self.log.clear()
+            self.probe_next(iter(setup_python_candidates(external)))
+            return
+        program = os.environ.get("DVS_VLM_PYTHON") or str(external)
+        if not Path(program).is_file():
+            QMessageBox.warning(self, "실행 환경", "먼저 ‘VLM 환경 준비’를 누르세요.")
+            return
+        args.extend([str(self.script_dir / "runner.py"), action, "--bits", self.bits.currentText(),
+                     "--edge", self.edge.currentText(), "--epochs", str(self.epochs.value())])
+        for flag, editor in [("--data", self.data), ("--output", self.out), ("--base", self.base)]:
+            if editor.text().strip():
+                args.extend([flag, editor.text().strip()])
+        if self.adapter.text().strip() and action != "train":
+            args.extend(["--adapter", self.adapter.text().strip()])
+        elif self.reference.text().strip():
+            args.extend(["--reference", self.reference.text().strip()])
+        if action != "train" and not self.adapter.text().strip() and self.classes.text().strip():
+            args.extend(["--classes", *[name.strip() for name in self.classes.text().split(",") if name.strip()]])
+        if action == "review":
+            if not Path(self.image.text()).is_file():
+                QMessageBox.warning(self, "이미지", "검사할 이미지 파일을 선택하세요.")
                 return
-            args.append(str(self.script_dir / "setup_runtime.py"))
-        else:
-            program = os.environ.get("DVS_VLM_PYTHON") or str(external)
-            if not Path(program).is_file():
-                QMessageBox.warning(self, "실행 환경", "먼저 ‘VLM 환경 준비’를 누르세요.")
+            args.extend(["--image", self.image.text()])
+            if self.explain.isChecked():
+                args.append("--explain")
+            try:
+                box = self.coordinates()
+            except ValueError as exc:
+                QMessageBox.warning(self, "검사 영역", str(exc))
                 return
-            args.extend([str(self.script_dir / "runner.py"), action, "--bits", self.bits.currentText(),
-                         "--edge", self.edge.currentText(), "--epochs", str(self.epochs.value())])
-            for flag, editor in [("--data", self.data), ("--output", self.out), ("--base", self.base)]:
-                if editor.text().strip():
-                    args.extend([flag, editor.text().strip()])
-            if self.adapter.text().strip() and action != "train":
-                args.extend(["--adapter", self.adapter.text().strip()])
-            elif self.reference.text().strip():
-                args.extend(["--reference", self.reference.text().strip()])
-            if action != "train" and not self.adapter.text().strip() and self.classes.text().strip():
-                args.extend(["--classes", *[name.strip() for name in self.classes.text().split(",") if name.strip()]])
-            if action == "review":
-                if not Path(self.image.text()).is_file():
-                    QMessageBox.warning(self, "이미지", "검사할 이미지 파일을 선택하세요.")
-                    return
-                args.extend(["--image", self.image.text()])
-                if self.explain.isChecked():
-                    args.append("--explain")
-                try:
-                    box = self.coordinates()
-                except ValueError as exc:
-                    QMessageBox.warning(self, "검사 영역", str(exc))
-                    return
-                if box:
-                    args.extend(["--roi", *map(str, box)])
+            if box:
+                args.extend(["--roi", *map(str, box)])
+        self.log.clear()
+        self.run_process(action, program, args)
+
+    def probe_next(self, candidates):
+        command = next(candidates, None)
+        if command is None:
+            message = ("VLM용 Windows x64 Python 3.11을 찾지 못했습니다. 이미 설치했다면 "
+                       "‘python.exe 선택’을 누르세요. 설치가 필요하면 아래 공식 페이지에서 "
+                       "Windows installer (64-bit)를 설치한 뒤 ‘VLM 환경 준비’를 다시 누르세요.")
+            self.log.appendPlainText(message)
+            box = QMessageBox(self)
+            box.setWindowTitle("VLM 환경 준비")
+            box.setText(message)
+            box.setInformativeText('<a href="https://www.python.org/downloads/release/python-3119/">Python 3.11 다운로드</a>')
+            select = box.addButton("python.exe 선택", QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Close)
+            box.exec()
+            if box.clickedButton() == select:
+                path, _ = QFileDialog.getOpenFileName(self, "Python 3.11 x64 실행 파일 선택", "", "Python (python.exe)")
+                if path:
+                    self.probe_next(iter([(path,)]))
+            return
+        self.candidates = candidates
+        self.setup_command = command
+        self.log.appendPlainText("Python 확인 중 · " + " ".join(command))
+        self.run_process("probe", command[0], [*command[1:], "-I", "-X", "utf8",
+                                              str(self.script_dir / "setup_runtime.py"), "--check-python"])
+
+    def run_process(self, action, program, args):
         process = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         for key in ["PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"]:
             env.remove(key)
+        if action == "probe":
+            env.remove("PYLAUNCHER_ALLOW_INSTALL")
+            env.remove("PYLAUNCHER_ALWAYS_INSTALL")
+            env.insert("PYTHON_MANAGER_AUTOMATIC_INSTALL", "false")
         env.insert("PYTHONIOENCODING", "utf-8")
         env.insert("HF_HUB_DISABLE_TELEMETRY", "1")
         process.setProcessEnvironment(env)
@@ -231,14 +276,20 @@ class VlmReviewWidget(QWidget):
         process.readyReadStandardOutput.connect(self.drain)
         process.finished.connect(lambda code, status: self.finish(process, code))
         process.errorOccurred.connect(lambda err: self.failed(process, err))
-        self.log.clear()
         self.pending = b""
         self.action = action
         self.process = process
         for btn in self.actions:
             btn.setEnabled(False)
-        self.stop.setEnabled(action != "setup")
-        self.log.appendPlainText("실행 중…")
+        self.stop.setEnabled(action not in {"setup", "probe"})
+        if action == "probe":
+            self.probe_ok = False
+            timer = QTimer(process)
+            timer.setSingleShot(True)
+            timer.timeout.connect(process.kill)
+            timer.start(8000)
+        else:
+            self.log.appendPlainText("실행 중…")
         process.start(program, args)
 
     def drain(self, final=False):
@@ -249,6 +300,9 @@ class VlmReviewWidget(QWidget):
         for line in lines:
             text = line.decode("utf-8", errors="replace").rstrip()
             if text:
+                if self.action == "probe" and text == "DVS_VLM_PYTHON_OK":
+                    self.probe_ok = True
+                    continue
                 self.log.appendPlainText(text)
                 if self.action == "train" and text.startswith("RESULT "):
                     self.adapter.setText(text[7:])
@@ -262,9 +316,17 @@ class VlmReviewWidget(QWidget):
         if proc is not self.process:
             return
         self.drain(final=True)
-        self.log.appendPlainText("완료" if code == 0 else f"종료 코드 {code} · 위 로그를 확인하세요.")
         self.process = None
         proc.deleteLater()
         for btn in self.actions:
             btn.setEnabled(True)
         self.stop.setEnabled(False)
+        if self.action == "probe":
+            if code == 0 and self.probe_ok:
+                program, *prefix = self.setup_command
+                self.run_process("setup", program, [*prefix, "-I", "-X", "utf8", "-u",
+                                                   str(self.script_dir / "setup_runtime.py")])
+            else:
+                self.probe_next(self.candidates)
+        else:
+            self.log.appendPlainText("완료" if code == 0 else f"종료 코드 {code} · 위 로그를 확인하세요.")

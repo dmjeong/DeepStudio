@@ -1,8 +1,9 @@
 """Install Qwen's optional runtime outside the desktop's Python environment."""
+from importlib.util import find_spec
 import os
 import subprocess
 import sys
-import venv
+import sysconfig
 from pathlib import Path
 
 
@@ -10,16 +11,40 @@ def home():
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DeepVisionStudio" / "qwen35-v1"
 
 
+def check_python():
+    if (sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 11)
+            or sysconfig.get_platform() != "win-amd64"):
+        raise SystemExit(f"Python {sys.version.split()[0]} ({sysconfig.get_platform()}) · Windows x64 Python 3.11 필요")
+    if find_spec("ensurepip") is None or find_spec("venv") is None:
+        raise SystemExit("가상환경을 만들 수 있는 Python 3.11 전체 설치본이 필요합니다.")
+
+
+def healthy_runtime(python):
+    if not Path(python).is_file():
+        return False
+    try:
+        return subprocess.run([python, "-I", __file__, "--check-python"],
+                              capture_output=True, timeout=8).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def main():
-    if sys.platform != "win32" or sys.version_info[:2] != (3, 11):
-        raise SystemExit("Windows 64비트 Python 3.11을 설치한 후 다시 실행하세요.")
+    check_python()
+    if sys.argv[1:] == ["--check-python"]:
+        print("DVS_VLM_PYTHON_OK", flush=True)
+        return
+    import venv
+    print(f"VLM 설치에 사용할 Python: {sys.executable}", flush=True)
     import ctypes
     ctypes.windll.kernel32.SetDllDirectoryW(None)
     folder = home()
-    if not (folder / "Scripts/python.exe").exists():
+    python = str(folder / "Scripts/python.exe")
+    # A venv launcher can still exist after its base Python was moved or removed.
+    if not healthy_runtime(python):
         print("VLM 전용 환경 준비 중", flush=True)
         venv.EnvBuilder(with_pip=True).create(folder)
-    python = str(folder / "Scripts/python.exe")
+    subprocess.run([python, "-m", "ensurepip"], check=True)
     pip = [python, "-m", "pip", "install", "--disable-pip-version-check"]
     subprocess.run(pip + ["torch==2.11.0", "torchvision==0.26.0", "--index-url",
                            "https://download.pytorch.org/whl/cu126"], check=True)

@@ -2,7 +2,7 @@
 
 ## Windows에서 시작
 
-1. Deep Vision Studio에서 왼쪽 **VLM Review → VLM 환경 준비**를 누른다. Windows x64, Python 3.11 x64, NVIDIA GPU 및 CUDA 12.6과 호환되는 드라이버가 필요하다. 기존 앱이 EXE라면 Python 3.11과 Windows Python Launcher도 준비한다. 전용 환경은 사용자 계정의 `%LOCALAPPDATA%\DeepVisionStudio\qwen35-v1`에 설치된다.
+1. Deep Vision Studio에서 왼쪽 **VLM Review → VLM 환경 준비**를 누른다. Windows x64, Python 3.11 x64, NVIDIA GPU 및 CUDA 12.6과 호환되는 드라이버가 필요하다. 앱은 기존 VLM 환경, PyCharm 등 앱을 실행한 Python, Windows에 설치된 Python을 차례로 확인한다. 자동으로 찾지 못하면 **python.exe 선택**으로 설치된 Python 3.11 x64를 지정한다. 3.11이 없다면 공식 페이지의 **Windows installer (64-bit)**로 한 번 설치한 후 **VLM 환경 준비**를 다시 누른다. [Python 3.11 설치 파일](https://www.python.org/downloads/release/python-3119/) 전용 환경은 사용자 계정의 `%LOCALAPPDATA%\DeepVisionStudio\qwen35-v1`에 설치된다.
 2. **데이터 폴더**와 **저장 폴더**를 고른다. 클래스별 이미지가 있는 기존 분류 프로젝트는 데이터 경로를 자동으로 채운다. 분할 프로젝트는 검토 전용 데이터를 별도로 저장한다.
 3. 아래 구조로 검사할 칩·트레이 영역 이미지를 넣는다. 또는 **Dataset → 이미지 우클릭 → VLM으로 이 이미지 검토 → 그림에서 선택**으로 원본에서 사각형을 지정한다. 분할(train/val/test)과 사람이 확인한 클래스 이름을 입력한 뒤 **확인한 영역 저장**을 누른다. 원본 사진과 기존 분할 마스크는 그대로 둔다.
 
