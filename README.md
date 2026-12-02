@@ -4,7 +4,7 @@
 
 [DINOv2 분할 ONNX · C++ OpenVINO CPU/GPU 예제](example/cpp/dinov2_openvino/README.ko.md)
 
-[Gemma 4 E4B · Ministral 3 3B로 불량 사진 학습 및 검사](docs/VLM_REVIEW.md)
+[VLM 학습 및 검사 · Ministral Instruct, Reasoning, Inkling 비교](docs/VLM_REVIEW.md)
 
 [분할 교사 학습과 교사·학생 FP16 ONNX 배포](docs/SEGMENTATION_TEACHERS.md) · Mask2Former Swin-Small, SegFormer B2, DINOv2-Base
 

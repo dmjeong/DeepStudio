@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QForm
 from core.paths import PYTHON_DIR
 from core.class_management import validate_class_name
 from widgets.vlm_region_dialog import VlmRegionDialog
+from widgets.vlm_comparison_dialog import VlmComparisonDialog
 from vlm_review.data import save_review_sample
 from vlm_review.models import MODELS, read_adapter
 from vlm_review.setup_runtime import home as runtime_home
@@ -41,6 +42,7 @@ class VlmReviewWidget(QWidget):
     def __init__(self):
         super().__init__()
         self.process = None
+        self.comparison_dialog = None
         self.pending = b""
         self.script_dir = Path(PYTHON_DIR) / "vlm_review"
         layout = QVBoxLayout(self)
@@ -113,6 +115,10 @@ class VlmReviewWidget(QWidget):
         self.stop.clicked.connect(self.cancel)
         row.addWidget(self.stop)
         body.addLayout(row)
+        compare = QPushButton("Instruct · Reasoning · Inkling 비교")
+        compare.clicked.connect(self.compare_models)
+        body.addWidget(compare)
+        self.actions.append(compare)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(600)
@@ -179,6 +185,22 @@ class VlmReviewWidget(QWidget):
     def show_image(self, path):
         self.image.setText(path)
         self.roi.clear()
+
+    def compare_models(self):
+        try:
+            if not self.out.text().strip() or not self.data.text().strip():
+                raise ValueError("데이터 폴더와 저장 폴더를 선택하세요.")
+            names = [value.strip() for value in self.classes.text().split(",") if value.strip()]
+            dialog = VlmComparisonDialog(Path(self.data.text().strip()), Path(self.out.text().strip()),
+                                         names, self.reference.text().strip(), self.coordinates(), self)
+            self.comparison_dialog = dialog
+            try:
+                dialog.exec()
+            finally:
+                self.comparison_dialog = None
+                dialog.deleteLater()
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "세 모델 비교", str(exc))
 
     def pick_roi(self):
         try:

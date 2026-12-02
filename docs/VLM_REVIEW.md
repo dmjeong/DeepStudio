@@ -37,3 +37,24 @@ vlm-data/
 2. 학습할 때와 같은 **VLM 모델**을 선택하고 복사한 폴더를 **학습한 모델 폴더**에서 연다. 학습 PC에서 로컬 원본 폴더를 사용했다면 같은 가중치를 추론 PC에도 준비한 뒤 **원본 가중치 폴더**에 새 위치를 지정한다.
 3. 추론 정밀도 기본값은 **4비트**다. 같은 어댑터로 8비트도 선택할 수 있다. 완료 로그의 **PyTorch 최대 GPU 예약 메모리**로 두 설정을 비교할 수 있다. 전체 프로세스의 실제 점유량에는 드라이버 등 추가 메모리가 포함된다. 학습한 모델을 열면 저장된 클래스와 이미지 처리량으로 평가한다.
 4. **시험 폴더 평가**는 한 번 모델을 열어 여러 사진을 평가하고 파일별 예측을 `predictions.csv`, 클래스별 재현율과 시험 수를 `metrics.json`에 저장한다. **한 장 검사**는 클릭할 때마다 별도로 모델을 연다.
+
+## 세 모델 비교
+
+**VLM Review → Instruct · Reasoning · Inkling 비교**에서 추가 학습 전 모델 세 개에 같은 시험 사진과 클래스 선택지를 준다. 모델은 한 번에 하나만 실행한다. 학습 화면에 선택한 Gemma나 저장한 어댑터는 이 비교에 사용하지 않는다.
+
+1. Windows NVIDIA PC에 [llama.cpp Windows x64 CUDA 배포본](https://github.com/ggml-org/llama.cpp/releases/tag/b12921)에서 예를 들어 CUDA 12.4용 `llama-b12921-bin-win-cuda-12.4-x64.zip`과 `cudart-llama-bin-win-cuda-12.4-x64.zip`을 받아 같은 폴더에 푼다. 비교 화면에서 `llama-server.exe`를 선택한다.
+2. **데이터 폴더**에 `test/정상`, `test/크랙`, `test/트레이 파손`처럼 정답별로 폴더를 만든다. **저장 폴더**를 선택한다. **원본 모델 시험 클래스**가 비어 있으면 시험 폴더에 이미지가 있는 클래스들을 사용한다. 정상 기준 사진과 검사 영역 좌표는 선택 사항이다. 좌표는 모든 시험 사진에 똑같이 적용하므로 필요하면 같은 위치·크기의 사진을 준비한다.
+3. **미검·오검 집계용 정상 클래스**를 확인하고 **세 모델 비교 시작**을 누른다. 처음에는 지정된 여섯 파일(합계 약 21.5 GB)을 다운로드한다. 검사 요청은 이 PC의 `127.0.0.1`로만 전송된다. 오프라인 PC에서는 아래 여섯 파일을 **같은 폴더**에 넣어 **로컬 GGUF 폴더**로 지정한다. 원본 파일 이름을 유지한다.
+
+| 모델 및 고정 배포본 | 모델 파일 | 이미지 처리 파일 |
+|---|---|---|
+| [Ministral 3 3B Instruct Q8](https://huggingface.co/lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF/tree/94b49547f1931930f002226bc0a68b5f10a4ee25) | `Ministral-3-3B-Instruct-2512-Q8_0.gguf` | `mmproj-Ministral-3-3B-Instruct-2512-F16.gguf` |
+| [Ministral 3 3B Reasoning Q8](https://huggingface.co/lmstudio-community/Ministral-3-3B-Reasoning-2512-GGUF/tree/1085e1f5fa56a37c1617bb55fc0d89cd1f5f94b5) | `Ministral-3-3B-Reasoning-2512-Q8_0.gguf` | `mmproj-Ministral-3-3B-Reasoning-2512-F16.gguf` |
+| [Inkling 2 Mini Q2_K](https://huggingface.co/bartowski/Inkling-2-Mini-GGUF/tree/ad66863fd3b7f3236c0b7a0862412c9e00f78a6e) | `Inkling-2-Mini-Q2_K.gguf` | `mmproj-Inkling-2-Mini-f16.gguf` |
+
+**결과 읽기**
+
+- 두 Ministral의 정밀도를 같게 맞췄고 Inkling은 16GB GPU에서 시험할 수 있도록 Q2_K를 선택했다. 이 비교는 이 세 배포 설정에서의 성능을 측정한다. 세 모델 모두 문맥 8192토큰, 답변 최대 2048토큰, temperature 0, seed 42이며 최종 답변의 클래스 코드만 채점한다. 기준을 정한 뒤 세 모델 모두에 같은 사진과 선택지를 사용한다.
+- **미검**은 불량을 정상으로 통과시킨 수이고 **오검**은 정상을 불량으로 판정한 수다. 다른 불량 종류로 판정한 경우 해당 클래스의 정답 수가 줄어든다. 판독 보류·잘린 답·형식 오류도 따로 표시하고 정확도 분모에 포함한다. 실행 실패로 미평가한 사진은 빈칸으로 남으므로 세 행 모두 완료인지 확인한다.
+- **장당 시간**은 한 번 워밍업한 뒤 같은 PC에 이미지 요청을 보내고 최종 답을 받을 때까지다. 이미지 처리, 모델의 추론과 답변 생성이 포함된다. 파일 읽기·PNG 인코딩·모델 다운로드와 로드는 제외한다. **GPU 메모리**는 NVIDIA 드라이버가 보고하는 카드 전체 사용량을 0.5초마다 읽은 최댓값이다. 다른 프로그램의 점유량도 포함되며 조회할 수 없으면 빈칸이다. 12GB 사용을 강제하는 설정은 아니다.
+- 결과 폴더의 `predictions.csv`에서 이미지별 정답과 세 모델의 답을 한 줄로 비교할 수 있다. `metrics.json`에는 클래스별 정답 수·평가 수, 입력 해시, 측정 조건이 들어간다. 중단하거나 일부 모델이 실패하면 완료한 모델의 결과를 보존한다.

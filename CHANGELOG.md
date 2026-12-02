@@ -1,3 +1,7 @@
+# 33.37 — VLM 세 모델 비교 (+1.0)
+
+- 같은 시험 사진으로 Ministral Instruct Q8, Ministral Reasoning Q8, Inkling 2 Mini Q2_K의 판정, 미검·오검, 응답 시간과 GPU 메모리를 비교합니다. [사용 안내](docs/VLM_REVIEW.md#세-모델-비교)
+
 # 32.37 — Gemma·Ministral VLM 모델 선택 (+1.0)
 
 - VLM Review에서 두 모델을 선택해 4비트 어댑터 학습, 원본·학습 모델 시험, 4·8비트 한 장 검사를 수행합니다. [사용 안내](docs/VLM_REVIEW.md)

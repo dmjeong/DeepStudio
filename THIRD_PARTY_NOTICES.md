@@ -123,3 +123,5 @@ The desktop downloads the selected original checkpoint on first use. Both publis
 
 - [Google Gemma 4 E4B Instruct, pinned release](https://huggingface.co/google/gemma-4-E4B-it/tree/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c)
 - [Mistral AI Ministral 3 3B Instruct BF16, pinned release](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-BF16/tree/ef287ce8b4b5f858eaf679e9d6402265beb8624f)
+
+The optional three-model comparison uses an independently installed [llama.cpp runtime (MIT)](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE). The GGUF checkpoints are downloaded separately. The additional original weight licenses are Apache 2.0 for [Ministral 3 3B Reasoning](https://huggingface.co/mistralai/Ministral-3-3B-Reasoning-2512) and [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini). The [comparison guide](docs/VLM_REVIEW.md#세-모델-비교) identifies each conversion and revision.

@@ -290,7 +290,8 @@ class MainWindow(QMainWindow):
 
     def has_active_jobs(self):
         """모든 페이지의 실행 중 워커와 종료 결과 반영 대기 상태 확인."""
-        if getattr(getattr(self, "vlm_review_page", None), "process", None) is not None:
+        vlm = getattr(self, "vlm_review_page", None)
+        if getattr(vlm, "process", None) is not None or getattr(getattr(vlm, "comparison_dialog", None), "worker", None) is not None:
             return True
         if getattr(getattr(self, "inference_page", None), "_inference_worker", None) is not None:
             return True
