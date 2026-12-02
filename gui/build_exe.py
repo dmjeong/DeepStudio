@@ -126,6 +126,13 @@ def check_runtime_dependencies() -> bool:
     """Fail before packaging when a module required by the desktop app is absent."""
     missing = [label for label, module in REQUIRED_RUNTIME_MODULES.items()
                if find_spec(module) is None]
+    # mlflow-skinny also supplies the top-level module. The viewer needs the full wheel.
+    if "MLflow Tracking" not in missing:
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            version("mlflow")
+        except PackageNotFoundError:
+            missing.append("MLflow Tracking")
     if not missing:
         return True
     print("데스크톱 실행 의존성이 누락되었습니다: " + ", ".join(missing))
@@ -289,7 +296,6 @@ def build():
 
         # MLflow loads the browser assets and Alembic migration scripts by file path.
         "--collect-data", "mlflow",
-        "--add-data", f"{Path(find_spec('mlflow').origin).parent / 'store' / 'db_migrations'}{os.pathsep}mlflow/store/db_migrations",
         "--recursive-copy-metadata", "mlflow",
         "--hidden-import", "mlflow.server.fastapi_app",
         "--hidden-import", "mlflow.store.tracking.sqlalchemy_store",

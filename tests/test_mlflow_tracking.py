@@ -113,3 +113,80 @@ def test_desktop_button_launches_the_official_project_ui(tmp_path, monkeypatch):
         assert not button.isEnabled()
         button.deleteLater()
         app.processEvents()
+
+
+@pytest.mark.parametrize("frozen,accept,installed,warned", [
+    (False, True, True, False), (False, False, False, False), (True, False, False, True),
+])
+def test_missing_mlflow_dialog_uses_the_app_environment(tmp_path, monkeypatch, frozen, accept, installed, warned):
+    from pathlib import Path
+    import sys
+    from tempfile import TemporaryDirectory
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from widgets.mlflow_viewer import MlflowButton
+    from webapp.storage import write_json
+
+    app = QApplication.instance() or QApplication([])
+    button = MlflowButton(None)
+    button.use_project("example.dvproj")
+    button.allow_install = True
+    button.workdir = TemporaryDirectory(dir=tmp_path)
+    button.status = Path(button.workdir.name) / "viewer.json"
+    write_json(button.status, {"error": "No module named 'mlflow'", "missing_module": "mlflow"})
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    calls, warnings = [], []
+
+    def click(box):
+        assert sys.executable in box.informativeText()
+        return next(b for b in box.buttons() if b.text() == "설치하고 열기") if accept else None
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: None)
+    monkeypatch.setattr(QMessageBox, "clickedButton", click)
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, detail: warnings.append(detail))
+    monkeypatch.setattr(button, "_install", lambda: calls.append(True))
+    button._finished(1)
+    assert bool(calls) == installed and bool(warnings) == warned
+    if frozen:
+        assert "설치본" in warnings[0] and "pip" not in warnings[0]
+    button.deleteLater()
+    app.processEvents()
+
+
+def test_check_full_mlflow_when_only_skinny_namespace_is_installed(tmp_path, monkeypatch):
+    from importlib import metadata
+    from core.mlflow_viewer import serve
+
+    def missing(name):
+        assert name == "mlflow"
+        raise metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(metadata, "version", missing)
+    with pytest.raises(ModuleNotFoundError) as error:
+        serve(tmp_path / "sample.dvproj")
+    assert error.value.name == "mlflow"
+
+
+def test_tracking_repair_installs_pinned_packages_using_active_python(monkeypatch):
+    import sys
+    from pathlib import Path
+    import subprocess
+    import repair_mlflow
+
+    calls = []
+    def capture(cmd, **kwargs):
+        assert cmd[0] == sys.executable and kwargs["check"]
+        calls.append(cmd)
+        if "install" in cmd:
+            requirements = Path(cmd[cmd.index("-r") + 1]).read_text().splitlines()
+            root = Path(__file__).resolve().parents[1]
+            desktop = (root / "gui" / "requirements.txt").read_text()
+            web = (root / "webapp" / "requirements.txt").read_text().splitlines()
+            assert "-r requirements-mlflow.txt" in desktop
+            assert all(row in web for row in requirements if row and not row.startswith("#"))
+            versions = Path(cmd[cmd.index("-c") + 1]).read_text()
+            assert "torch==2.7.0+cu128" in versions and "numpy==2.2.6" in versions
+    monkeypatch.setattr(repair_mlflow.metadata, "version", {"torch": "2.7.0+cu128", "torchvision": "0.22",
+                        "numpy": "2.2.6", "uvicorn": "0.40.0", "fastapi": "0.128.0"}.__getitem__)
+    monkeypatch.setattr(subprocess, "run", capture)
+    repair_mlflow.repair()
+    assert len(calls) == 2 and "mlflow.server.fastapi_app" in calls[1][-1]

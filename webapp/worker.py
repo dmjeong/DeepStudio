@@ -946,7 +946,11 @@ def run_job(request_path, monitor_parent=True):
                     context.mlflow = ProjectTracking(request["payload"]["project"]["filepath"])
                     context.sync_mlflow()
                 except Exception as exc:
-                    context.emit("log_message", [f"MLflow를 연결할 수 없습니다: {exc}. 프로젝트 학습 로그에 계속 기록합니다."])
+                    hint = ""
+                    if isinstance(exc, ModuleNotFoundError) and not getattr(sys, "frozen", False):
+                        hint = (f" 사용한 Python: {sys.executable}. "
+                                "데스크톱의 학습 → 모델 비교 → MLflow 열기에서 앱 실행 환경에 설치할 수 있습니다.")
+                    context.emit("log_message", [f"MLflow를 연결할 수 없습니다: {exc}. 프로젝트 학습 로그에 계속 기록합니다.{hint}"])
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)

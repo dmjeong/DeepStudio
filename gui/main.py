@@ -101,7 +101,10 @@ if __name__ == "__main__" and len(sys.argv) in (3, 4) and sys.argv[1] == "--mlfl
     except (Exception, SystemExit) as exc:
         if status_path:
             from webapp.storage import write_json
-            write_json(status_path, {"error": str(exc)})
+            issue = {"error": str(exc)}
+            if isinstance(exc, ModuleNotFoundError):
+                issue["missing_module"] = exc.name
+            write_json(status_path, issue)
         raise
     sys.exit(0)
 

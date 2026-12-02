@@ -34,6 +34,12 @@ def load_history(project_file, warning=print):
 
 
 def serve(project_file, status_path=None):
+    # The skinny distribution also provides the mlflow namespace, but lacks the full UI.
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        version("mlflow")
+    except PackageNotFoundError:
+        raise ModuleNotFoundError("MLflow 전체 패키지가 이 실행 환경에 설치되어 있지 않습니다.", name="mlflow") from None
     root = database_path(project_file).parent
     issues = []
     tracking = load_history(project_file, issues.append)
@@ -57,7 +63,8 @@ def serve(project_file, status_path=None):
                         print(issue, file=sys.stderr)
                     print(f"MLFLOW_READY {url}", flush=True)
 
-    config = uvicorn.Config("mlflow.server.fastapi_app:app", host="127.0.0.1", port=0,
+    from mlflow.server.fastapi_app import app
+    config = uvicorn.Config(app, host="127.0.0.1", port=0,
                             access_log=False, loop="asyncio", http="h11", ws="none")
     Viewer(config).run()
 
