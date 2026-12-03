@@ -64,9 +64,9 @@ Reference source verified at revision `7764ea0f912e53c92e82eb78a2a1631e92725fc8`
 The fixed official weight is
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth,
 SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`.
-This applies to the basic DINOv2 model, not the separately licensed XRay-DINO or
+
 Copyright (c) Meta Platforms, Inc. and affiliates. `python/models/dinov2.py` re-implements
-the non-register ViT-S/14 and ViT-B/14 backbones of facebookresearch/dinov2 with
+the ViT-S/14, ViT-B/14, ViT-L/14 and four-register ViT-B/14 backbones of facebookresearch/dinov2 with
 standard PyTorch operations and the same parameter names, so the official state
 dictionaries load strictly. Changes: no xformers, training-only machinery or remote
 loading; right/bottom padding to the 14-pixel patch grid; a gray-input adapter. The
@@ -74,9 +74,11 @@ classification head (`DinoV2Classifier`) and the segmentation decoder with a
 convolutional detail path (`DinoV2Segmenter`) in `python/models/builtin_models.py` are
 Deep Vision Studio additions. Fixed official weights:
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth
-(SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`) and
+(SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`),
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth
-(SHA256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`), and
+(SHA256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`),
+https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_pretrain.pth
+(SHA256 `73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71`), and
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth
 (SHA256 `d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428`).
 This applies to the basic DINOv2 models, not the separately licensed XRay-DINO or

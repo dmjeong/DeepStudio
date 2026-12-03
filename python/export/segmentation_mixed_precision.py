@@ -304,7 +304,7 @@ def evaluate_experiment(work, threads=4, iterations=30):
         raise ValueError("Use the same ORT version and threads as the sensitivity scan")
     x, y = _split(work, "selection"); nx, ny = _split(work, "normal_selection")
     x, y = np.concatenate((x, nx)), np.concatenate((y, ny))
-    report = {"model":"dinov2_vitb14_seg", "data":data_manifest, "platform":platform.platform(),
+    report = {"model":config.get("architecture", "unknown"), "data":data_manifest, "platform":platform.platform(),
               "machine":platform.machine(), "onnxruntime":ort.__version__, "threads":threads,
               "shape":[1, config["input_channels"], config["input_height"], config["input_width"]],
               "provenance":provenance, "runtimes":{}, "production_accuracy_verified":False,

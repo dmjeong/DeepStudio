@@ -1,3 +1,8 @@
+# 34.60 — DINOv2 ViT-B/14 + Registers 분할 모델 (+1.0)
+
+- 분할 학습 화면에서 **DINOv2 ViT-B/14 + Registers**를 선택하고 사전학습 백본으로 새 학습을 시작할 수 있습니다. `gui/build.bat` 또는 `gui/update_segmentation_models.bat`이 전용 가중치를 준비합니다. 일반 ViT-B/14 체크포인트로 재개하려면 기존 모델을 선택하세요.
+- 1채널·3채널, 패치 학습, 교사·학생 증류와 기존 ONNX 분할 배포 경로를 사용합니다. [C++ OpenVINO 사용 예](example/cpp/dinov2_openvino/README.ko.md)
+
 # 33.60 — CSeVision 분류·분할 모델 CSV 교체 (+0.1)
 
 - 기존 검사 프로그램에서 CSV 한 장으로 분류와 분할 모델을 불러오고 교체합니다. 트레이 검사를 시작할 때 확보한 모델은 해당 트레이의 마지막 ROI까지 사용합니다. [적용할 파일과 호출 위치](sample_data/SEG_CPP.md)

@@ -241,6 +241,10 @@ def builtin_model_specs() -> tuple[ModelSpec, ...]:
             "export_verified", pretrained_asset=asset, metadata=desktop,
             notes="ViT 의미 특징(1/14) + 합성곱 세부 경로(1/2·1/4) 디코더; 1~2px 결함은 U-Net 원본 해상도가 낫다"))
     specs.extend((
+        ModelSpec("dinov2_vitb14_reg_seg", "DINOv2", "ViT-B/14 + Registers", "segment",
+                  ("windows_native", "onnx"), common, (448, 448), (1, 3), "export_verified", metadata=desktop,
+                  pretrained_asset="Meta DINOv2 ViT-B/14 with 4 registers, LVD-142M (Apache-2.0)",
+                  notes="공식 register 토큰 4개를 사용하는 ViT-B/14와 세부 경로 분할 디코더. 분할 헤드는 검사 마스크로 학습."),
         ModelSpec("dinov2_vitl14_cls", "DINOv2", "ViT-L/14", "classify", ("windows_native", "onnx"),
                   common, (224, 224), (1, 3), "export_verified", metadata=desktop,
                   pretrained_asset="Meta DINOv2 ViT-L/14 LVD-142M (Apache-2.0)",

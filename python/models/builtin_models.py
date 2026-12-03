@@ -6,6 +6,7 @@ and ONNX export. Only an explicit pretrained request may fetch weights.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -41,6 +42,7 @@ BUILTIN_MODEL_SPECS = {
     "siglip2_so400m_cls": BuiltinModelSpec("siglip2_so400m_cls", "classify", (384, 384), (1, 3)),
     "dinov2_vits14_seg": BuiltinModelSpec("dinov2_vits14_seg", "segment", (448, 448), (1, 3)),
     "dinov2_vitb14_seg": BuiltinModelSpec("dinov2_vitb14_seg", "segment", (448, 448), (1, 3)),
+    "dinov2_vitb14_reg_seg": BuiltinModelSpec("dinov2_vitb14_reg_seg", "segment", (448, 448), (1, 3)),
     # 초경량 U-Net: 사전학습 가중치 없이 처음부터 학습(라이선스 걱정 없음). 원본 해상도 패치 학습용.
     "unet_lite": BuiltinModelSpec("unet_lite", "segment", (256, 256), (1, 3)),
     "cracksegnet": BuiltinModelSpec("cracksegnet", "segment", (256, 256), (1, 3)),
@@ -69,6 +71,7 @@ HEAD_PREFIXES = {
     "dinov2_vitl14_cls": ("head.",), "siglip2_so400m_cls": ("head.",),
     "dinov2_vits14_seg": ("neck.", "detail", "fuse", "head."),
     "dinov2_vitb14_seg": ("neck.", "detail", "fuse", "head."),
+    "dinov2_vitb14_reg_seg": ("neck.", "detail", "fuse", "head."),
     "unet_lite": ("",),  # 사전학습 백본이 없어 전부 머리(같은 학습률)
     "cracksegnet": ("",),
     "unet_mobilenetv2": ("dec", "head."),
@@ -79,7 +82,7 @@ CLASS_HEAD_PREFIX = {
     "deeplabv3plus_resnet34": "decoder.6.", "unet_resnet18": "head.",
     "dinov2_vits14_cls": "head.", "dinov2_vitb14_cls": "head.",
     "dinov2_vitl14_cls": "head.", "siglip2_so400m_cls": "head.",
-    "dinov2_vits14_seg": "head.", "dinov2_vitb14_seg": "head.",
+    "dinov2_vits14_seg": "head.", "dinov2_vitb14_seg": "head.", "dinov2_vitb14_reg_seg": "head.",
     "unet_lite": "head.", "unet_mobilenetv2": "head.",
     "cracksegnet": "head.",
 }
@@ -152,7 +155,7 @@ _GRADCAM_TARGET_LAYERS = {
     "dinov2_vits14": "fusion",
     "dinov2_vits14_cls": "feature_map", "dinov2_vitb14_cls": "feature_map",  # 패치 토큰을 펼친 (B, D, h, w) 지도
     "dinov2_vitl14_cls": "feature_map", "siglip2_so400m_cls": "feature_map",
-    "dinov2_vits14_seg": "neck", "dinov2_vitb14_seg": "neck",
+    "dinov2_vits14_seg": "neck", "dinov2_vitb14_seg": "neck", "dinov2_vitb14_reg_seg": "neck",
     "unet_lite": "e4",
     "cracksegnet": "up.4.fuse",
     "unet_mobilenetv2": "encoder.17",
@@ -393,6 +396,24 @@ class DinoV2Segmenter(nn.Module):
         self.fuse2 = _ConvBlock(128 + 32, 64)
         self.head = nn.Conv2d(64, num_classes, 1)
 
+    @contextmanager
+    def prepare_onnx_export(self, input_shape):
+        # ONNX opset 17 has no antialiased bicubic Resize. H/W are fixed at export,
+        # so compute the official position table once while batch size stays dynamic.
+        from models.dinov2 import PATCH_SIZE
+        backbone = self.backbone
+        if not backbone.num_register_tokens:
+            yield
+            return
+        rows, cols = ((int(n) + PATCH_SIZE - 1) // PATCH_SIZE for n in input_shape[-2:])
+        with torch.no_grad():
+            position = backbone._position(rows, cols, backbone.pos_embed.dtype)
+        backbone._export_position = position.detach()
+        try:
+            yield
+        finally:
+            backbone._export_position = None
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         from models.dinov2 import tokens_to_map
 
@@ -576,7 +597,7 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
         if pretrained or backbone_weights is not None:
             raise ValueError("초경량 U-Net은 사전학습 가중치가 없습니다. '처음부터 학습'을 선택하세요.")
         model = UNetLite(int(num_classes), in_channels)
-    elif model_id in ("dinov2_vits14_seg", "dinov2_vitb14_seg"):
+    elif model_id in ("dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg"):
         model = DinoV2Segmenter(model_id.removeprefix("dinov2_").removesuffix("_seg"), int(num_classes),
                                 in_channels, pretrained=pretrained, weights_path=backbone_weights)
     else:

@@ -13,7 +13,7 @@ from models.builtin_models import build_builtin_model, make_builtin_checkpoint
 from train.segmentation_distillation import SegmentationDistiller
 
 
-TEACHERS = ("mask2former_swin_small", "segformer_b2", "dinov2_vitb14_seg")
+TEACHERS = ("mask2former_swin_small", "segformer_b2", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg")
 
 
 def test_legacy_query_shape_and_transfer_preserve_matching_slots():

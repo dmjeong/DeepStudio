@@ -2,7 +2,7 @@
 
 공식 저장소(facebookresearch/dinov2)의 hub 백본과 같은 설정:
     패치 14px · LayerScale · LayerNorm eps 1e-6 · GELU MLP(4배) · 위치 임베딩 37×37(+CLS, 518px 학습)
-    다른 입력 크기의 위치 임베딩은 bicubic 배율 보간(interpolate_offset 0.1, antialias 없음)
+    위치 임베딩은 일반형에서 배율 보간(offset 0.1), Registers형에서 목표 격자로 antialias 보간
 
                  ┌────────────── x_norm(CLS) ──▶ 분류
     이미지 ─▶ 14×14 패치 ─▶ +위치 ─▶ 블록 ×12 ─▶ LayerNorm
@@ -23,10 +23,11 @@ PATCH_SIZE = 14
 PRETRAIN_GRID = 37  # 518 / 14: 공식 위치 임베딩 격자
 INTERPOLATE_OFFSET = 0.1  # 공식 hub 백본 기본값 (부동소수 오차 회피용 옛 보정, 수치를 맞추려면 같아야 한다)
 
-# 변형별 구조. 가중치 파일은 builtin_assets의 dinov2_vits14 / dinov2_vitb14.
+# 각 변형의 공식 가중치는 builtin_assets에서 dinov2_<변형>으로 찾는다.
 VARIANTS = {
     "vits14": {"embed_dim": 384, "depth": 12, "num_heads": 6},
     "vitb14": {"embed_dim": 768, "depth": 12, "num_heads": 12},
+    "vitb14_reg": {"embed_dim": 768, "depth": 12, "num_heads": 12, "num_register_tokens": 4},
     "vitl14": {"embed_dim": 1024, "depth": 24, "num_heads": 16},
 }
 
@@ -97,9 +98,12 @@ class DinoV2ViT(nn.Module):
     입력이 14의 배수가 아니면 오른쪽·아래를 0으로 채운다(정규화 뒤 0 = 데이터 평균 밝기). H0, W0는 채운 뒤 격자.
     """
 
-    def __init__(self, embed_dim, depth, num_heads, in_channels=3):
+    def __init__(self, embed_dim, depth, num_heads, in_channels=3, num_register_tokens=0):
         super().__init__()
         self.embed_dim = embed_dim
+        self.num_register_tokens = num_register_tokens
+        self.register_tokens = nn.Parameter(torch.zeros(1, num_register_tokens, embed_dim)) if num_register_tokens else None
+        self.register_buffer("_export_position", None, persistent=False)
         self.patch_embed = _PatchEmbed(in_channels, embed_dim)
         self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
         self.pos_embed = nn.Parameter(torch.zeros(1, 1 + PRETRAIN_GRID * PRETRAIN_GRID, embed_dim))
@@ -113,6 +117,8 @@ class DinoV2ViT(nn.Module):
         """가중치 없이 시작할 때(처음부터 학습)의 초기값. 공식 체크포인트를 불러오면 모두 덮인다."""
         nn.init.trunc_normal_(self.pos_embed, std=0.02)
         nn.init.normal_(self.cls_token, std=1e-6)
+        if self.register_tokens is not None:
+            nn.init.normal_(self.register_tokens, std=1e-6)
         for module in self.modules():
             if isinstance(module, nn.Linear):
                 nn.init.trunc_normal_(module.weight, std=0.02)
@@ -120,13 +126,18 @@ class DinoV2ViT(nn.Module):
 
     def _position(self, rows, cols, dtype):
         """(1, 1 + rows·cols, D) 위치 임베딩. 공식 interpolate_pos_encoding과 같은 계산."""
+        if self._export_position is not None:
+            return self._export_position.to(dtype)
         if rows == cols == PRETRAIN_GRID:
             return self.pos_embed  # 공식 구현도 학습 격자 그대로면 보간하지 않는다
         embed = self.pos_embed.float()
         patches = embed[:, 1:].reshape(1, PRETRAIN_GRID, PRETRAIN_GRID, self.embed_dim).permute(0, 3, 1, 2)
-        patches = F.interpolate(
-            patches, mode="bicubic", antialias=False,
-            scale_factor=((rows + INTERPOLATE_OFFSET) / PRETRAIN_GRID, (cols + INTERPOLATE_OFFSET) / PRETRAIN_GRID))
+        if self.num_register_tokens:
+            patches = F.interpolate(patches, mode="bicubic", size=(rows, cols), antialias=True)
+        else:
+            patches = F.interpolate(
+                patches, mode="bicubic", antialias=False,
+                scale_factor=((rows + INTERPOLATE_OFFSET) / PRETRAIN_GRID, (cols + INTERPOLATE_OFFSET) / PRETRAIN_GRID))
         patches = patches.permute(0, 2, 3, 1).reshape(1, rows * cols, self.embed_dim)
         return torch.cat((embed[:, :1], patches), dim=1).to(dtype)
 
@@ -140,13 +151,17 @@ class DinoV2ViT(nn.Module):
         tokens = self.patch_embed(x)
         tokens = torch.cat((self.cls_token.expand(tokens.shape[0], -1, -1), tokens), dim=1)
         tokens = tokens + self._position(rows, cols, tokens.dtype)
+        if self.register_tokens is not None:
+            registers = self.register_tokens.expand(tokens.shape[0], -1, -1)
+            tokens = torch.cat((tokens[:, :1], registers, tokens[:, 1:]), dim=1)
+        first_patch = 1 + self.num_register_tokens
         intermediate = []
         for index, block in enumerate(self.blocks):
             tokens = block(tokens)
             if index in layers:
-                intermediate.append(self.norm(tokens)[:, 1:])  # 공식 get_intermediate_layers(norm=True)
+                intermediate.append(self.norm(tokens)[:, first_patch:])  # 공식 get_intermediate_layers(norm=True)
         tokens = self.norm(tokens)
-        return tokens[:, 0], tokens[:, 1:], (rows, cols), intermediate
+        return tokens[:, 0], tokens[:, first_patch:], (rows, cols), intermediate
 
 
 def tokens_to_map(tokens, grid):
@@ -167,6 +182,6 @@ def load_pretrained(backbone, path):
     try:
         backbone.load_state_dict(state, strict=True)
     except (RuntimeError, TypeError) as exc:
-        raise ValueError(f"DINOv2 백본과 가중치 구조가 일치하지 않습니다(변형 ViT-S/14·ViT-B/14 확인): {path}") from exc
+        raise ValueError(f"DINOv2 백본과 가중치 구조가 일치하지 않습니다(백본 크기와 Registers 여부 확인): {path}") from exc
     if not math.isfinite(float(backbone.pos_embed.detach().abs().sum())):
         raise ValueError(f"DINOv2 가중치에 유한하지 않은 값이 있습니다: {path}")

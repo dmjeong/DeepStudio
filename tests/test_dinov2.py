@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "gui"), str(ROOT / "python")]
 torch = pytest.importorskip("torch")
 
-DINO_IDS = ("dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vits14_seg", "dinov2_vitb14_seg")
+DINO_IDS = ("dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg")
 
 
 def test_registry_lists_dinov2_on_the_desktop_only():
@@ -25,7 +25,7 @@ def test_registry_lists_dinov2_on_the_desktop_only():
     assert shared <= desktop  # 다른 모델은 그대로
     assert {item["model_id"] for item in registry.as_dict()} == shared  # 웹 화면 카탈로그
     assert [s.model_id for s in registry.list("segment", surface="desktop") if s.family == "DINOv2"] == \
-        ["dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg"]
+        ["dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg"]
     assert registry.get("dinov2_vits14_cls").display_name == "DINOv2 ViT-S/14"
     assert set(DINO_IDS) <= BUILTIN_ADAPTER_IDS
     # Keep the existing main model ID distinct from the new decoder/checkpoint layout.
@@ -74,6 +74,62 @@ def test_backbone_keeps_the_official_layout_and_position_rule(tmp_path):
     assert tuple(other._position(16, 22, torch.float32).shape) == (1, 1 + 16 * 22, 384)
 
 
+def test_register_tokens_use_attention_but_stay_out_of_all_spatial_features(tmp_path):
+    from models.dinov2 import DinoV2ViT, load_pretrained
+
+    torch.manual_seed(19)
+    base = DinoV2ViT(24, 2, 3)
+    reg = DinoV2ViT(24, 2, 3, num_register_tokens=4)
+    assert set(reg.state_dict()) - set(base.state_dict()) == {"register_tokens"}
+    for name, src, dst in (("base", base, reg), ("reg", reg, base)):
+        path = tmp_path / f"{name}.pth"
+        torch.save(src.state_dict(), path)
+        with pytest.raises(ValueError, match="Registers"):
+            load_pretrained(dst, path)
+
+    image = torch.randn(2, 3, 42, 70)
+    patches = reg.patch_embed(image)
+    table = reg.pos_embed[:, 1:].transpose(1, 2).reshape(1, 24, 37, 37)
+    position = torch.nn.functional.interpolate(table, (3, 5), mode="bicubic", antialias=True)
+    sequence = torch.cat(((reg.cls_token + reg.pos_embed[:, :1]).expand(2, -1, -1),
+                          reg.register_tokens.expand(2, -1, -1),
+                          patches + position.flatten(2).transpose(1, 2)), dim=1)
+    reference = []
+    for block in reg.blocks:
+        sequence = block(sequence)
+        reference.append(reg.norm(sequence))
+    cls, output, grid, layers = reg(image, layers=(0, 1))
+    assert grid == (3, 5) and len(layers) == 2
+    torch.testing.assert_close(cls, reference[-1][:, 0])
+    torch.testing.assert_close(output, reference[-1][:, 5:])
+    for layer, expected in zip(layers, reference):
+        torch.testing.assert_close(layer, expected[:, 5:])
+    output[..., 0].sum().backward()
+    assert reg.register_tokens.grad.abs().sum() > 0
+
+
+def test_register_segmentation_export_keeps_fixed_grid_and_dynamic_batch(tmp_path, monkeypatch):
+    import onnxruntime as ort
+    from models import dinov2
+    from models.builtin_models import build_builtin_model
+    from export.export_onnx import export_to_onnx
+
+    # Use the production decoder and exporter with a smaller encoder for repeatable CI.
+    monkeypatch.setitem(dinov2.VARIANTS, "vitb14_reg", dict(embed_dim=24, depth=12, num_heads=3, num_register_tokens=4))
+    model = build_builtin_model("dinov2_vitb14_reg_seg", 3, 1).eval()
+    x = torch.randn(2, 1, 39, 58)
+    path = tmp_path / "reg.onnx"
+    export_to_onnx(model, x[:1], path, task="segment", dynamic_batch=True)
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    assert model.backbone._export_position is None
+    with torch.no_grad():
+        for batch in (x[:1], x):
+            expected = model(batch).numpy()
+            actual = session.run(None, {"input_image": batch.numpy()})[0]
+            np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=1e-4)
+        assert model(torch.randn(1, 1, 70, 84)).shape == (1, 3, 70, 84)
+
+
 def test_weights_without_a_hash_in_the_name_are_checked_against_the_pinned_sha(tmp_path, monkeypatch):
     from models import builtin_assets
     monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path / "bundle"))
@@ -86,17 +142,19 @@ def test_weights_without_a_hash_in_the_name_are_checked_against_the_pinned_sha(t
         builtin_assets.import_asset("dinov2_vits14", fake)
     assert builtin_assets.asset_status("dinov2_vits14")[0] == "missing"
     assert builtin_assets.required_pretrained_asset("segment", "builtin_finetune", "dinov2_vits14_seg") == "dinov2_vits14"
+    assert builtin_assets.required_pretrained_asset("segment", "builtin_finetune", "dinov2_vitb14_reg_seg") == "dinov2_vitb14_reg"
     assert builtin_assets.required_pretrained_asset("classify", "builtin_scratch", "dinov2_vitb14_cls") is None
     assert "dl.fbaipublicfiles.com/dinov2" in builtin_assets.missing_asset_help("dinov2_vitb14")
 
 
-def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path):
+@pytest.mark.parametrize("model_id", ["dinov2_vits14_seg", "dinov2_vitb14_reg_seg"])
+def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path, model_id):
     """ViT 주의는 입력 전체를 본다: 패치 학습 모델은 큰 영역을 한 번에 넣지 않고 학습 크기의 타일로 추론한다."""
     from models.builtin_models import build_builtin_model, make_builtin_checkpoint
     from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
-    model = build_builtin_model("dinov2_vits14_seg", 2, 1).eval()
-    checkpoint = make_builtin_checkpoint("dinov2_vits14_seg", model, num_classes=2, input_size=112, in_channels=1,
+    model = build_builtin_model(model_id, 2, 1).eval()
+    checkpoint = make_builtin_checkpoint(model_id, model, num_classes=2, input_size=112, in_channels=1,
                                          class_names=["background", "crack"], tiling=tiling_contract(112))
     torch.save(checkpoint, tmp_path / "dino.pt")
     image = tmp_path / "part.png"
@@ -152,7 +210,8 @@ def test_training_uses_a_smaller_backbone_learning_rate(tmp_path):
     assert checkpoint["model_id"] == "dinov2_vits14_cls" and checkpoint["input_size"] == [56, 56]
 
 
-def test_training_page_offers_dinov2_for_segmentation(tmp_path):
+@pytest.mark.parametrize("model_id", ["dinov2_vits14_seg", "dinov2_vitb14_reg_seg"])
+def test_training_page_offers_dinov2_for_segmentation(tmp_path, model_id):
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     from core.project import ProjectManager
@@ -162,10 +221,10 @@ def test_training_page_offers_dinov2_for_segmentation(tmp_path):
     widget = TrainingWidget()
     widget.set_project(project)
     combo = widget.model_id_combo
-    index = combo.findData("dinov2_vits14_seg")
+    index = combo.findData(model_id)
     assert index >= 0 and combo.findData("dinov2_vits14_cls") < 0  # 분할 프로젝트에는 분할 변형만
     combo.setCurrentIndex(index)
-    assert widget.input_size_spin.value() == 448 and project.model.model_id == "dinov2_vits14_seg"
+    assert widget.input_size_spin.value() == 448 and project.model.model_id == model_id
     assert widget.mode_combo.findData("builtin_finetune") >= 0
     widget.deleteLater()
 
