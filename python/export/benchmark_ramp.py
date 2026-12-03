@@ -217,7 +217,7 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
             or any(n.op_type in ("DequantizeLinear", "QuantizeLinear") for n in graph.graph.node)):
         raise ValueError("RAMP에는 이름이 고유한 Conv·MatMul·Gemm이 2개 이상 있는 FP32 그래프가 필요합니다.")
     allowed = set(nodes)
-    if cfg["task"] == "segment" and str(cfg.get("architecture", "")).lower().startswith("dinov2"):
+    if cfg["task"] == "segment" and str(cfg.get("architecture", "")).lower().startswith(("dinov2", "dinov3")):
         allowed = {name for name in allowed if nodes[name] != "Conv"}
     chains = linear_chains(graph.graph, allowed)
     if not chains or len(nodes) < 3:

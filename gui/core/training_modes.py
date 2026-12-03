@@ -37,7 +37,7 @@ MODE_HELP = {
     "custom": "자체 CSP 구조. 초기 가중치가 없으면 무작위 초기화합니다.",
 }
 
-LOCAL_TRANSFORMER_TEACHERS = frozenset({"mask2former_swin_small", "segformer_b2"})
+LOCAL_TRANSFORMER_TEACHERS = frozenset({"mask2former_swin_small", "segformer_b2", "dinov3_vitb16_seg"})
 
 BUILTIN_ADAPTER_IDS = LOCAL_TRANSFORMER_TEACHERS | frozenset({
     "resnet18", "resnet50", "convnext_v1_tiny", "dinomaly_vits14",
@@ -90,7 +90,7 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
         raise ValueError("Dinomaly는 이상 탐지의 사전학습·로컬 가중치·재개 모드를 사용하세요")
     if engine == "builtin" and model_id not in BUILTIN_ADAPTER_IDS:
         raise ValueError("선택한 모델은 기본 모델의 사전학습 모드를 지원하지 않습니다.")
-    if mode == "builtin_finetune" and model_id in (BUILTIN_SCRATCH_ONLY_IDS | {"segformer_b2"}):
+    if mode == "builtin_finetune" and model_id in (BUILTIN_SCRATCH_ONLY_IDS | {"segformer_b2", "dinov3_vitb16_seg"}):
         raise ValueError("선택 모델은 기본 사전학습 파일이 없습니다. 처음부터 학습하거나 이전 학습 결과를 선택하세요.")
     if engine == "upstream" and model_id not in UPSTREAM_ADAPTER_IDS:
         raise ValueError("선택한 모델은 upstream native 학습 모드를 지원하지 않습니다.")
@@ -148,6 +148,8 @@ def validate_training_options(project, *, require_runnable=True):
     if cfg.training_mode in {"builtin_transfer", "builtin_resume", "upstream_transfer", "upstream_resume", "sam2_transfer"} and require_runnable:
         source = getattr(project.model, "pretrained_weights", "")
         if not source or not Path(source).is_file():
+            if model_id == "dinov3_vitb16_seg" and cfg.training_mode == "builtin_transfer":
+                raise ValueError("공식 DINOv3 model.safetensors 또는 이 모델의 Studio 체크포인트(.pt)를 선택하세요.")
             raise ValueError("선택 모델의 로컬 가중치 파일(.pt/.pth)이 필요합니다.")
     if project.task == "anomaly" and cfg.anomaly_method == "patchcore" and model_id:
         expected_backbones = {

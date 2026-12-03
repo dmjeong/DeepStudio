@@ -84,6 +84,16 @@ https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth
 This applies to the basic DINOv2 models, not the separately licensed XRay-DINO or
 Cell-DINO models. Include `licenses/DINOv2-APACHE-2.0.txt` with redistributed builds.
 
+## DINOv3 ViT-B/16 segmentation
+
+The adapter uses the DINOv3 ViT implementation in Hugging Face Transformers.
+Users obtain the official DINOv3 weights from Meta after approval. DeepStudio does
+not bundle or automatically download them. Meta's DINOv3 License applies to the
+DINO Materials and their derivatives. Include a copy when distributing them,
+including a fine-tuned model or its exported ONNX graph.
+[Official model card](https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m)
+· [DINOv3 License](licenses/DINOv3-LICENSE.md).
+
 ## SigLIP 2 So400m/16 image encoder
 
 Google Research's SigLIP 2 weights and Big Vision code are released under

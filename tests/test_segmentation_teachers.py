@@ -13,7 +13,7 @@ from models.builtin_models import build_builtin_model, make_builtin_checkpoint
 from train.segmentation_distillation import SegmentationDistiller
 
 
-TEACHERS = ("mask2former_swin_small", "segformer_b2", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg")
+TEACHERS = ("mask2former_swin_small", "segformer_b2", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg", "dinov3_vitb16_seg")
 
 
 def test_legacy_query_shape_and_transfer_preserve_matching_slots():
@@ -163,7 +163,7 @@ def test_desktop_teacher_initialization_modes(tmp_path):
                 assert widget.patience_spin.value() == 15
             available = {widget.mode_combo.itemData(i) for i in range(widget.mode_combo.count())}
             assert {"builtin_scratch", "builtin_transfer", "builtin_resume"} <= available
-            assert ("builtin_finetune" in available) == (teacher != "segformer_b2")
+            assert ("builtin_finetune" in available) == (teacher not in {"segformer_b2", "dinov3_vitb16_seg"})
             assert not widget.distillation_group.isHidden()
 
         widget.model_id_combo.setCurrentIndex(widget.model_id_combo.findData("unet_resnet18"))
@@ -202,12 +202,13 @@ def test_train_teacher_distill_student_and_run_onnx(model_id):
         args = dict(data_root=data, num_classes=2, class_names=["background", "tray"],
                     input_size=64, in_channels=3, epochs=1, batch_size=2, num_workers=0,
                     optimizer_name="sgd", scheduler_name="none", log=print)
-        pretrained = model_id != "segformer_b2" and os.getenv("DVS_TEST_TEACHER_ASSETS") == "1"
+        pretrained = model_id not in {"segformer_b2", "dinov3_vitb16_seg"} and os.getenv("DVS_TEST_TEACHER_ASSETS") == "1"
         query_options = {"mask2former_num_queries": 16} if model_id == "mask2former_swin_small" else {}
+        local_path = os.getenv("DVS_DINOV3_WEIGHTS") if model_id == "dinov3_vitb16_seg" else None
         teacher = train_builtin(model_id, output_dir=root / "teacher", pretrained=pretrained,
-                                **query_options, **args)
+                                initial_weights=local_path, **query_options, **args)
         payload = torch.load(teacher, map_location="cpu", weights_only=True)
-        if pretrained:
+        if pretrained or local_path:
             assert payload["weight_provenance"]["source"] not in ("random", "random_init")
         model = load_builtin_checkpoint(payload)
         if query_options:

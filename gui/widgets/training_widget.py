@@ -88,10 +88,14 @@ class TrainingWidget(TrainingForm, QWidget):
                 except (OSError, ValueError, RuntimeError):
                     help_text += (f"\n기본 가중치 준비 필요: {asset}. "
                                   "Python 실행은 gui/prepare_model_weights.bat을 먼저 실행하세요.")
+        dino3_transfer = self.model_id_combo.currentData() == "dinov3_vitb16_seg" and mode == "builtin_transfer"
+        if dino3_transfer:
+            help_text = "공식 model.safetensors 또는 이 분할 모델의 기존 학습 결과(.pt)를 선택하세요."
         self.mode_help.setText(help_text)
         self.hp_group.setEnabled(True)
         self.aug_group.setEnabled(mode not in {"efficientnet_resume"})
-        self.resume_edit.setPlaceholderText("중단 시 last.pt" if str(mode).endswith("_resume") else "추가 학습할 best.pt")
+        placeholder = "중단 시 last.pt" if str(mode).endswith("_resume") else "추가 학습할 best.pt"
+        self.resume_edit.setPlaceholderText("model.safetensors 또는 best.pt" if dino3_transfer else placeholder)
         # 커스텀 트랜스퍼 러닝: 커스텀에서만
         self.tl_group.setVisible(mode == "custom")
         # EfficientNet 학습 전략 (freeze 등): 파인튜닝·이어학습에서만
@@ -113,6 +117,14 @@ class TrainingWidget(TrainingForm, QWidget):
                        ("builtin_transfer", "로컬 Dinomaly / DINOv2 가중치로 시작"),
                        ("builtin_resume", "중단한 Dinomaly 학습 재개")]
             self.mode_desc.setText("정상 이미지만 에폭 학습. 인코더는 고정하고 재구성기를 학습합니다.")
+        elif model_id == "dinov3_vitb16_seg":
+            choices = [("builtin_transfer", "DINOv3 공식 백본 또는 Studio 체크포인트로 시작"),
+                       ("builtin_scratch", f"{name} 처음부터 학습"),
+                       ("builtin_resume", f"{name} 중단한 학습 재개")]
+            self.mode_desc.setOpenExternalLinks(True)
+            self.mode_desc.setText('Meta DINOv3 License 적용. <a href="https://huggingface.co/facebook/'
+                                   'dinov3-vitb16-pretrain-lvd1689m">공식 백본 받기</a>에서 승인받은 '
+                                   'model.safetensors를 로컬 가중치로 선택하세요.')
         elif model_id in LOCAL_TRANSFORMER_TEACHERS:
             choices = [("builtin_scratch", f"{name} 처음부터 학습"),
                        ("builtin_transfer", f"{name} 로컬 가중치로 추가 학습"),

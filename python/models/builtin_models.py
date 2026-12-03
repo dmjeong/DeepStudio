@@ -43,6 +43,7 @@ BUILTIN_MODEL_SPECS = {
     "dinov2_vits14_seg": BuiltinModelSpec("dinov2_vits14_seg", "segment", (448, 448), (1, 3)),
     "dinov2_vitb14_seg": BuiltinModelSpec("dinov2_vitb14_seg", "segment", (448, 448), (1, 3)),
     "dinov2_vitb14_reg_seg": BuiltinModelSpec("dinov2_vitb14_reg_seg", "segment", (448, 448), (1, 3)),
+    "dinov3_vitb16_seg": BuiltinModelSpec("dinov3_vitb16_seg", "segment", (448, 448), (1, 3)),
     # 초경량 U-Net: 사전학습 가중치 없이 처음부터 학습(라이선스 걱정 없음). 원본 해상도 패치 학습용.
     "unet_lite": BuiltinModelSpec("unet_lite", "segment", (256, 256), (1, 3)),
     "cracksegnet": BuiltinModelSpec("cracksegnet", "segment", (256, 256), (1, 3)),
@@ -72,6 +73,7 @@ HEAD_PREFIXES = {
     "dinov2_vits14_seg": ("neck.", "detail", "fuse", "head."),
     "dinov2_vitb14_seg": ("neck.", "detail", "fuse", "head."),
     "dinov2_vitb14_reg_seg": ("neck.", "detail", "fuse", "head."),
+    "dinov3_vitb16_seg": ("neck.", "detail", "fuse", "head."),
     "unet_lite": ("",),  # 사전학습 백본이 없어 전부 머리(같은 학습률)
     "cracksegnet": ("",),
     "unet_mobilenetv2": ("dec", "head."),
@@ -83,6 +85,7 @@ CLASS_HEAD_PREFIX = {
     "dinov2_vits14_cls": "head.", "dinov2_vitb14_cls": "head.",
     "dinov2_vitl14_cls": "head.", "siglip2_so400m_cls": "head.",
     "dinov2_vits14_seg": "head.", "dinov2_vitb14_seg": "head.", "dinov2_vitb14_reg_seg": "head.",
+    "dinov3_vitb16_seg": "head.",
     "unet_lite": "head.", "unet_mobilenetv2": "head.",
     "cracksegnet": "head.",
 }
@@ -156,6 +159,7 @@ _GRADCAM_TARGET_LAYERS = {
     "dinov2_vits14_cls": "feature_map", "dinov2_vitb14_cls": "feature_map",  # 패치 토큰을 펼친 (B, D, h, w) 지도
     "dinov2_vitl14_cls": "feature_map", "siglip2_so400m_cls": "feature_map",
     "dinov2_vits14_seg": "neck", "dinov2_vitb14_seg": "neck", "dinov2_vitb14_reg_seg": "neck",
+    "dinov3_vitb16_seg": "neck",
     "unet_lite": "e4",
     "cracksegnet": "up.4.fuse",
     "unet_mobilenetv2": "encoder.17",
@@ -367,23 +371,17 @@ class UNetResNet18(nn.Module):
         return self.head(F.interpolate(y, size=original_size, mode="bilinear", align_corners=False))
 
 
-class DinoV2Segmenter(nn.Module):
-    """DINOv2 분할: ViT 의미 특징(1/14) + 얕은 합성곱 세부 경로(1/2·1/4)로 원본 해상도까지 복원.
-
-        이미지 ─▶ DINOv2 블록 3·6·9·12 (1/14) ─▶ 이어 붙임 ─▶ neck 1×1 (256)
-           │                                              │ 1/4로 확대
-           ├─▶ detail1 3×3 s2 (32, 1/2) ─▶ detail2 3×3 s2 (64, 1/4) ─┴▶ fuse4 ─▶ 1/2로 확대 ─▶ fuse2 ─▶ head
-           └──────────────────────────────────────────────────────────────────┘ (detail1과 합침)
-
-    14px 패치 특징만으로는 경계가 14px 단위로 뭉개진다. 세부 경로(처음부터 학습)가 가장자리·가는 결함 위치를 준다.
-    ViT 주의(attention)는 이미지 전체를 보므로 패치 학습 모델은 학습과 같은 크기의 타일로 추론한다(global_attention).
-    """
+class DinoDetailSegmenter(nn.Module):
+    """Fuse normalized patch features from blocks 3, 6, 9 and 12 with a full-resolution detail path."""
 
     LAYERS = (2, 5, 8, 11)
+    global_attention = True
+    backbone_lr_scale = 0.1
 
-    def __init__(self, variant: str, num_classes: int, in_channels: int = 3, **weights):
+    def __init__(self, backbone, num_classes, in_channels, patch_size):
         super().__init__()
-        self.backbone = _dinov2_backbone(variant, in_channels, **weights)
+        self.backbone = backbone
+        self.patch_size = patch_size
         self.weight_provenance = self.backbone.weight_provenance
         dim = self.backbone.embed_dim
         self.neck = nn.Sequential(nn.Conv2d(dim * len(self.LAYERS), 256, 1, bias=False),
@@ -395,6 +393,31 @@ class DinoV2Segmenter(nn.Module):
         self.fuse4 = _ConvBlock(256 + 64, 128)
         self.fuse2 = _ConvBlock(128 + 32, 64)
         self.head = nn.Conv2d(64, num_classes, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        from models.dinov2 import tokens_to_map
+
+        height, width = int(x.shape[-2]), int(x.shape[-1])  # 고정 크기 ONNX 추출에서도 상수
+        # 먼저 백본 패치 크기의 배수로 채워(오른쪽·아래 0) 모든 경로를 같은 크기에서 계산하고, 마지막에 원래 크기로 자른다.
+        # ViT 격자와 세부 경로의 출력 픽셀을 같은 좌표에 맞춘다.
+        x = F.pad(x, (0, (-width) % self.patch_size, 0, (-height) % self.patch_size))
+        _, _, grid, layers = self.backbone(x, layers=self.LAYERS)
+        semantic = self.neck(torch.cat([tokens_to_map(tokens, grid) for tokens in layers], dim=1))
+        half = self.detail1(x)
+        quarter = self.detail2(half)
+        y = F.interpolate(semantic, size=quarter.shape[-2:], mode="bilinear", align_corners=False)
+        y = self.fuse4(torch.cat((y, quarter), dim=1))
+        y = F.interpolate(y, size=half.shape[-2:], mode="bilinear", align_corners=False)
+        y = self.fuse2(torch.cat((y, half), dim=1))
+        y = F.interpolate(self.head(y), size=x.shape[-2:], mode="bilinear", align_corners=False)
+        return y[..., :height, :width]
+
+
+class DinoV2Segmenter(DinoDetailSegmenter):
+    def __init__(self, variant: str, num_classes: int, in_channels: int = 3, **weights):
+        from models.dinov2 import PATCH_SIZE
+
+        super().__init__(_dinov2_backbone(variant, in_channels, **weights), num_classes, in_channels, PATCH_SIZE)
 
     @contextmanager
     def prepare_onnx_export(self, input_shape):
@@ -413,24 +436,6 @@ class DinoV2Segmenter(nn.Module):
             yield
         finally:
             backbone._export_position = None
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        from models.dinov2 import tokens_to_map
-
-        height, width = int(x.shape[-2]), int(x.shape[-1])  # 고정 크기 ONNX 추출에서도 상수
-        # 먼저 14의 배수로 채워(오른쪽·아래 0) 모든 경로를 같은 크기에서 계산하고, 마지막에 원래 크기로 자른다.
-        # 그래야 ViT 격자(채운 크기 / 14)와 세부 경로·출력 픽셀이 정확히 겹친다.
-        x = F.pad(x, (0, (-width) % 14, 0, (-height) % 14))
-        _, _, grid, layers = self.backbone(x, layers=self.LAYERS)
-        semantic = self.neck(torch.cat([tokens_to_map(tokens, grid) for tokens in layers], dim=1))
-        half = self.detail1(x)
-        quarter = self.detail2(half)
-        y = F.interpolate(semantic, size=quarter.shape[-2:], mode="bilinear", align_corners=False)
-        y = self.fuse4(torch.cat((y, quarter), dim=1))
-        y = F.interpolate(y, size=half.shape[-2:], mode="bilinear", align_corners=False)
-        y = self.fuse2(torch.cat((y, half), dim=1))
-        y = F.interpolate(self.head(y), size=x.shape[-2:], mode="bilinear", align_corners=False)
-        return y[..., :height, :width]
 
 
 class UNetMobileNetV2(nn.Module):
@@ -597,6 +602,10 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
         if pretrained or backbone_weights is not None:
             raise ValueError("초경량 U-Net은 사전학습 가중치가 없습니다. '처음부터 학습'을 선택하세요.")
         model = UNetLite(int(num_classes), in_channels)
+    elif model_id == "dinov3_vitb16_seg":
+        from models.dinov3_segmentation import DinoV3Backbone
+        backbone = DinoV3Backbone(in_channels, pretrained=pretrained, weights_path=backbone_weights)
+        model = DinoDetailSegmenter(backbone, int(num_classes), in_channels, backbone.patch_size)
     elif model_id in ("dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg"):
         model = DinoV2Segmenter(model_id.removeprefix("dinov2_").removesuffix("_seg"), int(num_classes),
                                 in_channels, pretrained=pretrained, weights_path=backbone_weights)

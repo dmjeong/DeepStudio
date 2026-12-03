@@ -32,6 +32,7 @@ def check_runtime():
         "from timm.layers import DropPath, LayerNorm2d; "
         "from timm.models.efficientvit_mit import MBConv; "
         "from transformers import Mask2FormerForUniversalSegmentation, SegformerForSemanticSegmentation; "
+        "from transformers.models.dinov3_vit.modeling_dinov3_vit import DINOv3ViTModel; "
         "print('Python:', sys.executable); "
         "print('torch:', torch.__version__, 'CUDA:', torch.version.cuda); "
         "print('torchvision:', torchvision.__version__, 'timm:', timm.__version__); "

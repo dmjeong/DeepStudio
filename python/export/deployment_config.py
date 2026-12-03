@@ -83,7 +83,7 @@ def deployment_preview(checkpoint_path):
     tiling = checkpoint.get("tiling") or preprocessing.get("tiling") or {}
     model_id = checkpoint.get("model_id") or (checkpoint.get("model_config") or {}).get("model_id") or ""
     task = checkpoint.get("task")
-    has_global_attention = str(model_id).startswith("dinov2_") or model_id in {
+    has_global_attention = str(model_id).startswith(("dinov2_", "dinov3_")) or model_id in {
         "mask2former_swin_small", "segformer_b2", "efficientvit_b0_seg", "efficientvit_b1_seg",
         "sctnet_s", "eomt_dinov2_small", "cracksegnet",
     }

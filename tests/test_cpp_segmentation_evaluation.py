@@ -21,7 +21,7 @@ def _run(job, cwd):
 
 
 @pytest.mark.parametrize("model_id", ["unet_lite", "unet_resnet18", "unet_mobilenetv2", "deeplabv3plus_resnet34",
-                                     "dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg"])
+                                     "dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg", "dinov3_vitb16_seg"])
 def test_export_load_and_evaluate_real_architectures(tmp_path, model_id):
     import torch
     from models.builtin_models import build_builtin_model, make_builtin_checkpoint

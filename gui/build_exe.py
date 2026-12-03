@@ -69,6 +69,7 @@ REQUIRED_RUNTIME_MODULES = {
     "torchvision": "torchvision",
     "timm": "timm",
     "Mask2Former": "transformers.models.mask2former.modeling_mask2former",
+    "DINOv3 ViT": "transformers.models.dinov3_vit.modeling_dinov3_vit",
     "SegFormer": "transformers.models.segformer.modeling_segformer",
     "SciPy": "scipy",
     "safetensors": "safetensors",
@@ -255,6 +256,7 @@ def build():
         # its setup script run from the python/ source data in their own interpreter.
         "--collect-submodules", "transformers.models.mask2former",
         "--collect-submodules", "transformers.models.segformer",
+        "--collect-submodules", "transformers.models.dinov3_vit",
         "--collect-submodules", "transformers.models.swin",
         "--hidden-import", "transformers.models.auto.configuration_auto",
         "--hidden-import", "transformers.models.auto.modeling_auto",

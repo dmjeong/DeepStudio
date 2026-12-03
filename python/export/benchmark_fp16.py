@@ -64,7 +64,7 @@ def convert_benchmark_fp16(fp32_path, output_dir) -> Path:
             raise ValueError("원본 그래프에 이미 FP16 또는 양자화 연산이 있습니다.")
 
         architecture = str(config.get("architecture", ""))
-        if architecture.startswith("dinov2_") or architecture == "mask2former_swin_small":
+        if architecture.startswith(("dinov2_", "dinov3_")) or architecture == "mask2former_swin_small":
             # Fold DINOv2 position/attention constants and Mask2Former position
             # grids before the FP16 converter inserts casts for their consumers.
             import onnxruntime as ort

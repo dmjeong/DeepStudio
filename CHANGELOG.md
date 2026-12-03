@@ -1,3 +1,7 @@
+# 35.60 — DINOv3 ViT-B/16 분할 모델 (+1.0)
+
+- 분할 학습에서 DINOv2 Base, Base + Registers와 DINOv3 Base를 같은 이미지·마스크와 448×448 입력으로 비교할 수 있습니다. DINOv3 공식 백본은 Meta 승인 후 로컬에서 선택합니다. [설정과 비교 방법](docs/RELEASE_35.60.md)
+
 # 34.60 — DINOv2 ViT-B/14 + Registers 분할 모델 (+1.0)
 
 - 분할 학습 화면에서 **DINOv2 ViT-B/14 + Registers**를 선택하고 사전학습 백본으로 새 학습을 시작할 수 있습니다. `gui/build.bat` 또는 `gui/update_segmentation_models.bat`이 전용 가중치를 준비합니다. 일반 ViT-B/14 체크포인트로 재개하려면 기존 모델을 선택하세요.

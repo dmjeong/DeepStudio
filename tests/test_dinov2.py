@@ -147,7 +147,7 @@ def test_weights_without_a_hash_in_the_name_are_checked_against_the_pinned_sha(t
     assert "dl.fbaipublicfiles.com/dinov2" in builtin_assets.missing_asset_help("dinov2_vitb14")
 
 
-@pytest.mark.parametrize("model_id", ["dinov2_vits14_seg", "dinov2_vitb14_reg_seg"])
+@pytest.mark.parametrize("model_id", ["dinov2_vits14_seg", "dinov2_vitb14_reg_seg", "dinov3_vitb16_seg"])
 def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path, model_id):
     """ViT 주의는 입력 전체를 본다: 패치 학습 모델은 큰 영역을 한 번에 넣지 않고 학습 크기의 타일로 추론한다."""
     from models.builtin_models import build_builtin_model, make_builtin_checkpoint
@@ -159,6 +159,8 @@ def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path, model_id):
     torch.save(checkpoint, tmp_path / "dino.pt")
     image = tmp_path / "part.png"
     Image.fromarray(np.full((150, 260), 120, np.uint8), "L").save(image)
+    from export.deployment_config import deployment_preview
+    assert deployment_preview(tmp_path / "dino.pt")["vit"]
     engine = load_inference_engine(tmp_path / "dino.pt", segment_review={"min_area": 1, "min_score": 0, "split_dirs": []})
     result = engine.infer(str(image))
     assert result.status == "ok", result.error
