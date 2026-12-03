@@ -1,6 +1,7 @@
-"""Make the include/ + bin/ kit from Intel's official Windows x64 OpenVINO wheel."""
+"""Stage the Windows x64 classification and segmentation SDK for VS2017."""
 import argparse
 from pathlib import Path
+import runpy
 import shutil
 from zipfile import ZipFile
 
@@ -9,7 +10,7 @@ CPP = ROOT / "example/cpp"
 DEMO = CPP / "dinov2_openvino"
 
 
-def stage(wheel, dest, exe=None):
+def stage(wheel, dest, ort_sdk, exe=None):
     with ZipFile(wheel) as archive:
         wheel_info, = (n for n in archive.namelist() if n.endswith(".dist-info/WHEEL"))
         if b"win_amd64" not in archive.read(wheel_info):
@@ -35,9 +36,27 @@ def stage(wheel, dest, exe=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(name) as src, path.open("wb") as out:
                 shutil.copyfileobj(src, out)
-    for name in ("segmenter.h", "seg_openvino.h", "seg_pixels.h", "deepstudio.h", "evision_inspection.h"):
-        shutil.copy2(DEMO / name, dest / "include")
-    shutil.copy2(CPP / "with_evision/bw8_preprocess.h", dest / "include")
+    include = dest / "include"
+    # Keep the source include tree, including explicit paths to the BW8 classifier.
+    for rel in ("deepstudio.h", "inspect_rois.h", "model_crypto.h", "with_evision/classifier.h", "with_evision/bw8_preprocess.h",
+                *("dinov2_openvino/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h",
+                                                   "evision_inspection.h", "deepstudio.h"))):
+        output = include / rel
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(CPP / rel, output)
+    # Preserve the flat public names from the original segmentation kit.
+    for rel in ("dinov2_openvino/segmenter.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/seg_pixels.h",
+                "dinov2_openvino/evision_inspection.h", "with_evision/bw8_preprocess.h"):
+        (include / Path(rel).name).write_text(f'#pragma once\n#include "{rel}"\n', encoding="ascii")
+    prepare = runpy.run_path(str(CPP / "setup_vs2017.py"))["prepare_headers"]
+    shutil.copytree(prepare(ort_sdk), include, dirs_exist_ok=True)
+    (dest / "lib").mkdir()
+    for name in ("onnxruntime.lib", "onnxruntime.dll", "onnxruntime_providers_shared.dll"):
+        shutil.copy2(ort_sdk / "lib" / name, dest / ("lib" if name.endswith(".lib") else "bin") / name)
+    notices = dest / "licenses/onnxruntime"
+    notices.mkdir(parents=True)
+    for name in ("LICENSE", "ThirdPartyNotices.txt"):
+        shutil.copy2(ort_sdk / name, notices / name)
     (dest / "include/nlohmann").mkdir()
     shutil.copy2(CPP / "nlohmann/json.hpp", dest / "include/nlohmann")
     shutil.copy2(CPP / "nlohmann/LICENSE.MIT", dest / "licenses/nlohmann.MIT")
@@ -52,6 +71,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--ort-sdk", type=Path, required=True, help="Windows x64 SDK from prepare_onnxruntime_sdk.py")
     parser.add_argument("--exe", type=Path)
     args = parser.parse_args()
-    stage(args.wheel, args.out, args.exe)
+    stage(args.wheel, args.out, args.ort_sdk, args.exe)

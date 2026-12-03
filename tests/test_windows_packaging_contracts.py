@@ -125,7 +125,7 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "with_evision/csv_model_manager.h", "with_evision/sevision_csv_example.cpp",
                  "with_evision/sevision_csv_example.h",
                  "with_evision/models.csv", "with_evision/FILENAME_CSV_MODELS.md",
-                 "dinov2_openvino/main.cpp", "dinov2_openvino/build.bat", "dinov2_openvino/segmenter.h",
+                 "deepstudio.h", "inspect_rois.h", "dinov2_openvino/main.cpp", "dinov2_openvino/build.bat", "dinov2_openvino/segmenter.h",
                  "dinov2_openvino/README.ko.md", "dinov2_openvino/CMakeLists.txt", "dinov2_openvino/run.bat",
                  "dinov2_openvino/seg_pixels.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/demo_png.h",
                  "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt",
@@ -179,6 +179,7 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/assets/reload/model.dvsenc").read_bytes() == b"reload example"
     assert (payload / "Examples/onnx/README.md").read_text() == "task guide"
     assert (payload / "Examples/cpp/segmentation_eval/main.cpp").is_file()
+    assert (payload / "Examples/cpp/deepstudio.h").is_file()
     assert (payload / "Examples/cpp/dinov2_openvino/segmenter.h").is_file()
     assert (payload / "Examples/cpp/dinov2_openvino/deepstudio.h").is_file()
     assert not (payload / "Examples/cpp/dinov2_openvino/image.png").exists()

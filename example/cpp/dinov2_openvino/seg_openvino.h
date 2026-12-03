@@ -10,8 +10,11 @@
 #pragma pop_macro("BOOLEAN")
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <filesystem>
 #include <memory>
+#include <mutex>
+#include <vector>
 #include <stdexcept>
 #include <string>
 
@@ -90,8 +93,6 @@ class Vino {
     };
     Owned<ov_core_t> core_{ov_core_free};
     Owned<ov_compiled_model_t> compiled_{ov_compiled_model_free};
-    Owned<ov_infer_request_t> request_{ov_infer_request_free};
-    Owned<ov_tensor_t> input_{ov_tensor_free}, output_{ov_tensor_free};
 
     void Check(ov_status_e s) const {
         if (s == OK)
@@ -112,11 +113,72 @@ class Vino {
     }
 
   public:
+    // A request owns both tensors. Keep it checked out until its logits have been consumed.
+    class Request {
+        friend class Vino;
+        Vino &owner_;
+        Owned<ov_infer_request_t> request_;
+        Owned<ov_tensor_t> input_, output_;
+      public:
+        explicit Request(Vino &owner) : owner_(owner), request_{owner.ov_infer_request_free},
+            input_{owner.ov_tensor_free}, output_{owner.ov_tensor_free} {
+            owner.Check(owner.ov_compiled_model_create_infer_request(owner.compiled_.p, &request_.p));
+            owner.Check(owner.ov_infer_request_get_input_tensor(request_.p, &input_.p));
+            owner.Check(owner.ov_infer_request_get_output_tensor(request_.p, &output_.p));
+        }
+        Request(const Request &) = delete;
+        Request &operator=(const Request &) = delete;
+        float *Input() {
+            void *ptr = nullptr;
+            owner_.Check(owner_.ov_tensor_data(input_.p, &ptr));
+            return static_cast<float *>(ptr);
+        }
+        const float *Run() {
+            owner_.Check(owner_.ov_infer_request_infer(request_.p));
+            void *ptr = nullptr;
+            owner_.Check(owner_.ov_tensor_data(output_.p, &ptr));
+            return static_cast<const float *>(ptr);
+        }
+    };
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable available_;
+    std::vector<std::unique_ptr<Request>> idle_;
+
+  public:
+    class Lease {
+        friend class Vino;
+        Vino &owner_;
+        std::unique_ptr<Request> request_;
+        Lease(Vino &owner, std::unique_ptr<Request> request) : owner_(owner), request_(std::move(request)) {}
+      public:
+        Lease(const Lease &) = delete;
+        Lease &operator=(const Lease &) = delete;
+        Request &Get() const { return *request_; }
+        ~Lease() {
+            {
+                std::lock_guard<std::mutex> lock(owner_.mutex_);
+                owner_.idle_.push_back(std::move(request_));
+            }
+            owner_.available_.notify_one();
+        }
+    };
+    Lease Acquire() {
+        std::unique_lock<std::mutex> lock(mutex_);
+        available_.wait(lock, [this] { return !idle_.empty(); });
+        auto request = std::move(idle_.back());
+        idle_.pop_back();
+        return Lease(*this, std::move(request));
+    }
+
     Vino(const Vino &) = delete;
     Vino &operator=(const Vino &) = delete;
     int out_w, out_h;
     Vino(const std::filesystem::path &file, const std::string &input_name, const std::string &output_name, int c,
-         int h, int w, int classes, bool gpu, int threads) {
+         int h, int w, int classes, bool gpu, int threads, int parallel_requests) {
+        if (parallel_requests < 1)
+            throw std::invalid_argument("parallel_requests must be at least 1");
         Check(ov_core_create(&core_.p));
         Owned<ov_model_t> model{ov_model_free};
 #ifdef _WIN32
@@ -153,33 +215,24 @@ class Vino {
             Check(ov_model_reshape_single_input(model.p, fixed));
         }
         const std::string count = std::to_string(threads);
+        const std::string streams = std::to_string(parallel_requests);
         if (!gpu && threads > 0)
             Check(ov_core_compile_model(core_.p, model.p, "CPU", 8, &compiled_.p, "PERFORMANCE_HINT", "LATENCY",
-                                        "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", "1",
+                                        "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", streams.c_str(),
                                         "INFERENCE_NUM_THREADS", count.c_str()));
         else
             Check(ov_core_compile_model(core_.p, model.p, gpu ? "GPU" : "CPU", 6, &compiled_.p, "PERFORMANCE_HINT",
-                                        "LATENCY", "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", "1"));
-        Check(ov_compiled_model_create_infer_request(compiled_.p, &request_.p));
-        Check(ov_infer_request_get_input_tensor(request_.p, &input_.p));
-        Check(ov_infer_request_get_output_tensor(request_.p, &output_.p));
-        auto output = Shape(output_.p);
-        if (Shape(input_.p) != wanted || output[0] != 1 || output[1] != classes || output[2] < 1 ||
+                                        "LATENCY", "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", streams.c_str()));
+        idle_.reserve(parallel_requests);
+        for (int i = 0; i < parallel_requests; ++i)
+            idle_.push_back(std::make_unique<Request>(*this));
+        const auto &request = *idle_.front();
+        auto output = Shape(request.output_.p);
+        if (Shape(request.input_.p) != wanted || output[0] != 1 || output[1] != classes || output[2] < 1 ||
             output[2] > 65536 || output[3] < 1 || output[3] > 65536)
             throw std::runtime_error("Expected FP32 NCHW segmentation logits matching JSON");
         out_h = static_cast<int>(output[2]);
         out_w = static_cast<int>(output[3]);
-    }
-    float *Input() {
-        void *ptr = nullptr;
-        Check(ov_tensor_data(input_.p, &ptr));
-        return static_cast<float *>(ptr);
-    }
-    const float *Run() {
-        Check(ov_infer_request_infer(request_.p));
-        void *ptr = nullptr;
-        Check(ov_tensor_data(output_.p, &ptr));
-        return static_cast<const float *>(ptr);
     }
 };
 } // namespace dvs_seg

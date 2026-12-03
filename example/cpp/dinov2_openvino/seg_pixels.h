@@ -1,5 +1,9 @@
 #pragma once
+#if __has_include("../with_evision/bw8_preprocess.h")
+#include "../with_evision/bw8_preprocess.h"
+#else
 #include "bw8_preprocess.h"
+#endif
 #include <algorithm>
 #include <limits>
 

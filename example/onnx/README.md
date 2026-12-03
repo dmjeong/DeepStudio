@@ -19,6 +19,7 @@ python python/export_onnx.py --checkpoint best.pt --output model.onnx --precisio
 
 | 태스크와 입력 | C++에서 시작할 코드 | C# 세션에서 호출할 메서드 |
 |---|---|---|
+| 분류 + 시맨틱 분할 · 같은 eVision ROI | [공통 헤더와 OpenMP 검사 예제](../cpp/dinov2_openvino/README.ko.md) | — |
 | 분류 · eVision `EROIBW8` / BW8 포인터 | [VS2017 분류 예제](../cpp/with_evision/README.md) | `InferClassification` |
 | 분류 · OpenCV / 파일 | [OpenCV 분류 예제](../cpp/with_opencv/README.md) | [분류 실행·자체 테스트](../csharp/Program.cs) |
 | 객체 탐지 · 원본 영상 | `VisionInference::Detect`로 클래스, 점수, 원본 좌표 박스를 반환합니다. [패치 분류·검출 예제 · 소스 저장소](https://github.com/dmjeong/DeepStudio/tree/main/example/cpp/native_patches) | `InferDetection` |

@@ -22,7 +22,7 @@ int main() {
         const auto image = png.Read(dir / "image.png");
         const auto start = Clock::now();
         Segmenter model((dir / "model" / "model.json").u8string().c_str(),
-                        device == "GPU" ? Segmenter::Device::GPU : Segmenter::Device::CPU);
+                        device == "GPU" ? Segmenter::Device::GPU : Segmenter::Device::CPU, 4, 1);
         const auto loaded = Clock::now();
         model.Infer(image.bgr.data(), image.width, image.height, 3, image.width * 3); // startup warm-up
         const auto ready = Clock::now();

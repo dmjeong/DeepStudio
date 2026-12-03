@@ -1,35 +1,45 @@
-# 기존 C++ 검사 프로그램에 DINOv2 분할 붙이기
+# C++에서 분류와 분할 함께 실행하기
 
-`segmenter.h`를 포함하면 검사 EXE가 Intel OpenVINO의 C API를 직접 호출합니다. Windows x64에서 DeepStudio의 `vision_runtime.lib`와 `vision_runtime.dll`을 빌드하거나 연결할 필요가 없습니다. 분할 코드가 추가하는 import library는 0개입니다. 기존 분류 코드의 ONNX Runtime 설정은 그대로 두세요.
+`#include "deepstudio.h"` 하나로 두 모델을 사용합니다. `Deepstudio::cls`는 기존 BW8 분류기(ONNX Runtime), `Deepstudio::seg`는 OpenVINO 분할기입니다. 두 모델 모두 eVision의 `EROIBW8`에 대해 `InferEvision(roi)`를 제공합니다.
 
-## 이미 분류를 쓰는 VS2017 프로젝트
+## 기존 VS2017 검사 프로젝트에 넣기
 
-1. Windows 예제 ZIP을 풉니다. **C/C++ → 일반 → 추가 포함 디렉터리**에 ZIP의 **`include`** 폴더 하나를 추가합니다. C++17, x64, VS2017 15.9(v141)를 사용합니다. **링커 → 추가 종속성에 추가할 파일은 없습니다.** 이전 분할 예제에서 추가한 `vision_runtime.lib`는 다른 기능에서 사용하지 않는 경우 제거합니다.
-2. **`bin` 안의 DLL들**을 기존 검사 EXE와 같은 폴더에 복사합니다. Intel의 `openvino_c.dll`, `openvino.dll`, ONNX 프런트엔드, CPU/GPU 플러그인, TBB 라이브러리가 한 세트입니다. 이미 OpenVINO를 쓰는 프로그램은 헤더와 런타임 버전을 맞추세요. GPU 검사 PC에는 Intel 그래픽 드라이버가 필요합니다.
-3. DeepStudio 내보내기에서 학습한 **DINOv2 분할 체크포인트 → ONNX → FP32 → 출력 검증**으로 저장합니다. 이미 내보낸 모델은 그대로 사용합니다. 검사 EXE 옆 `model` 폴더에 **함께 생성된 `model.json`과 `model.onnx`**를 둡니다. 그래프 파일은 JSON의 `model_path`에 적힌 이름으로 둡니다.
-4. 프로젝트에서 `#include "deepstudio.h"`를 추가합니다. eVision 미사용 시 `#include "segmenter.h"`만 쓰면 됩니다.
+1. Windows 예제 ZIP의 `include` 폴더를 **C/C++ → 일반 → 추가 포함 디렉터리**, `lib` 폴더를 **링커 → 일반 → 추가 라이브러리 디렉터리**에 추가하세요. 이미 분류를 쓰고 있다면 이 ZIP의 ONNX Runtime 1.29.0 헤더·LIB·DLL 버전을 맞추세요.
+2. **x64, C++17, VS2017 15.9(v141)**에서 `/Zc:noexceptTypes`, `/utf-8`을 켜세요. 아래 여러 ROI 예제에는 **C/C++ → 언어 → OpenMP 지원 → 예 (/openmp)**도 켭니다.
+3. `bin`의 DLL을 검사 EXE 옆에 복사하세요. 분류는 `onnxruntime.dll`, 분할은 Intel OpenVINO C 런타임, CPU/GPU 플러그인, ONNX 프런트엔드 및 TBB를 사용합니다. 분할은 Intel DLL을 직접 로드합니다. 사용자 프로젝트에 필요한 eVision SDK는 기존 설정을 사용하세요.
+4. 분류와 분할을 각자 내보내고, 각 JSON과 해당 ONNX 파일을 같은 폴더에 둡니다. 아래 코드의 경로는 각 JSON의 전체 경로입니다. 이미 사용하는 암호화 분류 모델은 기존 생성자 `Deepstudio::cls(encrypted_path, key)`로 열 수 있습니다. OpenVINO 분할은 평문 분할 JSON과 ONNX를 읽습니다.
+
+## 모델 로드와 병렬 검사
+
+아래 클래스를 기존 검사 프로그램에 넣고, 시작할 때 모델 경로 두 개와 대표 ROI로 한 번 생성하세요. 검사 루프에서는 같은 객체의 `Inspect`만 호출합니다. 여러 ROI를 분류·분할에 배분하는 [InspectRois 전체 코드](../inspect_rois.h)도 ZIP의 `include`에 들어 있습니다.
 
 ```cpp
 #include "deepstudio.h"
-#include <memory>
+#include "inspect_rois.h"
+#include <Open_eVision.h>
 
-// 기존 검사 클래스에 멤버와 메서드로 추가한다.
 class VisionInspection {
-    std::unique_ptr<DinoInspection> dino_;
+    using Roi = Euresys::Open_eVision::EROIBW8;
+    Deepstudio::cls classifier_;
+    Deepstudio::seg segmenter_;
+
 public:
-    // 시작할 때 한 번. json_utf8은 실제 모델 JSON의 전체 경로.
-    void Init(const char* json_utf8, Euresys::Open_eVision::EROIBW8& first_roi) {
-        dino_ = std::make_unique<DinoInspection>(
-            json_utf8, Segmenter::Device::CPU, first_roi);  // 내장 GPU 시험 시 Device::GPU
+    VisionInspection(const std::filesystem::path& cls_json, const char* seg_json_utf8, Roi& first_roi)
+        : classifier_(cls_json),
+          segmenter_(seg_json_utf8, Deepstudio::seg::Device::CPU, 4, 2) {
+        segmenter_.InferEvision(first_roi);
     }
 
-    Segmenter::Result Inspect(Euresys::Open_eVision::EROIBW8& roi) {
-        return dino_->Inspect(roi);
+    std::vector<RoiInspection> Inspect(const std::vector<Roi*>& rois) {
+        return InspectRois(classifier_, segmenter_, rois);
     }
 };
 ```
 
-`auto result = vision.Inspect(roi);`의 `result->mask[y * result->mask_stride_bytes + x]`가 ROI 좌표 (x, y)의 클래스 번호입니다. 0은 배경이고 나머지는 JSON의 클래스 순서를 따릅니다. 마스크는 `result`가 소유합니다. 컬러 모델은 BGR8 버퍼를 `model.Infer(data, width, height, 3, pitchBytes)`로 넘기면 컬러 정보를 유지합니다. eVision BW8은 첫 픽셀 포인터와 실제 행 간격을 넘기며 같은 밝기를 RGB에 복제합니다.
+- `results[i].classification.class_name`과 `confidence`가 i번째 ROI의 분류 결과입니다. `results[i].segmentation->mask[y * mask_stride_bytes + x]`는 같은 ROI의 (x, y) 클래스 번호입니다. 0은 배경입니다. 마스크는 해당 결과 객체가 소유합니다.
+- 분할 생성자의 `4`는 OpenVINO 모델 하나에 허용할 CPU 계산 스레드 수, `2`는 서로 다른 ROI를 동시에 처리할 추론 요청 수입니다. 요청이 모두 사용 중이면 다음 호출이 반환을 기다립니다. 각 호출의 `request_wait_ms`에서 그 시간을 확인할 수 있습니다. 한 ROI의 타일은 순서대로 합칩니다.
+- 분류는 호출마다 작업 버퍼를 자동으로 빌립니다. 이미 OpenMP 루프가 있다면 루프 안에서 `classifier_.InferEvision(roi)` 또는 `segmenter_.InferEvision(roi)`를 직접 부르세요. 기존 `shared_ptr` 모델 교체를 쓸 때는 검사 시작 시 `std::atomic_load`로 받은 포인터를 검사 종료까지 보관하세요. 카메라의 ROI와 부모 영상은 호출 도중 덮어쓰지 않아야 합니다.
+- 컬러 분할은 `segmenter_.Infer(data, width, height, 3, pitchBytes)`로 BGR8 버퍼를 전달합니다. 분할만 사용하는 프로젝트는 `segmenter.h`로 시작할 수 있습니다.
 
 ## 예제 EXE로 먼저 확인
 
@@ -54,6 +64,6 @@ bin/
 
 1. `paths.example.bat`를 `paths.bat`로 복사하고 `OPENVINO_ROOT` 한 곳에 Intel Windows x64 Runtime 압축을 푼 폴더를 입력합니다. 이 폴더에는 `setupvars.bat`, `runtime/include`가 있습니다.
 2. 이 폴더의 `build.bat`를 실행하고 `image.png`, `model/model.json`, `model/model.onnx`를 놓은 뒤 `run.bat`를 실행합니다. Windows 예제의 PNG 입출력은 Windows 내장 코덱을 사용합니다.
-3. ZIP 대신 저장소에서 직접 헤더를 가져올 경우 이 폴더의 `segmenter.h`, `seg_openvino.h`, `seg_pixels.h`, 필요 시 `deepstudio.h`를 사용합니다. 추가 포함 경로는 `example/cpp`(동봉한 nlohmann/json), `example/cpp/with_evision`(분류와 공유하는 BW8 전처리), Intel SDK의 `runtime/include`입니다. DLL을 EXE 옆에 둘 수 없다면 `DVS_OPENVINO_BIN`에 `openvino_c.dll`의 전체 **폴더** 경로를 설정하고, Intel의 `setupvars.bat`가 구성한 환경에서 실행합니다.
+3. 저장소 소스를 직접 사용할 때는 `example/cpp` 아래의 폴더 구조를 유지하세요. 추가 포함 경로는 `example/cpp`, VS2017용 ONNX Runtime 헤더 폴더, Intel SDK의 `runtime/include`입니다. DLL을 EXE 옆에 둘 수 없다면 `DVS_OPENVINO_BIN`에 `openvino_c.dll`이 있는 폴더를 지정하세요.
 
 패치 추론으로 내보낸 `preprocessing.tiling`, 전체 판정 영역 설정 `whole_image`, 중앙 크롭 및 클래스별 최소 면적·점수는 JSON에서 읽습니다. 타일은 확률을 합친 뒤 원본 좌표의 마스크로 복원합니다. [Intel Windows 설치 안내](https://docs.openvino.ai/2025/get-started/install-openvino/install-openvino-archive-windows.html)

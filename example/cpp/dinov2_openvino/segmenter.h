@@ -8,7 +8,6 @@
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <fstream>
-#include <mutex>
 
 class Segmenter {
     using Size = dvs_seg::Size;
@@ -52,7 +51,6 @@ class Segmenter {
     dvs_seg::Lookup lut_{};
     std::vector<dvs_seg::Rule> rules_;
     std::unique_ptr<dvs_seg::Vino> net_;
-    mutable std::mutex request_mutex_;
 
   public:
     enum class Device { CPU, GPU };
@@ -60,7 +58,7 @@ class Segmenter {
         int mask_width, mask_height, mask_stride_bytes, mask_classes;
         std::vector<uint8_t> storage;
         uint8_t *const mask;
-        double preprocess_ms = 0, model_ms = 0, postprocess_ms = 0, total_ms = 0;
+        double request_wait_ms = 0, preprocess_ms = 0, model_ms = 0, postprocess_ms = 0, total_ms = 0;
         Output(Size size, int classes)
             : mask_width(size.w), mask_height(size.h), mask_stride_bytes(size.w), mask_classes(classes),
               storage(size.Area()), mask(storage.data()) {}
@@ -69,7 +67,7 @@ class Segmenter {
     };
     using Result = std::unique_ptr<Output>;
 
-    Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4) {
+    Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4, int parallel_requests = 2) {
         if (!json_path_utf8 || cpu_threads < -1)
             throw std::invalid_argument("Invalid JSON path or thread count");
         const auto path = std::filesystem::u8path(json_path_utf8);
@@ -142,9 +140,16 @@ class Segmenter {
             path.parent_path() / std::filesystem::u8path(doc.at("model_path").get<std::string>()),
             doc.at("input_name").get<std::string>(), doc.at("output_name").get<std::string>(), channels_, input_.h,
             input_.w, classes_, device == Device::GPU,
-            cpu_threads == -1 ? doc.value("num_threads", 0) : cpu_threads);
+            cpu_threads == -1 ? doc.value("num_threads", 0) : cpu_threads, parallel_requests);
         if (tile_ && (net_->out_w != tile_ || net_->out_h != tile_))
             throw std::invalid_argument("Tile model must output full-resolution logits");
+    }
+
+    template<class BW8Image> Result InferEvision(BW8Image &roi) const {
+        if (roi.GetBitsPerPixel() != 8 || roi.GetColPitch() != 1)
+            throw std::invalid_argument("InferEvision requires BW8");
+        return Infer(static_cast<const uint8_t *>(roi.GetImagePtr(0, 0)), roi.GetWidth(), roi.GetHeight(),
+                     1, roi.GetRowPitch());
     }
 
     Result Infer(const uint8_t *pixels, int width, int height, int channels, int row_pitch) const {
@@ -166,26 +171,29 @@ class Segmenter {
             scaled = {std::max(1, static_cast<int>(std::nearbyint(roi.w * scale_))),
                       std::max(1, static_cast<int>(std::nearbyint(roi.h * scale_)))};
         const Size padded{std::max(input_.w, scaled.w), std::max(input_.h, scaled.h)};
-        auto image =
-            dvs_seg::Prepare({pixels + static_cast<size_t>(top) * row_pitch + static_cast<size_t>(left) * channels,
-                              roi, channels, row_pitch},
-                             channels_, scaled, padded, area_, lut_);
-        result->preprocess_ms = Ms(started);
         const Size grid = tile_ ? scaled : Size{net_->out_w, net_->out_h};
-        std::vector<float> merged;
         Size valid = whole_.w ? Size{std::min(scaled.w, grid.w), std::min(scaled.h, grid.h)} : grid;
         std::vector<uint8_t> ids(valid.Area());
         std::vector<float> scores(rules_.empty() ? 0 : valid.Area());
         {
-            const std::lock_guard<std::mutex> lock(request_mutex_);
+            const auto queued = Clock::now();
+            auto lease = net_->Acquire();
+            result->request_wait_ms = Ms(queued);
+            auto image =
+                dvs_seg::Prepare({pixels + static_cast<size_t>(top) * row_pitch + static_cast<size_t>(left) * channels,
+                                  roi, channels, row_pitch},
+                                 channels_, scaled, padded, area_, lut_);
+            result->preprocess_ms = Ms(started) - result->request_wait_ms;
+            std::vector<float> merged;
+            auto &request = lease.Get();
             const float *data = nullptr;
             if (tile_) {
-                merged = Tiles(image, scaled, padded, *result);
+                merged = Tiles(request, image, scaled, padded, *result);
                 data = merged.data();
             } else {
                 auto begin = Clock::now();
-                std::copy(image.begin(), image.end(), net_->Input());
-                data = net_->Run();
+                std::copy(image.begin(), image.end(), request.Input());
+                data = request.Run();
                 result->model_ms = Ms(begin);
             }
             for (int y = 0; y < valid.h; ++y)
@@ -230,7 +238,7 @@ class Segmenter {
             std::copy_n(mapped.data() + static_cast<size_t>(y) * roi.w, roi.w,
                         result->mask + static_cast<size_t>(top + y) * width + left);
         result->total_ms = Ms(started);
-        result->postprocess_ms = result->total_ms - result->preprocess_ms - result->model_ms;
+        result->postprocess_ms = result->total_ms - result->request_wait_ms - result->preprocess_ms - result->model_ms;
         return result;
     }
 
@@ -241,21 +249,21 @@ class Segmenter {
             out.push_back(std::min(length - tile_, out.back() + tile_ - overlap_));
         return out;
     }
-    std::vector<float> Tiles(const std::vector<float> &image, Size scaled, Size padded, Output &timing) const {
+    std::vector<float> Tiles(dvs_seg::Vino::Request &request, const std::vector<float> &image, Size scaled, Size padded, Output &timing) const {
         std::vector<float> sum(classes_ * scaled.Area()), weight(scaled.Area()), prob(classes_);
         const int margin = overlap_ / 2;
         const auto origins_x = Origins(padded.w), origins_y = Origins(padded.h);
         for (int y : origins_y)
             for (int x : origins_x) {
                 auto begin = Clock::now();
-                float *input = net_->Input();
+                float *input = request.Input();
                 for (int c = 0; c < channels_; ++c)
                     for (int h = 0; h < tile_; ++h)
                         std::copy_n(image.data() + c * padded.Area() + static_cast<size_t>(y + h) * padded.w + x,
                                     tile_, input + c * input_.Area() + static_cast<size_t>(h) * tile_);
                 timing.preprocess_ms += Ms(begin);
                 begin = Clock::now();
-                const float *logits = net_->Run();
+                const float *logits = request.Run();
                 timing.model_ms += Ms(begin);
                 for (int h = 0; h < std::min(tile_, scaled.h - y); ++h)
                     for (int w = 0; w < std::min(tile_, scaled.w - x); ++w) {

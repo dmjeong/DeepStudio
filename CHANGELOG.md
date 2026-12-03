@@ -1,3 +1,7 @@
+# 33.50 — C++ 분류·분할 병렬 추론 (+0.1)
+
+- `deepstudio.h`에서 `Deepstudio::cls`와 `Deepstudio::seg`를 함께 사용합니다. 분할 모델 하나로 여러 ROI를 동시에 검사할 수 있습니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)
+
 # 33.40 — C++ 분할 헤더 이름 정리 (+0.01)
 
 - OpenVINO 분할 예제를 검사 프로그램에 연결할 때 `#include "deepstudio.h"`를 사용합니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)

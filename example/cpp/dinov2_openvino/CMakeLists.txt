@@ -24,3 +24,11 @@ else()
 endif()
 add_custom_command(TARGET dino_seg POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/device.txt" "$<TARGET_FILE_DIR:dino_seg>/device.txt")
+
+# The Windows release check compiles against the staged kit exactly as a consumer would.
+if(DEEPSTUDIO_TEST_KIT)
+    add_executable(deepstudio_parallel "${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/native/deepstudio_parallel.cpp")
+    target_include_directories(deepstudio_parallel PRIVATE "${DEEPSTUDIO_TEST_KIT}/include")
+    target_link_libraries(deepstudio_parallel PRIVATE "${DEEPSTUDIO_TEST_KIT}/lib/onnxruntime.lib")
+    target_compile_options(deepstudio_parallel PRIVATE /utf-8 /openmp /Zc:noexceptTypes /Zc:__cplusplus /DNOMINMAX)
+endif()

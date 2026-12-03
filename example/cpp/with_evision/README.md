@@ -3,6 +3,8 @@
 **OpenCV 필요 없음.** 기존 eVision 프로그램의 `EImageBW8` 또는 `EROIBW8`를 전달한다.
 이 예제는 Studio에서 내보낸 **분류 모델**용이며 컬러·BW16 버퍼는 받지 않는다.
 
+같은 검사에서 OpenVINO 분할도 실행하려면 [deepstudio.h와 OpenMP 병렬 검사 예제](../dinov2_openvino/README.ko.md)를 사용하세요.
+
 암호화 모델은 [암호화 예제](../../ENCRYPTED_MODELS.md)를 따른다. `encrypted.cpp`는
 `.dvsenc` 로드·복호화·준비 추론 후 같은 `InferEvision()` / `InferBW8()`을 사용한다.
 
