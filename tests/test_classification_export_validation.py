@@ -132,7 +132,7 @@ def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, 
     }
     assert report["selected"]["max_logit_error"] > .019
     assert report["selected"]["max_probability_error"] < .001
-    config = json.loads(output.with_suffix(".json").read_text())
+    config = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
     assert config["export"]["verification_policy"] == "classification_dataset_v1"
     assert config["export"]["compute_precision"] == "float32"
     assert "verification_tolerance" not in config["export"]
@@ -416,7 +416,7 @@ def test_real_corpus_uniform_probe_and_spatial_recovery(tmp_path, monkeypatch, f
         assert report["selected"]["graph"] == expected_graph
         excluded = [row for row in report["attempts"] if not row["passed"]]
         assert excluded and all(row["checking"] == "uint8_center" and row["real_images_checked"] == 1 for row in excluded)
-    config = json.loads((tmp_path/"model.json").read_text())
+    config = json.loads((tmp_path/"model.json").read_text(encoding="utf-8"))
     expected_precision = "mixed_float32_float64" if failure == "needs_mixed" else "float32"
     assert config["export"]["compute_precision"] == expected_precision
 

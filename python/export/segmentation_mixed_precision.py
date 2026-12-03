@@ -146,7 +146,7 @@ def _timing(session, inputs, config, iterations=30, warmup=5):
 
 def _validate_data(work):
     """Reject copied/overlapping splits, shape errors, stale manifests and NaNs."""
-    manifest = json.loads((work/"data/manifest.json").read_text())
+    manifest = json.loads((work/"data/manifest.json").read_text(encoding="utf-8"))
     seen = set()
     for split, row in manifest["splits"].items():
         with np.load(work/"data"/f"{split}.npz") as data:
@@ -194,7 +194,7 @@ def optimize(work, threads=4):
                 "weights":"int8", "per_channel":True, "op_types":list(HEAVY_OPS),
                 "calibration_op_types":[*HEAVY_OPS, *BRIDGES]}
     provenance = out/"provenance.json"
-    if provenance.exists() and json.loads(provenance.read_text()) != settings:
+    if provenance.exists() and json.loads(provenance.read_text(encoding="utf-8")) != settings:
         raise ValueError("Stale mixed_precision folder: model/data/runtime/settings changed; use a new work folder")
     _save(provenance, settings)
     prepared = out/"prepared.onnx"
@@ -245,7 +245,7 @@ def optimize(work, threads=4):
         raise ValueError("FP32 reference does not detect every foreground class; train before optimizing")
     del session; gc.collect()
     rows_path = out/"sensitivity.json"
-    rows = json.loads(rows_path.read_text()) if rows_path.exists() else []
+    rows = json.loads(rows_path.read_text(encoding="utf-8")) if rows_path.exists() else []
     completed = {r["node"] for r in rows}
     all_path = out/"all_int8.onnx"
     if not all_path.exists():
@@ -290,10 +290,10 @@ def evaluate_experiment(work, threads=4, iterations=30):
     import subprocess
     import onnxruntime as ort
     work = Path(work); data_manifest = _validate_data(work)
-    config = json.loads((work/"model.json").read_text())
+    config = json.loads((work/"model.json").read_text(encoding="utf-8"))
     out = work/"mixed_precision"
-    policies = json.loads((out/"policies.json").read_text())
-    provenance = json.loads((out/"provenance.json").read_text())
+    policies = json.loads((out/"policies.json").read_text(encoding="utf-8"))
+    provenance = json.loads((out/"provenance.json").read_text(encoding="utf-8"))
     for path, key in [(work/config["model_path"], "source_sha256"),
                       (work/"data/calibration.npz", "calibration_sha256"),
                       (work/"data/selection.npz", "selection_sha256"),

@@ -22,7 +22,7 @@ def main():
         stage = Path(directory)
         (stage / "test.onnx").write_bytes((assets / "test.onnx").read_bytes())
         for index in range(1, 5):
-            config = json.loads((assets / "test.json").read_text())
+            config = json.loads((assets / "test.json").read_text(encoding="utf-8"))
             config["model_version"] = f"20261126_010000_{index:06d}"
             config["class_names"] = [f"white_v{index}", f"other_v{index}"]
             manifest = stage / "test.json"
