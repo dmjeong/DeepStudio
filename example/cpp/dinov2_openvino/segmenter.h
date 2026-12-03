@@ -145,6 +145,21 @@ class Segmenter {
             throw std::invalid_argument("Tile model must output full-resolution logits");
     }
 
+    // Run one model-sized BW8-equivalent mid-gray input before a shadow model goes live.
+    // This also works for exports that expect a specific camera crop or full-size tray.
+    void Warmup() const {
+        auto lease = net_->Acquire();
+        auto &request = lease.Get();
+        float *input = request.Input();
+        const size_t plane = input_.Area();
+        for (int c = 0; c < channels_; ++c)
+            std::fill_n(input + c * plane, plane, lut_[c][128]);
+        const float *output = request.Run();
+        const size_t count = static_cast<size_t>(net_->out_w) * net_->out_h * classes_;
+        if (!std::all_of(output, output + count, [](float value) { return std::isfinite(value); }))
+            throw std::runtime_error("Nonfinite segmentation output during warmup");
+    }
+
     template<class BW8Image> Result InferEvision(BW8Image &roi) const {
         if (roi.GetBitsPerPixel() != 8 || roi.GetColPitch() != 1)
             throw std::invalid_argument("InferEvision requires BW8");

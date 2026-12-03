@@ -22,16 +22,16 @@ inline bool ControlCharacter(const std::string& text) {
 inline void ParseFilename(Spec& spec) {
     // Filename only, not a path. Dates are 2000..2099 in one agreed timezone.
     const auto& name = spec.name;
-    const std::string extension = ".dvsenc";
+    const std::string extension = spec.task == "segment" ? ".json" : ".dvsenc";
     if (name.size() <= extension.size() || name.find_first_of("/\\:*?\"<>|") != std::string::npos
             || ControlCharacter(name) || name.substr(name.size() - extension.size()) != extension)
-        throw std::invalid_argument("name must be a .dvsenc filename, not a path");
+        throw std::invalid_argument("Expected a model filename ending in " + extension + " with no path components");
     const auto stem = name.substr(0, name.size() - extension.size());
     const auto time_start = stem.rfind('_');
     const auto date_start = time_start == std::string::npos || time_start == 0
         ? std::string::npos : stem.rfind('_', time_start - 1);
     if (date_start == std::string::npos || date_start == 0)
-        throw std::invalid_argument("Expected filename like sevision_ai_261126_16H.dvsenc or sevision_ai_261126_163025.dvsenc");
+        throw std::invalid_argument("Expected a dated model filename, for example model_261126_16H" + extension);
     const auto date = stem.substr(date_start + 1, time_start - date_start - 1);
     auto time = stem.substr(time_start + 1);
     if (time.size() == 3 && time.back() == 'H') time = time.substr(0, 2) + "0000";
@@ -43,7 +43,7 @@ inline void ParseFilename(Spec& spec) {
     spec.family = stem.substr(0, date_start);
 }
 
-inline Specs Read(const std::filesystem::path& csv) {
+inline Specs Read(const std::filesystem::path& csv, bool allow_segmentation = false) {
     std::ifstream stream(csv, std::ios::binary | std::ios::ate);
     if (!stream) throw std::runtime_error("Cannot open model CSV: " + csv.u8string());
     const auto length = stream.tellg();
@@ -76,8 +76,9 @@ inline Specs Read(const std::filesystem::path& csv) {
         spec.name = row[columns.at("name")];
         if (spec.camtype.empty() || ControlCharacter(spec.camtype))
             throw std::invalid_argument("Invalid camtype");
-        if (spec.task != "classify")
-            throw std::invalid_argument("This BW8 manager supports task=classify only");
+        if (spec.task != "classify" && !(allow_segmentation && spec.task == "segment"))
+            throw std::invalid_argument(allow_segmentation ? "Expected task=classify or task=segment"
+                                                           : "This BW8 manager supports task=classify only");
         ParseFilename(spec);
         if (!result.emplace(spec.index, spec).second) throw std::invalid_argument("Duplicate CSV index");
     }

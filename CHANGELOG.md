@@ -1,3 +1,7 @@
+# 33.60 — CSeVision 분류·분할 모델 CSV 교체 (+0.1)
+
+- 기존 검사 프로그램에서 CSV 한 장으로 분류와 분할 모델을 불러오고 교체합니다. 트레이 검사를 시작할 때 확보한 모델은 해당 트레이의 마지막 ROI까지 사용합니다. [적용할 파일과 호출 위치](sample_data/SEG_CPP.md)
+
 # 33.50 — C++ 분류·분할 병렬 추론 (+0.1)
 
 - `deepstudio.h`에서 `Deepstudio::cls`와 `Deepstudio::seg`를 함께 사용합니다. 분할 모델 하나로 여러 ROI를 동시에 검사할 수 있습니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)

@@ -31,4 +31,25 @@ if(DEEPSTUDIO_TEST_KIT)
     target_include_directories(deepstudio_parallel PRIVATE "${DEEPSTUDIO_TEST_KIT}/include")
     target_link_libraries(deepstudio_parallel PRIVATE "${DEEPSTUDIO_TEST_KIT}/lib/onnxruntime.lib")
     target_compile_options(deepstudio_parallel PRIVATE /utf-8 /openmp /Zc:noexceptTypes /Zc:__cplusplus /DNOMINMAX)
+
+    # Match the inspection application's onnx/include layout. Keep the staged kit
+    # off this include path so a missing flat header cannot resolve via with_evision/.
+    set(flat_include "${CMAKE_CURRENT_BINARY_DIR}/sevision-consumer/onnx/include")
+    set(cpp_source "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    set(repo "${cpp_source}/../..")
+    foreach(header deepstudio.h model_crypto.h with_evision/classifier.h with_evision/bw8_preprocess.h
+                   with_evision/csv_model_manager.h with_evision/csv_model_watcher.h)
+        get_filename_component(name "${header}" NAME)
+        configure_file("${cpp_source}/${header}" "${flat_include}/${name}" COPYONLY)
+    endforeach()
+    foreach(header segmenter.h seg_openvino.h seg_pixels.h evision_inspection.h)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${header}" "${flat_include}/dinov2_openvino/${header}" COPYONLY)
+    endforeach()
+    file(GLOB ort_headers "${DEEPSTUDIO_TEST_KIT}/include/onnxruntime*")
+    file(COPY ${ort_headers} "${DEEPSTUDIO_TEST_KIT}/include/openvino" "${DEEPSTUDIO_TEST_KIT}/include/nlohmann"
+         DESTINATION "${flat_include}")
+    add_executable(sevision_reload "${repo}/sample_data/ex.cpp" "${repo}/tests/native/sevision_reload.cpp")
+    target_include_directories(sevision_reload PRIVATE "${repo}/sample_data" "${flat_include}")
+    target_link_libraries(sevision_reload PRIVATE "${DEEPSTUDIO_TEST_KIT}/lib/onnxruntime.lib")
+    target_compile_options(sevision_reload PRIVATE /utf-8 /openmp /Zc:noexceptTypes /Zc:__cplusplus /DNOMINMAX)
 endif()
