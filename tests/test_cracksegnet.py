@@ -14,9 +14,9 @@ sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui"), str(ROOT)]
 torch = pytest.importorskip("torch")
 ort = pytest.importorskip("onnxruntime")
 ort.disable_telemetry_events()
-from builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
-from cracksegnet import DeformConv2d, LocalGraphAttention
-from onnx_session import cpu_session_options
+from models.builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
+from models.cracksegnet import DeformConv2d, LocalGraphAttention
+from runtime.onnx_session import cpu_session_options
 
 
 @pytest.fixture(autouse=True)
@@ -107,7 +107,8 @@ def test_ui_training_modes_catalog_and_packaging(tmp_path):
         assert training_capabilities("segment", "builtin_scratch", model_id="cracksegnet")["patch_training"]
         entry = next(m for m in build_catalog()["models"] if m["model_id"] == "cracksegnet")
         assert not entry["pretrained_asset"]
-        assert "cracksegnet" in (ROOT / "gui/build_exe.py").read_text()
+        from gui.build_exe import engine_hidden_imports
+        assert "models.cracksegnet" in engine_hidden_imports(ROOT / "python")
     finally:
         widget.deleteLater()
         app.processEvents()
@@ -115,7 +116,7 @@ def test_ui_training_modes_catalog_and_packaging(tmp_path):
 
 @pytest.mark.parametrize("teacher_id,student_id", [("unet_lite", "cracksegnet"), ("cracksegnet", "unet_lite")])
 def test_can_be_teacher_or_student(tmp_path, teacher_id, student_id):
-    from segmentation_distillation import SegmentationDistiller
+    from train.segmentation_distillation import SegmentationDistiller
     teacher = build_builtin_model(teacher_id, 3, 3).eval()
     path = tmp_path / "teacher.pt"
     torch.save(make_builtin_checkpoint(teacher_id, teacher, num_classes=3, input_size=64,
@@ -136,7 +137,7 @@ def test_can_be_teacher_or_student(tmp_path, teacher_id, student_id):
 
 @pytest.mark.parametrize("channels,size", [(1, (256, 256)), (3, (257, 385))])
 def test_deployment_at_full_and_odd_window_sizes(tmp_path, channels, size):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     model = build_builtin_model("cracksegnet", 3, channels).eval()
     source = tmp_path / "model.pt"
     torch.save(make_builtin_checkpoint("cracksegnet", model, num_classes=3, in_channels=channels,
@@ -182,11 +183,11 @@ def dataset(root):
 
 
 def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
-    from train_builtin import train_builtin
-    from export_onnx import export_checkpoint, deployment_preview
-    from quantize_onnx import quantize_segment, preprocess
+    from train.train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint, deployment_preview
+    from export.quantize_onnx import quantize_segment, preprocess
     from core.segment_defects import save_model_rules
-    from model_crypto import create_key, read_key, encrypt_config
+    from export.model_crypto import create_key, read_key, encrypt_config
     import cv2
     import onnx
 
@@ -303,7 +304,7 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
     if image_probe:
         for config in (exported.with_suffix(".json"), fp16_path.with_suffix(".json"), int8_config,
                        tiled.with_suffix(".json")):
-            from dense_deployment import predict_dense_maps
+            from runtime.dense_deployment import predict_dense_maps
             config_data = json.loads(config.read_text())
             expected_session = ort.InferenceSession(str(config.parent / config_data["model_path"]),
                                                     cpu_session_options(num_threads=1))

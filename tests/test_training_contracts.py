@@ -83,8 +83,8 @@ def dataset_namespace():
              "_loader_runtime_options", "create_classification_loaders",
              "create_anomaly_loaders", "resize_label_mask"}
     from collections import OrderedDict
-    from opencv_preprocess import read_image, resize
-    return source_objects("python/dataset.py", names, {
+    from dataset.opencv_preprocess import read_image, resize
+    return source_objects("python/dataset/loaders.py", names, {
         "read_image": read_image, "resize": resize, "OrderedDict": OrderedDict,
         "os": os, "random": random, "np": np, "Image": Image, "Dataset": object,
         "DataLoader": Loader, "torch": torch, "T": SimpleNamespace(functional=tensor_ops),
@@ -304,7 +304,7 @@ class MetadataAndAdapters(unittest.TestCase):
         worker = SimpleNamespace(signals=SimpleNamespace(log_message=SimpleNamespace(emit=lambda *a: None)))
         cfg = SimpleNamespace(input_size=64, batch_size=2, in_channels=1)
         data = SimpleNamespace(root="data", val_split=.35, class_names=[], num_classes=7)
-        with patch.dict(sys.modules, {"dataset": module}):
+        with patch.dict(sys.modules, {"dataset.loaders": module}):
             fn(worker, "classify", data, cfg)
             self.assertEqual(captured["val_split"], .35)
             self.assertEqual(data.num_classes, 2)
@@ -316,7 +316,7 @@ class MetadataAndAdapters(unittest.TestCase):
             self.assertEqual(captured["val_split"], .35)
 
     def test_checkpoint_contains_restore_and_grayscale_preprocessing(self):
-        spec = importlib.util.spec_from_file_location("contract_checkpoint", ROOT / "python/checkpoint.py")
+        spec = importlib.util.spec_from_file_location("contract_checkpoint", ROOT / "python/train/checkpoint.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         result = module.make_checkpoint_metadata("anomaly", 2, ["good", "defect"], (64, 96), 1,
@@ -341,7 +341,7 @@ class TrainingOrchestration(unittest.TestCase):
     def run_fake_training(self, task, val_scores, *, loss_pairs=None, events=None,
                           fail_best_save=False):
         from datetime import datetime
-        spec = importlib.util.spec_from_file_location("contract_checkpoint_run", ROOT / "python/checkpoint.py")
+        spec = importlib.util.spec_from_file_location("contract_checkpoint_run", ROOT / "python/train/checkpoint.py")
         checkpoint = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(checkpoint)
         temp = tempfile.TemporaryDirectory()

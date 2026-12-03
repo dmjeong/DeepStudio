@@ -1,5 +1,5 @@
 // Fixed training-size dense inference; all workspaces are local to this call.
-// Schema 8 matches python/dense_deployment.py. No session mutation/downloads.
+// Schema 8 matches python/runtime/dense_deployment.py. No session mutation/downloads.
 #pragma once
 
 namespace {

@@ -17,9 +17,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "gui"), str(ROOT)]
+sys.path[:0] = [str(ROOT / "gui"), str(ROOT / "python"), str(ROOT)]
 from core.project import ProjectManager
-from core.segmentation_synthesis_store import SynthesisStore
+from gen.segmentation_synthesis_store import SynthesisStore
 
 CLASSES = ["background", "crack", "foreign material", "shift", "double", "flip"]
 

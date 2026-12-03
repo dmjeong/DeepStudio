@@ -1,3 +1,8 @@
+# 33.38 — Python 엔진과 ONNX 배포 예제 정리
+
+- 데이터셋·모델·학습·내보내기·추론·데이터 생성·VLM을 기능별 패키지로 나눴습니다. 기존 공개 학습·내보내기 명령과 모델 클래스 경로를 유지합니다. [Python 코드 안내](python/README.md)
+- 새 내장 모델 등록부터 배포 검증까지의 절차와 태스크별 C++·C# 예제를 정리했습니다. [모델 추가](docs/ADDING_A_MODEL.ko.md) · [ONNX 배포 예제](example/onnx/README.md)
+
 # 33.37 — VLM 세 모델 비교 (+1.0)
 
 - 같은 시험 사진으로 Ministral Instruct Q8, Ministral Reasoning Q8, Inkling 2 Mini Q2_K의 판정, 미검·오검, 응답 시간과 GPU 메모리를 비교합니다. [사용 안내](docs/VLM_REVIEW.md#세-모델-비교)

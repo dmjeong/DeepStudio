@@ -38,7 +38,7 @@ AES-256-GCM ciphertext + tag (16 bytes). 매 암호화마다 새 nonce를 생성
 
 - GUI와 웹 내보내기에서 암호화와 새 키 생성을 제공한다. 프로젝트를 바꾸면 이전
   키 선택을 해제한다. 키 생성은 기존 파일을 덮어쓰지 않고 웹 응답에도 키 바이트를 반환하지 않는다.
-- `python/model_crypto.py`가 기존 export 결과를 포장한다. EfficientNet, built-in,
+- `python/export/model_crypto.py`가 기존 export 결과를 포장한다. EfficientNet, built-in,
   LibreYOLO, Re-DETR, PatchCore 및 공식 SAM2 export가 같은 경로를 사용한다.
 - C++ `model_crypto.h` → 기존 `VisionInference` / `Sam2Inference` 메모리 초기화,
   C ABI `dv_create_session_encrypted`, C# `VisionSession.OpenEncrypted`로 연결했다.

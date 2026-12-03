@@ -7,13 +7,13 @@ import numpy as np
 import pytest
 import torch
 
-import export_onnx
-from classification_export_validation import (
+from export import export_onnx
+from export.classification_export_validation import (
     SYNTHETIC_POLICY, classification_image_probe, synthetic_classification_probes,
     compare_classification, collect_image_corpus,
 )
-from checkpoint import make_checkpoint_metadata
-from efficientnet import EfficientNet
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet import EfficientNet
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +57,7 @@ def test_wrong_rank_confidence_boundary_or_nonfinite_never_pass(ref, out):
 @pytest.mark.parametrize("corrupt", [False, True, "actual_image", "second_image", "confidence"])
 def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, corrupt):
     import onnxruntime as ort
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     names = ["a", "b"]
     data = tmp_path / "images"
     for index, name in enumerate(names):
@@ -106,7 +106,7 @@ def test_real_images_choose_fp32_and_reload_or_preserve_existing_file(tmp_path, 
 
     with patch.object(export_onnx, "export_to_onnx", side_effect=altered_export), \
             patch.object(ort, "InferenceSession", side_effect=session_factory), \
-            patch("efficientnet_precision.prepare_precision_export", side_effect=AssertionError("FP64 must not run")):
+            patch("export.efficientnet_precision.prepare_precision_export", side_effect=AssertionError("FP64 must not run")):
         if corrupt:
             with pytest.raises(ValueError, match="통과한 FP32 후보가 없습니다"):
                 export_onnx.export_checkpoint(source, output, validation_dir=data, log=lambda _: None)
@@ -167,9 +167,9 @@ def test_no_automatic_whole_fp64_export(tmp_path):
     source = tmp_path / "model.pt"
     torch.save(checkpoint, source)
     with patch.object(export_onnx, "verify_onnx", side_effect=ValueError("mismatch")), \
-            patch("classification_export_validation.export_validated_synthetic_fp32",
+            patch("export.classification_export_validation.export_validated_synthetic_fp32",
                   side_effect=ValueError("decision mismatch")), \
-            patch("efficientnet_precision.prepare_precision_export", side_effect=AssertionError("must not run")) as precision:
+            patch("export.efficientnet_precision.prepare_precision_export", side_effect=AssertionError("must not run")) as precision:
         with pytest.raises(ValueError, match="모두 ONNX 검증 실패"):
             export_onnx.export_checkpoint(source, tmp_path / "model.onnx", log=lambda _: None)
         precision.assert_not_called()
@@ -177,7 +177,7 @@ def test_no_automatic_whole_fp64_export(tmp_path):
 
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_synthetic_policy_exports_only_if_decisions_match(tmp_path, corrupt):
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     names = ["a", "b"]
     model = EfficientNet(num_classes=2).eval()
     with torch.no_grad():
@@ -287,7 +287,7 @@ def test_old_rgb_gaussian_probe_contains_impossible_pixels():
 
 
 def test_rgb_100_export_checks_real_onnx_with_bounded_inputs(tmp_path):
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     model = EfficientNet("efficientnet_b0", 4, 3).eval()
     checkpoint = make_checkpoint_metadata("classify", 4, ["a", "b", "c", "d"], (100, 100), 3)
     checkpoint.update(engine="efficientnet", model_config=model.checkpoint_config(),
@@ -350,7 +350,7 @@ def test_web_export_worker_rejects_missing_validation_corpus(tmp_path):
 
 def test_large_uniform_input_pooling_matches_pytorch_after_separable_reduction(tmp_path):
     import onnxruntime as ort
-    from efficientnet import _SpatialMeanFP32
+    from models.efficientnet import _SpatialMeanFP32
     # First SE grid of the reported 1500 x 3450 RGB input (ceil/2).
     x = torch.tensor([.1234567, 1.17603, -.87632]).view(1, 3, 1, 1).expand(1, 3, 750, 1725).contiguous()
     expected = torch.nn.functional.adaptive_avg_pool2d(x, 1).numpy()
@@ -425,8 +425,8 @@ def test_real_corpus_uniform_probe_and_spatial_recovery(tmp_path, monkeypatch, f
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 def test_block_spatial_mean_preserves_tail_and_dynamic_batch_in_ort(tmp_path, size, dtype):
     import onnxruntime as ort
-    from efficientnet import _BlockSpatialMean
-    from onnx_session import cpu_session_options
+    from models.efficientnet import _BlockSpatialMean
+    from runtime.onnx_session import cpu_session_options
     x = torch.randn(2, 3, *size, generator=torch.Generator().manual_seed(23))
     x[:, :, -1, -1] = 4.
     path = tmp_path / "mean.onnx"

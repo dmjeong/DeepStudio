@@ -13,11 +13,11 @@ pytest.importorskip("onnxruntime.quantization")
 
 
 def test_detection_int8_compares_real_decisions_and_preserves_output_on_failure(tmp_path, monkeypatch):
-    from export_onnx import create_inference_config, export_to_onnx
-    from model_crypto import create_key, encrypt_config, read_key
-    from native_detection import preprocessing_contract
-    from native_patches import patch_contract
-    from quantize_onnx import quantize_segment
+    from export.export_onnx import create_inference_config, export_to_onnx
+    from export.model_crypto import create_key, encrypt_config, read_key
+    from models.native_detection import preprocessing_contract
+    from dataset.native_patches import patch_contract
+    from export.quantize_onnx import quantize_segment
 
     class DetectionModel(torch.nn.Module):
         def __init__(self):
@@ -78,8 +78,8 @@ def test_detection_int8_compares_real_decisions_and_preserves_output_on_failure(
         assert len(expected) == 4
         assert run([sealed, image, key_path]) == expected
 
-    from quantize_dense import compare_detection_sessions
-    import quantize_dense
+    from export.quantize_dense import compare_detection_sessions
+    from export import quantize_dense
 
     def changed(*args):
         report = compare_detection_sessions(*args)
@@ -93,7 +93,7 @@ def test_detection_int8_compares_real_decisions_and_preserves_output_on_failure(
     assert output.read_bytes() == config_before
     assert output.with_suffix(".onnx").read_bytes() == onnx_before
 
-    from precision_benchmark import benchmark_precisions, parse_thread_counts
+    from export.precision_benchmark import benchmark_precisions, parse_thread_counts
 
     source_before = source.read_bytes()
     counts = parse_thread_counts("1, 2, 1")

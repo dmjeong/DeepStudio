@@ -41,7 +41,7 @@ class PrecisionBenchmarkWorker(QThread):
             self.row_ready.emit(row)
 
         try:
-            from precision_benchmark import run_desktop_benchmark
+            from export.precision_benchmark import run_desktop_benchmark
 
             with TemporaryDirectory(prefix="dvs-cpu-compare-") as workspace:
                 run_desktop_benchmark(self.options, workspace, log=self.progress.emit,
@@ -59,7 +59,7 @@ class PrecisionBenchmarkWorker(QThread):
         else:
             state = "측정 완료"
         try:
-            from precision_report import save_report
+            from export.precision_report import save_report
             report = save_report(self.report_source, rows, self.options, state)
             self.report_saved.emit(str(report))
         except Exception as exc:
@@ -150,7 +150,7 @@ class PrecisionBenchmarkDialog(QDialog):
         self.warmup = self._count(counts, "워밍업", 0, 20, 2)
         counts.addStretch()
         form.addRow("측정 설정", counts)
-        from precision_benchmark import DEFAULT_STAGE_TIMEOUT
+        from export.precision_benchmark import DEFAULT_STAGE_TIMEOUT
 
         self.stage_timeout = NoWheelSpinBox()
         self.stage_timeout.setRange(5, 600)
@@ -220,7 +220,7 @@ class PrecisionBenchmarkDialog(QDialog):
         layout.addLayout(controls)
 
     def _update_supported_task(self):
-        from benchmark_ramp import supports_ramp
+        from export.benchmark_ramp import supports_ramp
 
         task = self.project_task
         supported = True if task == "classify" else self.semantic_project
@@ -285,7 +285,7 @@ class PrecisionBenchmarkDialog(QDialog):
         if self.worker is not None:
             return
         try:
-            from precision_benchmark import parse_thread_counts
+            from export.precision_benchmark import parse_thread_counts
 
             thread_counts = parse_thread_counts(self.threads.text())
             fp32_path = self.fp32.text().strip()

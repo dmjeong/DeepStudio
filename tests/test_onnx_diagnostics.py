@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 import torch
 
-from efficientnet import EfficientNet
-from export_onnx import export_to_onnx
-from onnx_diagnostics import comparison, conclusion, diagnose_efficientnet, diagnose_stage_operators
+from models.efficientnet import EfficientNet
+from export.export_onnx import export_to_onnx
+from export.onnx_diagnostics import comparison, conclusion, diagnose_efficientnet, diagnose_stage_operators
 
 
 @pytest.fixture(autouse=True)

@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     import cv2
     import numpy as np
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     runtime = OnnxClassifier(args.config, num_threads=1)
     cfg = runtime.config
     crop = cfg["preprocessing"].get("center_crop") or {}

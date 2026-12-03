@@ -20,9 +20,9 @@ REGION = (96, 64)
 
 def _model(tmp_path, name, classes, scale, bright_class, dark_class):
     """밝은 점·어두운 점을 몇 번 학습한 초경량 U-Net (test_cpp_segment_rules와 같은 방식)."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
-    from dataset import scale_image, scaled_size
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
+    from dataset.loaders import scale_image, scaled_size
     from test_cpp_segment_rules import _pixels
     torch.manual_seed(len(name))
     model = build_builtin_model("unet_lite", len(classes), 3).eval()
@@ -57,7 +57,7 @@ def models(tmp_path):
 
 
 def test_merged_model_keeps_surface_over_state_and_carries_both_rule_sets(tmp_path, models):
-    from merge_segmenters import export_merged
+    from export.merge_segmenters import export_merged
     from core.segment_defects import save_model_rules
     a, b = models
     save_model_rules(a, {"min_area": 4, "min_score": 0.5})
@@ -75,7 +75,7 @@ def test_merged_model_keeps_surface_over_state_and_carries_both_rule_sets(tmp_pa
 
 
 def test_merging_refuses_overlapping_class_names_and_non_patch_models(tmp_path, models):
-    from merge_segmenters import export_merged
+    from export.merge_segmenters import export_merged
     a, _ = models
     with pytest.raises(ValueError, match="겹칩니다"):
         export_merged(a, a, tmp_path / "m.onnx", log=lambda _m: None)
@@ -83,7 +83,7 @@ def test_merging_refuses_overlapping_class_names_and_non_patch_models(tmp_path, 
 
 @pytest.mark.skipif(not PROBE, reason="SEGMENT_PROBE(C++ segment_probe 경로)가 없습니다")
 def test_cpp_merged_mask_equals_running_both_models_on_the_desktop(tmp_path, models):
-    from merge_segmenters import export_merged
+    from export.merge_segmenters import export_merged
     from core.segment_defects import upsample_labels
     from test_cpp_segment_rules import _image
     a, b = models
@@ -96,8 +96,8 @@ def test_cpp_merged_mask_equals_running_both_models_on_the_desktop(tmp_path, mod
 
     def labels(checkpoint):
         """데스크톱 엔진의 '판정 영역 한 번에'와 같은 계산 (축소 → 정규화 → 32 배수 채움 → 자르기 → nearest 확대)."""
-        from builtin_models import load_builtin_checkpoint
-        from dataset import scale_image, scaled_size
+        from models.builtin_models import load_builtin_checkpoint
+        from dataset.loaders import scale_image, scaled_size
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
         model, scale = load_builtin_checkpoint(payload), payload["tiling"]["scale"]
         pixels = np.asarray(Image.open(image).convert("RGB"))

@@ -18,7 +18,7 @@ pytest.importorskip("cv2")
 @pytest.mark.parametrize("task,model_id", [("classify", "resnet18"), ("segment", "unet_lite")])
 @pytest.mark.parametrize("requested,effective", [(False, False), (True, False), (True, True)])
 def test_builtin_worker_reports_requested_and_applied_amp(tmp_path, monkeypatch, task, model_id, requested, effective):
-    import train_builtin as training
+    from train import train_builtin as training
     from core.project import ProjectManager
     from webapp.worker import _train_builtin_project
 
@@ -56,7 +56,7 @@ def test_builtin_worker_reports_requested_and_applied_amp(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
 def test_original_size_builtin_epoch_applies_amp_only_on_supported_cuda(tmp_path, monkeypatch, device):
-    import train_builtin as training
+    from train import train_builtin as training
 
     use_cuda = device.startswith("cuda")
     if use_cuda and (not torch.cuda.is_available() or torch.cuda.get_device_capability(0)[0] < 7):
@@ -116,8 +116,8 @@ def test_original_size_builtin_epoch_applies_amp_only_on_supported_cuda(tmp_path
 @pytest.mark.parametrize("task", ["classify", "segment"])
 def test_epoch_with_scaler_updates_weights_and_grows_scale(task):
     """Use PyTorch's CPU FP16 kernels to exercise scaled updates in CPU CI."""
-    from segmentation_loss import SegmentationLoss
-    from train_builtin import _classification_epoch, _segmentation_epoch
+    from train.segmentation_loss import SegmentationLoss
+    from train.train_builtin import _classification_epoch, _segmentation_epoch
 
     try:
         scaler = torch.amp.GradScaler("cpu", init_scale=16, growth_interval=1)

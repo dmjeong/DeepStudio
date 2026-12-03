@@ -9,8 +9,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
-from opencv_preprocess import resize_contract, require_resume_contract, resize, center_crop, convert_channels, read_rgb
-from checkpoint import make_checkpoint_metadata
+from dataset.opencv_preprocess import resize_contract, require_resume_contract, resize, center_crop, convert_channels, read_rgb
+from train.checkpoint import make_checkpoint_metadata
 
 CV_AVAILABLE = bool(importlib.util.find_spec("cv2"))
 

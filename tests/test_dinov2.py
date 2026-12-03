@@ -29,7 +29,7 @@ def test_registry_lists_dinov2_on_the_desktop_only():
     assert registry.get("dinov2_vits14_cls").display_name == "DINOv2 ViT-S/14"
     assert set(DINO_IDS) <= BUILTIN_ADAPTER_IDS
     # Keep the existing main model ID distinct from the new decoder/checkpoint layout.
-    from builtin_models import BUILTIN_MODEL_SPECS
+    from models.builtin_models import BUILTIN_MODEL_SPECS
     assert "dinov2_vits14" in BUILTIN_MODEL_SPECS and "dinov2_vits14" in desktop
     assert training_capabilities("segment", "builtin_finetune", model_id="dinov2_vits14_seg")["engine"] == "builtin"
 
@@ -37,7 +37,7 @@ def test_registry_lists_dinov2_on_the_desktop_only():
 @pytest.mark.parametrize("model_id", DINO_IDS)
 @pytest.mark.parametrize("channels", [1, 3])
 def test_models_accept_any_size_and_keep_the_output_size(model_id, channels):
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     torch.manual_seed(0)
     model = build_builtin_model(model_id, 3, channels).eval()  # 가중치 없이 (구조만)
     assert model.global_attention and model.backbone_lr_scale == .1
@@ -49,7 +49,7 @@ def test_models_accept_any_size_and_keep_the_output_size(model_id, channels):
 
 
 def test_classifier_exposes_a_patch_map_for_gradcam():
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     model = build_builtin_model("dinov2_vits14_cls", 2, 3).eval()
     seen = []
     model.get_submodule(model.gradcam_target_layer).register_forward_hook(lambda _m, _i, out: seen.append(out.shape))
@@ -59,7 +59,7 @@ def test_classifier_exposes_a_patch_map_for_gradcam():
 
 def test_backbone_keeps_the_official_layout_and_position_rule(tmp_path):
     """공식 키 이름 그대로 strict 로드. 학습 격자(37×37)는 보간하지 않고, 다른 격자만 보간한다."""
-    from dinov2 import PRETRAIN_GRID, VARIANTS, DinoV2ViT, load_pretrained
+    from models.dinov2 import PRETRAIN_GRID, VARIANTS, DinoV2ViT, load_pretrained
     small = DinoV2ViT(**VARIANTS["vits14"])
     names = set(small.state_dict())
     assert {"cls_token", "pos_embed", "mask_token", "patch_embed.proj.weight", "norm.weight",
@@ -75,7 +75,7 @@ def test_backbone_keeps_the_official_layout_and_position_rule(tmp_path):
 
 
 def test_weights_without_a_hash_in_the_name_are_checked_against_the_pinned_sha(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
     monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path / "bundle"))
     monkeypatch.setenv("DVS_USER_WEIGHTS_DIR", str(tmp_path / "user"))
     monkeypatch.setenv("TORCH_HOME", str(tmp_path / "torch"))
@@ -92,8 +92,8 @@ def test_weights_without_a_hash_in_the_name_are_checked_against_the_pinned_sha(t
 
 def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path):
     """ViT 주의는 입력 전체를 본다: 패치 학습 모델은 큰 영역을 한 번에 넣지 않고 학습 크기의 타일로 추론한다."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
     model = build_builtin_model("dinov2_vits14_seg", 2, 1).eval()
     checkpoint = make_builtin_checkpoint("dinov2_vits14_seg", model, num_classes=2, input_size=112, in_channels=1,
@@ -111,8 +111,8 @@ def test_patch_trained_dinov2_runs_in_tiles_not_in_one_pass(tmp_path):
 def test_onnx_export_matches_pytorch(tmp_path):
     pytest.importorskip("onnxruntime")
     import onnxruntime as ort
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from export_onnx import export_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
     torch.manual_seed(0)
     model = build_builtin_model("dinov2_vits14_cls", 2, 3).eval()
     torch.save(make_builtin_checkpoint("dinov2_vits14_cls", model, num_classes=2, input_size=112, in_channels=3,
@@ -124,7 +124,7 @@ def test_onnx_export_matches_pytorch(tmp_path):
         expected = model(torch.from_numpy(x)).numpy()
     assert np.abs(session.run(None, {session.get_inputs()[0].name: x})[0] - expected).max() < 1e-4
 
-    from precision_benchmark import benchmark_precisions
+    from export.precision_benchmark import benchmark_precisions
     del model, session
     Image.fromarray(np.arange(112 * 112, dtype=np.uint8).reshape(112, 112)).save(tmp_path / "chip.png")
     rows = benchmark_precisions(tmp_path / "c.json", tmp_path, thread_counts=(1,), calibration_dir=tmp_path,
@@ -136,7 +136,7 @@ def test_onnx_export_matches_pytorch(tmp_path):
 
 def test_training_uses_a_smaller_backbone_learning_rate(tmp_path):
     """ViT 백본 lr = 학습률 × 백본 배수 × 0.1 (기본 1e-3 × 0.1 × 0.1 = 1e-5). 로그에 남긴다."""
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
     for split in ("train", "val"):
         for cls, value in (("ok", 60), ("ng", 200)):
             folder = tmp_path / "data" / split / cls
@@ -173,7 +173,7 @@ def test_training_page_offers_dinov2_for_segmentation(tmp_path):
 def test_desktop_segmentation_log_reports_defect_iou_and_all_background(tmp_path):
     """mIoU는 배경을 포함해(전부 배경이어도 3클래스 0.33) 결함을 못 찾는 상태가 안 보였다.
     데스크톱 학습(class_report)만 결함 클래스별 IoU와 '전부 배경' 경고를 로그에 남긴다. 기본(웹)은 그대로."""
-    from train_builtin import _class_report, _collapse_help, train_builtin
+    from train.train_builtin import _class_report, _collapse_help, train_builtin
     line, collapsed = _class_report({"iou": [.99, 0.0, 0.0], "predicted": [100, 0, 0], "truth": [90, 5, 5]},
                                     ["background", "scratch", "dot"])
     assert collapsed and "scratch 0.000 · dot 0.000" in line and "전부 배경" in line
@@ -206,7 +206,7 @@ def test_desktop_segmentation_log_reports_defect_iou_and_all_background(tmp_path
 
 
 def test_collapse_log_counts_augmented_training_and_validation_predictions_separately(tmp_path, monkeypatch):
-    import train_builtin as trainer
+    from train import train_builtin as trainer
 
     class FixedPrediction(torch.nn.Module):
         def __init__(self):

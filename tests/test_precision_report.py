@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from precision_report import render_report, save_report
+from export.precision_report import render_report, save_report
 
 
 def test_offline_report_compares_matching_rows_and_escapes_labels(tmp_path):

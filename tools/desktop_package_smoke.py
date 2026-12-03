@@ -70,8 +70,8 @@ def run(output, *, require_cuda_runtime=True):
     from PySide6.QtCore import QTimer, Qt
     from PIL import Image
     import torch
-    from efficientnet import EfficientNet
-    from checkpoint import make_checkpoint_metadata
+    from models.efficientnet import EfficientNet
+    from train.checkpoint import make_checkpoint_metadata
     from core.project import ProjectManager
     from core.desktop_jobs import desktop_manager, PersistentInferenceCache
     from webapp.storage import read_json, write_json
@@ -85,14 +85,24 @@ def run(output, *, require_cuda_runtime=True):
     QMessageBox.critical = failed_dialog
     stage("imports_ready")
     import importlib
-    runtime_modules = ("timm", "scipy", "safetensors", "model_dependencies", "segmentation_models",
-                       "modern_segmentation", "cracksegnet", "eomt", "dinomaly", "dense_deployment",
-                       "quantize_dense", "export_fp16_onnx", "benchmark_fp16", "benchmark_ramp", "classification_ramp", "ramp_blocks",
-                       "segmentation_mixed_precision", "precision_report", "precision_profile",
-                       "onnxruntime.transformers.float16", "dinov2_segmentation", "core.project_generation",
-                       "widgets.project_generation_widget")
+    from core.paths import PYTHON_DIR
+    runtime_modules = (
+        "timm", "scipy", "safetensors", "onnxruntime.transformers.float16",
+        "dataset.loaders", "models.model_dependencies", "models.segmentation_models",
+        "models.modern_segmentation", "models.cracksegnet", "models.eomt", "models.dinomaly",
+        "models.dinov2_segmentation", "runtime.dense_deployment", "runtime.onnx_session",
+        "export.quantize_dense", "export.export_fp16_onnx", "export.benchmark_fp16", "export.benchmark_ramp",
+        "export.classification_ramp", "export.ramp_blocks", "export.segmentation_mixed_precision",
+        "export.precision_report", "export.precision_profile", "gen.project_generation",
+        "widgets.project_generation_widget", "vlm.comparison",
+    )
     for module in runtime_modules:
         importlib.import_module(module)
+    # Separate Python processes execute these by path even when the GUI is frozen.
+    for script in ("runner.py", "setup_runtime.py", "intel_probe.py"):
+        path = Path(PYTHON_DIR) / "vlm" / script
+        if not path.is_file():
+            raise FileNotFoundError(path)
     stage("model_and_generation_imports_ready")
     if require_cuda_runtime:
         if not torch.version.cuda:

@@ -56,11 +56,11 @@ from core.training_engine import TrainingEngine
 from core.paths import ensure_python_path
 ensure_python_path()
 
-from model import CustomCSP
-from checkpoint import make_checkpoint_metadata
-from class_weights import class_counts, weights_from_counts, describe_class_weights
-from classification_loss import WeightedClassificationLoss
-from segmentation_loss import SegmentationLoss, pixel_class_weights
+from models.model import CustomCSP
+from train.checkpoint import make_checkpoint_metadata
+from train.class_weights import class_counts, weights_from_counts, describe_class_weights
+from train.classification_loss import WeightedClassificationLoss
+from train.segmentation_loss import SegmentationLoss, pixel_class_weights
 from core.project import ProjectData, RunRecord, ProjectManager
 from core.metrics import (
     create_metrics, TASK_METRIC_NAMES,
@@ -157,7 +157,7 @@ class TrainWorker(TrainingEngine):
             raise ValueError("모델 선택을 위한 검증 데이터 필요")
         self._distiller = None
         if task == "classify" and getattr(cfg, "teacher_checkpoint", ""):
-            from classification_distillation import ClassificationDistiller
+            from train.classification_distillation import ClassificationDistiller
             self._distiller = ClassificationDistiller(
                 cfg.teacher_checkpoint, data_cfg.class_names, cfg.in_channels, device,
                 alpha=cfg.distillation_alpha, temperature=cfg.distillation_temperature,
@@ -514,13 +514,13 @@ class TrainWorker(TrainingEngine):
         return False
 
     def _checkpoint_metadata(self):
-        from center_crop import configured_center_crop
+        from dataset.center_crop import configured_center_crop
         cfg, data, model = self.project.training, self.project.data, self.project.model
-        from checkpoint import tiling_contract
+        from train.checkpoint import tiling_contract
         patch = self.project.task == "segment" and getattr(cfg, "patch_training", False)
         region = None
         if patch:
-            from dataset import common_image_size
+            from dataset.loaders import common_image_size
             region = common_image_size(data.train_dir or Path(data.root) / "images" / "train")
             crop = configured_center_crop(cfg)
             if crop and region:
@@ -810,8 +810,8 @@ class TrainWorker(TrainingEngine):
         """
         self._dataloader_error = ""
         try:
-            from center_crop import configured_center_crop
-            from crop_dataset import prepare_crop_dataset
+            from dataset.center_crop import configured_center_crop
+            from dataset.crop_dataset import prepare_crop_dataset
             crop = configured_center_crop(cfg)
             data_root = data_cfg.root
             if crop:
@@ -819,7 +819,7 @@ class TrainWorker(TrainingEngine):
                     data_cfg.root, os.path.join(self.project.project_dir, "generated"),
                     task, crop, num_classes=data_cfg.num_classes,
                     should_stop=lambda: self._stop_requested, log=self.signals.log_message.emit)
-            from dataset import (
+            from dataset.loaders import (
                 create_classification_loaders,
                 create_segmentation_loaders,
                 create_anomaly_loaders,
@@ -841,7 +841,7 @@ class TrainWorker(TrainingEngine):
                 else tuple(size)
 
             # ── GUI 데이터 증강 설정 ──
-            #  이 값을 전달하지 않으면 dataset.py의 기본값
+            #  이 값을 전달하지 않으면 dataset/loaders.py의 기본값
             #  (좌우반전 0.5 / 회전 15° / 색상 0.2)이 항상 적용되어
             #  방향·위치로 정의되는 클래스의 학습 신호가 파괴된다.
             aug = getattr(cfg, "augmentation", None)
@@ -926,7 +926,7 @@ class TrainWorker(TrainingEngine):
                     pad_h, pad_w = self._padded_input_size
                     self.signals.log_message.emit(
                         f"  원본 크기 학습: {width}×{height} px → 모델 입력 {pad_w}×{pad_h} px (가장자리 채움)")
-                from dataset import unlabeled_message
+                from dataset.loaders import unlabeled_message
                 if unlabeled_message(*loaders):
                     self.signals.log_message.emit("  " + unlabeled_message(*loaders))
                 return loaders
@@ -1084,7 +1084,7 @@ class TrainWorker(TrainingEngine):
 
     def _training_batch_loss(self, model, images, targets, criterion, foreground_weight):
         if foreground_weight:
-            from detection import foreground_supervision_loss
+            from runtime.detection import foreground_supervision_loss
             outputs, foreground = model.forward_with_detection_foreground(images)
             return (self._compute_detection_loss(outputs, targets)
                     + foreground_weight * foreground_supervision_loss(foreground, targets))
@@ -1161,7 +1161,7 @@ class TrainWorker(TrainingEngine):
                 meter.update(preds, gt)
 
             elif task == "detect":
-                from detection import detection_metric_records
+                from runtime.detection import detection_metric_records
                 for bi in range(outputs.shape[0]):
                     predictions, ground_truth = detection_metric_records(outputs, targets, bi)
                     meter.update(predictions, ground_truth)
@@ -1264,7 +1264,7 @@ class TrainWorker(TrainingEngine):
                 meter.update(preds, gt)
 
             elif task == "detect":
-                from detection import detection_metric_records
+                from runtime.detection import detection_metric_records
                 for bi in range(outputs.shape[0]):
                     predictions, ground_truth = detection_metric_records(outputs, targets, bi)
                     meter.update(predictions, ground_truth)

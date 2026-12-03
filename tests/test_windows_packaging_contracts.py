@@ -110,6 +110,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     (app / "_internal").mkdir()
     (app / "_internal" / "python311.dll").write_bytes(b"runtime fixture")
     (examples / "README.md").write_text("example", encoding="utf-8")
+    (examples / "onnx").mkdir()
+    (examples / "onnx/README.md").write_text("task guide", encoding="utf-8")
     (examples / "assets" / "test.onnx").write_bytes(b"onnx")
     (examples / "cpp" / "CMakeLists.txt").write_text("cmake", encoding="utf-8")
     (examples / "cpp" / "main.cpp").write_text("int main() {}", encoding="utf-8")
@@ -126,6 +128,10 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "dinov2_openvino/README.ko.md", "dinov2_openvino/CMakeLists.txt", "dinov2_openvino/run.bat",
                  "dinov2_openvino/seg_pixels.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/demo_png.h",
                  "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt", "dinov2_openvino/evision_inspection.h",
+                 "segmentation_eval/README.ko.md", "segmentation_eval/CMakeLists.txt",
+                 "segmentation_eval/main.cpp", "segmentation_eval/metrics.h", "segmentation_eval/metrics_test.cpp",
+                 "segmentation_eval/build.bat", "segmentation_eval/run.bat", "segmentation_eval/paths.example.bat",
+                 "segmentation_eval/evaluation.json",
                  "dense_models/main.cpp", "dense_models/CMakeLists.txt", "dense_models/build.bat",
                  "nlohmann/json.hpp", "nlohmann/LICENSE.MIT", "nlohmann/CMakeLists.txt",
                  "with_evision/classifier.h", "with_evision/bw8_preprocess.h"):
@@ -169,6 +175,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/cpp/with_evision/csv_reload.cpp").is_file()
     assert (payload / "Examples/cpp/with_evision/CSV_MODEL_RELOAD.md").is_file()
     assert (payload / "Examples/assets/reload/model.dvsenc").read_bytes() == b"reload example"
+    assert (payload / "Examples/onnx/README.md").read_text() == "task guide"
+    assert (payload / "Examples/cpp/segmentation_eval/main.cpp").is_file()
     assert (payload / "Examples/cpp/dinov2_openvino/segmenter.h").is_file()
     assert not (payload / "Examples/cpp/dinov2_openvino/image.png").exists()
     assert (payload / "Examples/assets/reload/models.csv").is_file()
@@ -384,7 +392,7 @@ def test_pyinstaller_native_runtime_argument_is_opt_in_and_filters_library_files
 
 def test_pyinstaller_checks_and_packages_the_same_asset_override(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    import builtin_assets
+    from models import builtin_assets
     builder = runpy.run_path(str(ROOT / "gui" / "build_exe.py"))["build"]
     namespace = builder.__globals__
     for name in ("check_pyinstaller", "check_runtime_dependencies", "check_training_accelerator"):
@@ -405,6 +413,11 @@ def test_pyinstaller_checks_and_packages_the_same_asset_override(tmp_path, monke
         assert namespace["PYTHON_DIR"] in search_paths
         assert namespace["GUI_DIR"] in search_paths
         assert namespace["PROJECT_ROOT"] in search_paths
+        hidden = {command[i + 1] for i, value in enumerate(command[:-1]) if value == "--hidden-import"}
+        assert {"dataset.loaders", "models.segmentation_backbones.stdcnet", "train.checkpoint",
+                "export.export_onnx", "runtime.onnx_session", "gen.project_generation"} <= hidden
+        assert "vlm.runner" not in hidden  # separate CUDA interpreter
+        assert f'{namespace["PYTHON_DIR"]}{os.pathsep}python' in command
         assert kwargs["env"]["DVS_BUILTIN_ASSETS_DIR"] == str(root)
         return SimpleNamespace(returncode=23)  # stop before looking for a built EXE
 
@@ -415,7 +428,7 @@ def test_pyinstaller_checks_and_packages_the_same_asset_override(tmp_path, monke
 
 
 def test_offline_installer_cannot_continue_with_missing_pretrained_assets(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
     builder = runpy.run_path(str(ROOT / "gui" / "build_exe.py"))["build"]
     namespace = builder.__globals__
     for name in ("check_pyinstaller", "check_runtime_dependencies", "check_training_accelerator"):
@@ -626,8 +639,7 @@ def test_windows_workflow_builds_real_gui_and_native_runtime():
     assert "python gui/build_exe.py" in workflow
     assert '"--source", "app=$app"' in workflow
     assert '"--source", "sdk/native=$native"' in workflow
-    assert '"python/export_onnx.py"' in workflow
-    assert '"python/export_sam2_onnx.py"' in workflow
+    assert '"python/export/**"' in workflow
     assert '"tests/test_export_contracts.py"' in workflow
     assert "release-contract" not in workflow
 

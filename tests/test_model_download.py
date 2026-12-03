@@ -16,7 +16,7 @@ from unittest.mock import patch
 from urllib.error import URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from model_download import cached_imagenet_weights, certificate_failure, download_context, _HTTPSRedirect
+from models.model_download import cached_imagenet_weights, certificate_failure, download_context, _HTTPSRedirect
 
 PAYLOAD = b"model download fixture\n" * 256
 FILENAME = "model-" + hashlib.sha256(PAYLOAD).hexdigest()[:8] + ".pth"
@@ -27,7 +27,7 @@ class DownloadTests(unittest.TestCase):
     def test_incomplete_download_does_not_replace_cache(self):
         with tempfile.TemporaryDirectory() as directory:
             cache = Path(directory)
-            with patch("model_download.download_context"), patch("model_download.build_opener") as opener:
+            with patch("models.model_download.download_context"), patch("models.model_download.build_opener") as opener:
                 opener.return_value.open.return_value = io.BytesIO(PAYLOAD[:-1])
                 with self.assertRaisesRegex(ValueError, "SHA256"):
                     cached_imagenet_weights("https://example.com/" + FILENAME, cache)
@@ -37,7 +37,7 @@ class DownloadTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / FILENAME
             path.write_bytes(PAYLOAD)
-            with patch("model_download.download_context", side_effect=AssertionError("no network")):
+            with patch("models.model_download.download_context", side_effect=AssertionError("no network")):
                 self.assertEqual(cached_imagenet_weights("https://example.com/" + FILENAME, directory), path)
                 path.write_bytes(b"broken")
                 with self.assertRaisesRegex(ValueError, "SHA256"):
@@ -104,13 +104,13 @@ class HTTPSDownloadTests(unittest.TestCase):
         original_context = ssl._create_default_https_context
         with tempfile.TemporaryDirectory() as directory:
             # No test root is trusted initially. A failed connection leaves no final file.
-            with patch("model_download.download_context", side_effect=context_factory), \
+            with patch("models.model_download.download_context", side_effect=context_factory), \
                     patch.dict(os.environ, {"SSL_CERT_FILE": "", "REQUESTS_CA_BUNDLE": "", "NO_PROXY": "127.0.0.1,localhost"}):
                 with self.assertRaises(URLError) as error:
                     cached_imagenet_weights(self.url, directory)
                 self.assertTrue(certificate_failure(error.exception))
                 self.assertEqual(list(Path(directory).iterdir()), [])
-            with patch("model_download.download_context", side_effect=context_factory), \
+            with patch("models.model_download.download_context", side_effect=context_factory), \
                     patch.dict(os.environ, {"SSL_CERT_FILE": str(self.ca), "REQUESTS_CA_BUNDLE": "", "NO_PROXY": "127.0.0.1,localhost"}):
                 # Correct CA still must not permit a hostname mismatch.
                 with self.assertRaises(URLError):
@@ -118,7 +118,7 @@ class HTTPSDownloadTests(unittest.TestCase):
                 result = cached_imagenet_weights(self.url, directory)
                 self.assertEqual(result.read_bytes(), PAYLOAD)
                 self.assertEqual([path.name for path in Path(directory).iterdir()], [FILENAME])
-            with patch("model_download.download_context", side_effect=AssertionError("offline")):
+            with patch("models.model_download.download_context", side_effect=AssertionError("offline")):
                 self.assertEqual(cached_imagenet_weights(self.url, directory), result)
         self.assertIs(ssl._create_default_https_context, original_context)
 

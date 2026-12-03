@@ -44,7 +44,7 @@ def main():
     from core.project import ProjectManager
     from core.efficientnet_trainer import EfficientNetTrainWorker
     from core.training_engine import TrainingEvents
-    from layer_debug import LayerInspector
+    from runtime.layer_debug import LayerInspector
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)

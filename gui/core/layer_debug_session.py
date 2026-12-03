@@ -18,7 +18,7 @@ def finite_json(value):
 class LayerDebugSession:
     def __init__(self, config, run_dir, record, emit, inspector=None):
         if inspector is None:
-            from layer_debug import LayerInspector
+            from runtime.layer_debug import LayerInspector
             inspector = LayerInspector(
                 [value.strip() for value in config.layer_debug_patterns.split(",") if value.strip()],
                 keep_values=False, max_layers=128)

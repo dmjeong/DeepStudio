@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import export_onnx
+from export import export_onnx
 
 
 def _two_output_reference(checkpoint, output, *args, **kwargs):
@@ -59,7 +59,7 @@ def test_public_fp16_checks_all_heads_and_batch_sizes(tmp_path, monkeypatch):
 
 
 def test_wrong_second_fp16_head_preserves_previous_deployment(tmp_path, monkeypatch):
-    import benchmark_fp16
+    from export import benchmark_fp16
     import onnx
     from onnx import numpy_helper
 
@@ -86,7 +86,7 @@ def test_wrong_second_fp16_head_preserves_previous_deployment(tmp_path, monkeypa
 
 
 def test_locked_sidecar_rolls_model_back(tmp_path, monkeypatch):
-    import export_fp16_onnx as fp16
+    from export import export_fp16_onnx as fp16
 
     stage = tmp_path / "stage"
     stage.mkdir()
@@ -164,7 +164,7 @@ def test_segmentation_validates_stitched_masks_per_image(tmp_path, monkeypatch):
 
 
 def test_small_logit_errors_cannot_erase_a_real_defect():
-    from export_fp16_onnx import _compare_masks, _max_error
+    from export.export_fp16_onnx import _compare_masks, _max_error
 
     left = np.zeros((1, 2, 32, 32), np.float32)
     left[0, 1, 1, 1] = .00001
@@ -180,7 +180,7 @@ def test_small_logit_errors_cannot_erase_a_real_defect():
 
 @pytest.mark.parametrize(("dtype", "size"), [(np.uint8, (33, 32)), (np.uint16, (32, 32))])
 def test_whole_image_fp16_verification_enforces_cpp_region_contract(dtype, size):
-    from export_fp16_onnx import _real_segment_maps
+    from export.export_fp16_onnx import _real_segment_maps
 
     cfg = {"preprocessing": {"whole_image": {"region": [32, 32], "scaled": [32, 32]}}}
     with pytest.raises(ValueError, match=r"C\+\+ 판정 영역"):

@@ -215,8 +215,8 @@ def validate_training_options(project, *, require_runnable=True):
         if not capabilities.get("patch_training", False):
             raise ValueError("이 모델의 학습 경로는 패치 학습을 지원하지 않습니다")
         if capabilities["engine"] == "upstream":
-            from native_patches import patch_contract
-            from upstream_models import get_upstream_spec
+            from dataset.native_patches import patch_contract
+            from models.upstream_models import get_upstream_spec
             patch_contract(project.task, get_upstream_spec(model_id).input_size, cfg.patch_scale, cfg.batch_size)
     if type(getattr(cfg, "patches_per_image", 0)) is not int or not 0 <= cfg.patches_per_image <= 256:
         raise ValueError("이미지당 학습 패치는 0~256 정수 필요")

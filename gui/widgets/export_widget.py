@@ -29,7 +29,7 @@ from PySide6.QtGui import QFont
 from core.paths import ensure_python_path
 ensure_python_path()
 
-from export_onnx import deployment_preview, export_checkpoint
+from export.export_onnx import deployment_preview, export_checkpoint
 from core.project import ProjectData
 from widgets.common import NoWheelComboBox, NoWheelSpinBox
 
@@ -61,7 +61,7 @@ class ExportWorker(QThread):
             if self.merge_with:
                 if self.options["precision"] != "float32":
                     raise ValueError("두 분할 모델을 합칠 때는 FP32 정밀도를 선택하세요.")
-                from merge_segmenters import export_merged
+                from export.merge_segmenters import export_merged
                 region = (self.options.get("overrides") or {}).get("region_size")
                 result = export_merged(self.checkpoint_path, self.merge_with, self.output_path, region=region,
                                        opset_version=self.options["opset_version"], verify=self.options["verify"],
@@ -327,7 +327,7 @@ class ExportWidget(QWidget):
         self.dataset_verify_check.setChecked(efficientnet)
         self.dataset_verify_check.setEnabled(efficientnet)
         if efficientnet:
-            from classification_export_validation import collect_images
+            from export.classification_export_validation import collect_images
             for folder in (project.data.val_dir, project.data.test_dir, project.data.train_dir):
                 try:
                     collect_images(folder, project.data.class_names)
@@ -356,7 +356,7 @@ class ExportWidget(QWidget):
         if (project.task == "segment" and
                 str(getattr(project.model, "model_id", "")).startswith("sam2_hiera_") and
                 not self.ckpt_edit.text().strip()):
-            from builtin_assets import builtin_asset_path
+            from models.builtin_assets import builtin_asset_path
             self.ckpt_edit.setText(str(builtin_asset_path(project.model.model_id)))
             self._auto_checkpoint = self.ckpt_edit.text()
 
@@ -391,7 +391,7 @@ class ExportWidget(QWidget):
             if config.is_file():
                 try:
                     manifest = json.loads(config.read_text(encoding="utf-8"))
-                    from benchmark_ramp import precision_kind
+                    from export.benchmark_ramp import precision_kind
                     precision = precision_kind(manifest.get("export", {}))
                     if manifest.get("model_path") and precision == "float32":
                         fp32_path = str(config)
@@ -545,7 +545,7 @@ class ExportWidget(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "새 암호키를 별도로 보관할 위치", "", "암호키 (*.key)")
         if path:
             try:
-                from model_crypto import create_key
+                from export.model_crypto import create_key
                 create_key(path)
                 self.key_edit.setText(path)
                 self.encrypt_check.setChecked(True)
@@ -578,7 +578,7 @@ class ExportWidget(QWidget):
         # bundled official checkpoint; a selected SAM2 fine-tune result stays
         # selected so its learned prompt/mask-decoder weights are exported.
         if sam2 and not ckpt_path:
-            from builtin_assets import builtin_asset_path
+            from models.builtin_assets import builtin_asset_path
             ckpt_path = str(builtin_asset_path(self.project.model.model_id))
             self.ckpt_edit.setText(ckpt_path)
 
@@ -594,7 +594,7 @@ class ExportWidget(QWidget):
         if self.encrypt_check.isChecked():
             encryption_key_path = self.key_edit.text().strip()
             try:
-                from model_crypto import read_key
+                from export.model_crypto import read_key
                 read_key(encryption_key_path)
             except Exception as exc:
                 QMessageBox.warning(self, "암호키 확인", str(exc))

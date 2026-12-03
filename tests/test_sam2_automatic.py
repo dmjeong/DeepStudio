@@ -112,7 +112,7 @@ def test_sam2_checkpoints_are_recognised_for_inference():
 
 def _official_tiny():
     try:
-        from builtin_assets import builtin_asset_path
+        from models.builtin_assets import builtin_asset_path
         return builtin_asset_path("sam2_hiera_tiny")
     except Exception:
         return None
@@ -122,8 +122,8 @@ def _official_tiny():
 def test_real_sam2_finds_defects_on_cpu(tmp_path):
     from PIL import Image, ImageDraw
     from core.inference_loading import load_inference_engine
-    from sam2_assets import load_sam2_checkpoint
-    from sam2_trainer import _checkpoint_payload
+    from models.sam2_assets import load_sam2_checkpoint
+    from train.sam2_trainer import _checkpoint_payload
     model = load_sam2_checkpoint("sam2_hiera_tiny", device="cpu")
     optimizer = torch.optim.AdamW(model.sam_mask_decoder.parameters())
     payload = _checkpoint_payload(model, optimizer, model_id="sam2_hiera_tiny", epoch=1, best_dice=.5,

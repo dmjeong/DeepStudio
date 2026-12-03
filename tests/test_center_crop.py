@@ -10,8 +10,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
-from center_crop import center_crop_box, configured_center_crop, validate_center_crop
-from patchcore_data import input_image, validate_crop_images
+from dataset.center_crop import center_crop_box, configured_center_crop, validate_center_crop
+from dataset.patchcore_data import input_image, validate_crop_images
 from core.heatmap import reproject_center_crop, render_heatmap
 
 

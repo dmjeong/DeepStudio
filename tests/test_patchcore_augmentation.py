@@ -40,7 +40,7 @@ def weights(tmp_path_factory):
 
 
 def test_extra_views_keep_original_and_apply_flip(pixels):
-    from patchcore_data import PatchCoreDataset, input_tensor
+    from dataset.patchcore_data import PatchCoreDataset, input_tensor
     dataset = PatchCoreDataset([pixels], 32, augmentation_views=2, seed=7,
                               augmentation={"horizontal_flip": 1})
     assert len(dataset) == 3
@@ -56,7 +56,7 @@ def test_extra_views_keep_original_and_apply_flip(pixels):
 
 
 def test_augmented_views_are_reproducible_without_changing_global_rng(pixels):
-    from patchcore_data import PatchCoreDataset
+    from dataset.patchcore_data import PatchCoreDataset
     from torchvision.transforms import functional  # noqa: F401 - initialize before checking RNG state
     dataset = PatchCoreDataset([pixels], 32, augmentation_views=2, seed=91,
         augmentation={"horizontal_flip": .5, "rotation": 15, "color_jitter": .2})
@@ -73,7 +73,7 @@ def test_augmented_views_are_reproducible_without_changing_global_rng(pixels):
 
 
 def test_rotation_does_not_add_black_corners(tmp_path):
-    from patchcore_data import IMAGENET_MEAN, IMAGENET_STD, PatchCoreDataset
+    from dataset.patchcore_data import IMAGENET_MEAN, IMAGENET_STD, PatchCoreDataset
     path = tmp_path / "white.png"
     Image.new("RGB", (48, 40), "white").save(path)
     dataset = PatchCoreDataset([path], 32, augmentation_views=1, augmentation={"rotation": 45})
@@ -90,7 +90,7 @@ def test_rotation_does_not_add_black_corners(tmp_path):
     {"augmentation_views": 1, "labels": [1]},
 ])
 def test_invalid_augmentation_is_rejected(pixels, settings):
-    from patchcore_data import PatchCoreDataset
+    from dataset.patchcore_data import PatchCoreDataset
     with pytest.raises(ValueError):
         PatchCoreDataset([pixels], 32, **settings)
 
@@ -100,7 +100,7 @@ def test_invalid_augmentation_is_rejected(pixels, settings):
     (1., 16, ["candidate_limit", "memory_limit"]),
 ])
 def test_coreset_reports_actual_limit_and_stage_times(weights, ratio, expected, limits):
-    from patchcore import PatchCore
+    from models.patchcore import PatchCore
     pc = PatchCore(backbone_name="resnet18", pretrained=False, backbone_weights=weights,
                    input_size=32, sampling_ratio=ratio, max_candidates=20, max_memory_bank=16)
     messages = []
@@ -120,8 +120,8 @@ def test_coreset_reports_actual_limit_and_stage_times(weights, ratio, expected, 
 def test_worker_uses_extra_normal_views_but_unmodified_validation_and_records_csv(tmp_path, weights):
     from core.patchcore_trainer import PatchCoreWorker
     from core.project import ProjectManager
-    from patchcore import PatchCore
-    from patchcore_data import input_tensor
+    from models.patchcore import PatchCore
+    from dataset.patchcore_data import input_tensor
     data = tmp_path / "data"
     for directory, values in (("train/good", [50, 80]), ("val/good", [55]), ("val/defect", [220])):
         folder = data / directory
@@ -160,7 +160,7 @@ def test_worker_uses_extra_normal_views_but_unmodified_validation_and_records_cs
 
 
 def test_append_reports_remaining_capacity_and_preserves_old_bank(weights):
-    from patchcore import PatchCore
+    from models.patchcore import PatchCore
     pc = PatchCore(backbone_name="resnet18", pretrained=False, backbone_weights=weights,
                    input_size=32, sampling_ratio=1., max_candidates=32, max_memory_bank=8)
     images = torch.rand(2, 3, 32, 32, generator=torch.Generator().manual_seed(21))

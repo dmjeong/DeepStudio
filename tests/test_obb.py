@@ -16,12 +16,12 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from obb import validate_corners, rectangle_from_three_points, crop_obb_row
+from dataset.obb import validate_corners, rectangle_from_three_points, crop_obb_row
 from core.project import ProjectManager
 from core.dataset_editor import edit_dataset, read_annotations, scan_dataset
 from core.model_selection import selection_policy
-from crop_dataset import prepare_crop_dataset
-from spatial_data import read_spatial_labels, validate_spatial_dataset
+from dataset.crop_dataset import prepare_crop_dataset
+from dataset.spatial_data import read_spatial_labels, validate_spatial_dataset
 
 
 

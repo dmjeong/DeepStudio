@@ -86,6 +86,21 @@ if sys.platform == "win32":
     REQUIRED_RUNTIME_MODULES["OpenVINO"] = "openvino"
 
 
+def engine_hidden_imports(source_root: Path) -> list[str]:
+    """Give Analysis the lazy engine modules without importing optional dependencies."""
+    arguments = []
+    for name in ("dataset", "models", "train", "export", "runtime", "gen"):
+        package = source_root / name
+        if not (package / "__init__.py").is_file():
+            raise FileNotFoundError(f"Python 엔진 패키지 누락: {package}")
+        for path in sorted(package.rglob("*.py")):
+            parts = path.relative_to(source_root).with_suffix("").parts
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            arguments.extend(("--hidden-import", ".".join(parts)))
+    return arguments
+
+
 def _native_runtime_arguments() -> list[str]:
     """Return optional native SDK DLLs staged into the frozen application.
 
@@ -171,7 +186,7 @@ def build():
     if PYTHON_DIR not in sys.path:
         sys.path.insert(0, PYTHON_DIR)
     # 빠진 사전학습 가중치는 빌드를 막지 않는다. 그 모델을 쓸 때 앱의 Settings · 모델 관리에서 가져온다.
-    from builtin_assets import SOURCE_URLS, missing_assets, builtin_asset_root
+    from models.builtin_assets import SOURCE_URLS, missing_assets, builtin_asset_root
     # Verify and package the same root, including an explicit caller override.
     asset_root = builtin_asset_root()
     asset_root.mkdir(parents=True, exist_ok=True)
@@ -233,33 +248,11 @@ def build():
         # fail only when a user selects LibreYOLO/RT-DETRv4.
         "--collect-all", "libreyolo",
         "--collect-all", "timm",
-        "--collect-submodules", "segmentation_backbones",
-        "--hidden-import", "segmentation_models",
-        "--hidden-import", "cracksegnet",
-        "--hidden-import", "modern_segmentation",
-        "--hidden-import", "eomt",
-        "--hidden-import", "dinomaly",
-        "--hidden-import", "dinomaly_runtime",
-        "--hidden-import", "train_dinomaly",
-        "--hidden-import", "dense_deployment",
-        "--hidden-import", "native_detection_export",
-        "--hidden-import", "upstream_original_size",
-        "--hidden-import", "sam2_native",
-        "--hidden-import", "quantize_dense",
-        "--hidden-import", "export_fp16_onnx",
-        "--hidden-import", "model_version",
-        "--hidden-import", "benchmark_fp16",
-        "--hidden-import", "benchmark_ramp",
-        "--hidden-import", "classification_ramp",
-        "--hidden-import", "ramp_blocks",
-        "--hidden-import", "precision_report",
-        "--hidden-import", "precision_profile",
-        "--hidden-import", "segmentation_mixed_precision",
-        "--hidden-import", "detection_quantization",
-        "--hidden-import", "segmentation_distillation",
-        "--hidden-import", "classification_distillation",
-        "--hidden-import", "siglip2_classifier",
-        "--hidden-import", "transformer_segmenters",
+        # PyInstaller evaluates --collect-submodules before Analysis applies --paths.
+        # Resolve project modules on disk so dynamically selected models are present.
+        *engine_hidden_imports(Path(PYTHON_DIR)),
+        # The desktop imports the VLM UI helpers normally. The CUDA VLM worker and
+        # its setup script run from the python/ source data in their own interpreter.
         "--collect-submodules", "transformers.models.mask2former",
         "--collect-submodules", "transformers.models.segformer",
         "--collect-submodules", "transformers.models.swin",
@@ -285,9 +278,6 @@ def build():
         "--hidden-import", "onnx",
         "--hidden-import", "onnxruntime",
         "--hidden-import", "onnxruntime.transformers.float16",
-        "--hidden-import", "model_crypto",
-        "--hidden-import", "dinov2_segmentation",
-        "--hidden-import", "dinov2",
         "--hidden-import", "cryptography.hazmat.primitives.ciphers.aead",
         "--hidden-import", "psutil",
         "--collect-submodules", "truststore",
@@ -331,13 +321,13 @@ def build():
         # Grad-CAM 시각화 모듈
         "--hidden-import", "core.gradcam",
 
-        # 합성 불량 생성 엔진
+        # Older desktop extensions still import the generation helpers through core.
         "--hidden-import", "core.defect_generator",
         "--hidden-import", "core.segmentation_synthesis",
         "--hidden-import", "core.segmentation_synthesis_store",
         "--hidden-import", "core.synthesis_variation",
-        "--hidden-import", "widgets.segmentation_synthesis_widget",
         "--hidden-import", "core.project_generation",
+        "--hidden-import", "widgets.segmentation_synthesis_widget",
         "--hidden-import", "widgets.project_generation_widget",
 
         # OpenCV (합성 불량 + 이미지 전처리)

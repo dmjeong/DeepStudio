@@ -61,7 +61,7 @@ def test_real_export_completes_with_legacy_windows_console(tmp_path, encoding):
 
 
 def test_export_preserves_custom_logger_errors(tmp_path):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
 
     def callback(message):
         message.encode("ascii")

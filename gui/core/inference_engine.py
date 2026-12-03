@@ -9,8 +9,8 @@ from core.heatmap import normalize_activation_map
 from core.inference_timing import StageTimer
 from core.inference_types import InferenceResult, make_anomaly_result
 ensure_python_path()
-from center_crop import center_crop_box, restore_detections, paste_crop_preview
-from checkpoint import padded_region_size
+from dataset.center_crop import center_crop_box, restore_detections, paste_crop_preview
+from train.checkpoint import padded_region_size
 
 
 def _out_of_memory(exc):
@@ -47,7 +47,7 @@ class InferenceOperations:
             model_size = height if width == height else (height, width)
             patches = getattr(model, "studio_patches", None)
             if patches:
-                from native_patch_inference import predict_patches
+                from runtime.native_patch_inference import predict_patches
                 result = predict_patches(model, source_image, patches,
                     conf=float(getattr(self, "detection_confidence", .25)),
                     iou=float(getattr(self, "detection_iou", .5)))
@@ -137,10 +137,10 @@ class InferenceOperations:
 
     def _run_custom_inference(self, image_path: str):
         from torchvision import transforms
-        from opencv_preprocess import OpenCVResize, read_image, convert_channels
+        from dataset.opencv_preprocess import OpenCVResize, read_image, convert_channels
         # 채널별 정규화 상수 임포트
         # core.paths로 이미 등록됨 (PyInstaller EXE 호환)
-        from dataset import get_normalize_params
+        from dataset.loaders import get_normalize_params
 
         with self._measure_inference_stage("inference"):
             phase_started = time.perf_counter()
@@ -172,7 +172,7 @@ class InferenceOperations:
             tiling = getattr(self, "_tiling", None) if task == "segment" else None
             original_size = getattr(self.model, "original_size_region", None)
             if original_size is not None:
-                from opencv_preprocess import require_native_region
+                from dataset.opencv_preprocess import require_native_region
                 require_native_region(img, original_size)
             if task == "segment" and original_size is not None:
                 input_tensor = None
@@ -244,7 +244,7 @@ class InferenceOperations:
                     prediction.details["original_size_region"] = list(original_size)
 
             elif task == "detect":
-                from detection import postprocess_detections
+                from runtime.detection import postprocess_detections
                 detections = postprocess_detections(output[0].detach().float().cpu().numpy(),
                                                      confidence=getattr(self, "detection_confidence", 0.25),
                                                      iou_threshold=getattr(self, "detection_iou", 0.5))
@@ -405,7 +405,7 @@ class InferenceOperations:
 
             배율 s: 판정 영역을 s배로 줄인 뒤 추론 (학습도 같은 배율로 줄인 뒤 잘랐다) → 계산량 ∝ s²
         """
-        from dataset import scale_image, scaled_size
+        from dataset.loaders import scale_image, scaled_size
         scale = float(tiling.get("scale", 1.0))
         height, width = image.shape[:2]
         if scale != 1:
@@ -456,7 +456,7 @@ class InferenceOperations:
 
         이미지가 타일보다 작으면 0으로 채워 한 타일로 추론하고 원래 크기만 돌려준다.
         """
-        from dataset import patch_origins
+        from dataset.loaders import patch_origins
         tile, overlap = int(tiling["tile"]), int(tiling.get("overlap", int(tiling["tile"]) // 4))
         margin = overlap // 2
         height, width = image.shape[:2]
@@ -584,14 +584,14 @@ class InferenceOperations:
         │   → 별도 Grad-CAM 불필요 (PatchCore에는 역전파 없음)     │
         └──────────────────────────────────────────────────────────┘
         """
-        from patchcore_data import input_image
-        from center_crop import center_crop_box
+        from dataset.patchcore_data import input_image
+        from dataset.center_crop import center_crop_box
         from core.heatmap import reproject_center_crop
 
         crop = getattr(self, "_center_crop", self._patchcore_model.center_crop)
         with self._measure_inference_stage("inference"):
             scores, anomaly_maps = self._patchcore_model.predict_from_path(image_path, center_crop=crop)
-            from patchcore_scores import normalize_score, normalized_details
+            from runtime.patchcore_scores import normalize_score, normalized_details
             raw_score = float(scores[0])
             normalization = self._patchcore_model.get_score_normalization()
             score = normalize_score(raw_score, normalization)
@@ -655,7 +655,7 @@ class InferenceEngine(InferenceOperations):
         self._current_preview_rgb = None
         self._original_preview_rgb = None
         self.info = ""
-        from center_crop import validate_center_crop
+        from dataset.center_crop import validate_center_crop
         self._saved_center_crop = validate_center_crop(
             self._patchcore_model.center_crop if self._patchcore_model is not None else self._center_crop)
         self.configure_input_region(input_region)
@@ -664,7 +664,7 @@ class InferenceEngine(InferenceOperations):
         """One-time export/validation/warmup runs on the worker before per-image timing."""
         if self._prepared:
             return
-        from efficientnet import EfficientNet
+        from models.efficientnet import EfficientNet
         eligible = (isinstance(self.model, EfficientNet) and str(self._infer_device) == "cpu")
         if self.runtime_requested == "onnx" and not eligible:
             raise ValueError("이 ONNX 경로는 CPU EfficientNet 분류 모델을 지원합니다")

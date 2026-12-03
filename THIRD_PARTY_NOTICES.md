@@ -1,6 +1,6 @@
 # Third-party notices
 
-CrackSegNet Studio (`python/cracksegnet.py`) is an original paper-inspired
+CrackSegNet Studio (`python/models/cracksegnet.py`) is an original paper-inspired
 implementation, not copied author code or an official reproduction. Reference:
 Yu, Mei and Zhu (2026), https://doi.org/10.3390/rs18213712. No author weights,
 figures or datasets are bundled. Implementation differences and dependency
@@ -26,7 +26,7 @@ release-specific SBOM.
 | LibreYOLO 1.5.0 | 기본 LibreMobileNetV4 / LibreYOLO9 / Re-DETR v4 native runtime | MIT for the library; https://github.com/LibreYOLO/libreyolo/blob/release/LICENSE and the bundled third-party list at https://github.com/LibreYOLO/libreyolo/blob/release/NOTICE |
 | RT-DETRv4 upstream (제품 표기 Re-DETR v4) | 기본 Re-DETR v4 소스 후보 | Apache-2.0; https://github.com/RT-DETRs/RT-DETRv4/blob/main/LICENSE |
 | SAM2 1.0 (`2b90b9f`) | 기본 SAM2.1 Hiera runtime | Apache-2.0; https://github.com/facebookresearch/sam2/blob/main/LICENSE |
-| Meta DINOv2 ViT-S/14, ViT-B/14 | Adapted backbone (`python/dinov2.py`) and official LVD-142M pretrained weights; classification and segmentation heads are trained locally | Apache-2.0; https://github.com/facebookresearch/dinov2/blob/main/LICENSE; bundled text: `licenses/DINOv2-APACHE-2.0.txt` |
+| Meta DINOv2 ViT-S/14, ViT-B/14 | Adapted backbone (`python/models/dinov2.py`) and official LVD-142M pretrained weights; classification and segmentation heads are trained locally | Apache-2.0; https://github.com/facebookresearch/dinov2/blob/main/LICENSE; bundled text: `licenses/DINOv2-APACHE-2.0.txt` |
 | cryptography | Python AES-GCM model containers and model-pack signatures | Apache-2.0 OR BSD-3-Clause; https://github.com/pyca/cryptography/blob/main/LICENSE |
 | OpenSSL 3 | Native encrypted-model loader on non-Windows builds | Apache-2.0; https://github.com/openssl/openssl/blob/openssl-3.0/LICENSE.txt |
 | timm 1.0.31 | MobileNetV4 Conv-S / EfficientNet-B1 segmentation encoders | Apache-2.0; bundled text: `licenses/timm-LICENSE.txt`; exact weight revisions and notices: `licenses/segmentation-candidates.md` |
@@ -55,7 +55,7 @@ before redistribution.
 
 ## DINOv2 adaptation
 
-Copyright (c) Meta Platforms, Inc. and affiliates. `python/dinov2_segmentation.py`
+Copyright (c) Meta Platforms, Inc. and affiliates. `python/models/dinov2_segmentation.py`
 adapts the non-register ViT-S/14 backbone to standard PyTorch operations. Changes:
 removed xformers/training-only machinery and remote loading; added a semantic
 segmentation decoder, native-resolution detail path, padding and BW8 normalization
@@ -65,13 +65,13 @@ The fixed official weight is
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth,
 SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`.
 This applies to the basic DINOv2 model, not the separately licensed XRay-DINO or
-Copyright (c) Meta Platforms, Inc. and affiliates. `python/dinov2.py` re-implements
+Copyright (c) Meta Platforms, Inc. and affiliates. `python/models/dinov2.py` re-implements
 the non-register ViT-S/14 and ViT-B/14 backbones of facebookresearch/dinov2 with
 standard PyTorch operations and the same parameter names, so the official state
 dictionaries load strictly. Changes: no xformers, training-only machinery or remote
 loading; right/bottom padding to the 14-pixel patch grid; a gray-input adapter. The
 classification head (`DinoV2Classifier`) and the segmentation decoder with a
-convolutional detail path (`DinoV2Segmenter`) in `python/builtin_models.py` are
+convolutional detail path (`DinoV2Segmenter`) in `python/models/builtin_models.py` are
 Deep Vision Studio additions. Fixed official weights:
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth
 (SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`) and

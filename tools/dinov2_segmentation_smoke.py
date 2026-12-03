@@ -43,10 +43,10 @@ def bench(model, channels, work, threads, iterations):
     import onnxruntime as ort
     import torch
     from torchvision import transforms
-    from opencv_preprocess import OpenCVResize
-    from dataset import get_normalize_params
-    from export_onnx import export_to_onnx
-    from onnx_session import cpu_session_options
+    from dataset.opencv_preprocess import OpenCVResize
+    from dataset.loaders import get_normalize_params
+    from export.export_onnx import export_to_onnx
+    from runtime.onnx_session import cpu_session_options
 
     size = 392
     onnx = work/'benchmark.onnx'
@@ -97,15 +97,15 @@ def main():
     import numpy as np
     import onnxruntime as ort
     import torch
-    from builtin_assets import ASSET_FILES, file_sha256
-    from builtin_models import build_builtin_model, load_builtin_checkpoint
-    from dinov2_segmentation import DINOV2_SHA256, DinoV2SmallBackbone
-    from prepare_builtin_assets import prepare
-    from train_builtin import train_builtin
-    from export_onnx import export_checkpoint
+    from models.builtin_assets import ASSET_FILES, file_sha256
+    from models.builtin_models import build_builtin_model, load_builtin_checkpoint
+    from models.dinov2_segmentation import DINOV2_SHA256, DinoV2SmallBackbone
+    from models.prepare_builtin_assets import prepare
+    from train.train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
     from core.inference_loading import load_inference_engine
-    from model_crypto import create_key, read_key, load_package
-    from onnx_session import cpu_session_options, deployment_session_settings
+    from export.model_crypto import create_key, read_key, load_package
+    from runtime.onnx_session import cpu_session_options, deployment_session_settings
     ort.disable_telemetry_events()
     torch.set_num_threads(args.threads)
     torch.manual_seed(73)
@@ -121,7 +121,7 @@ def main():
     if args.reference_repo:
         sys.path.insert(0, str(args.reference_repo.resolve()))
         os.environ['XFORMERS_DISABLED'] = '1'
-        from dinov2.hub.backbones import dinov2_vits14
+        from models.dinov2.hub.backbones import dinov2_vits14
         reference = dinov2_vits14(pretrained=False).eval()
         local = DinoV2SmallBackbone().eval()
         state = torch.load(args.weights, map_location='cpu', weights_only=True)
@@ -184,8 +184,8 @@ def main():
                 if args.native_fixtures and channels == 1:
                     from PIL import Image
                     from torchvision import transforms
-                    from opencv_preprocess import OpenCVResize, read_image
-                    from dataset import get_normalize_params
+                    from dataset.opencv_preprocess import OpenCVResize, read_image
+                    from dataset.loaders import get_normalize_params
                     destination = args.native_fixtures
                     destination.mkdir(parents=True)
                     for source in [Path(plain['output_path']),Path(plain['config_path']),Path(encrypted['output_path']),key]:

@@ -300,7 +300,7 @@ def create_app(state_dir=None):
                     if selected_path is not None:
                         project.model.pack_path = str(selected_path)
             cfg = project.training
-            from center_crop import configured_center_crop
+            from dataset.center_crop import configured_center_crop
             configured_center_crop(cfg)
             for value in asdict(cfg).values():
                 if isinstance(value, float) and not math.isfinite(value):
@@ -618,7 +618,7 @@ def create_app(state_dir=None):
 
     @app.post("/api/model-keys")
     def create_model_key(body: PathBody):
-        from model_crypto import create_key
+        from export.model_crypto import create_key
         path = Path(body.path)
         if not body.path.strip() or not path.is_absolute() or path.suffix.lower() != ".key":
             raise ValueError("새 암호키의 절대 경로와 .key 확장자를 지정하세요")
@@ -653,20 +653,20 @@ def create_app(state_dir=None):
 
     @app.get("/api/datagen")
     def datagen_state():
-        from core.datagen_store import DataGenStore
+        from gen.datagen_store import DataGenStore
         with jobs.lock:
             return DataGenStore(project_required()).state()
 
     @app.post("/api/datagen/{action}")
     def datagen_action(action: str, body: DataGenAction):
-        from core.datagen_store import mutate
+        from gen.datagen_store import mutate
         with jobs.lock:
             jobs.require_idle()
             return mutate(defect_project(body.project_path), action, body.values)
 
     @app.get("/api/datagen/image/{collection}/{key}/{kind}")
     def datagen_image(collection: str, key: str, kind: str):
-        from core.datagen_store import DataGenStore
+        from gen.datagen_store import DataGenStore
         with jobs.lock:
             path = DataGenStore(project_required()).file(collection, key, kind)
         return FileResponse(path, media_type="image/png")
@@ -682,13 +682,13 @@ def create_app(state_dir=None):
 
     @app.get("/api/defects/settings")
     def defect_settings():
-        from core.defect_workflow import settings_for
+        from gen.defect_workflow import settings_for
         with jobs.lock:
             return settings_for(project_required())
 
     @app.put("/api/defects/settings")
     def save_defect_settings(body: DefectSettings):
-        from core.defect_workflow import validate_settings
+        from gen.defect_workflow import validate_settings
         with jobs.lock:
             jobs.require_idle()
             project = copy.deepcopy(defect_project(body.project_path))
@@ -699,7 +699,7 @@ def create_app(state_dir=None):
 
     @app.post("/api/jobs/defects")
     def defects(body: DefectRequest):
-        from core.defect_workflow import validate_settings, validate_output, validate_source
+        from gen.defect_workflow import validate_settings, validate_output, validate_source
         with jobs.lock:
             jobs.require_idle()
             project = defect_project(body.project_path)
@@ -728,14 +728,14 @@ def create_app(state_dir=None):
 
     @app.get("/api/defects/{job_id}/candidates")
     def defect_candidates(job_id: str, offset: int = Query(0, ge=0), limit: int = Query(48, ge=1, le=200)):
-        from core.defect_workflow import candidates, candidate_ids
+        from gen.defect_workflow import candidates, candidate_ids
         with jobs.lock:
             directory = defect_job(job_id)
         return {"total": len(candidate_ids(directory)), "samples": candidates(directory, offset, limit)}
 
     @app.get("/api/defects/{job_id}/image/{sample_id}")
     def defect_image(job_id: str, sample_id: str, kind: str = "image", size: int = Query(1024, ge=64, le=4096)):
-        from core.defect_workflow import candidate
+        from gen.defect_workflow import candidate
         if kind not in {"image", "mask", "original"}:
             raise ValueError("합성 이미지 종류 오류")
         with jobs.lock:
@@ -745,7 +745,7 @@ def create_app(state_dir=None):
 
     @app.post("/api/jobs/defect-publish")
     def defect_publish(body: DefectPublish):
-        from core.defect_workflow import validate_output
+        from gen.defect_workflow import validate_output
         with jobs.lock:
             jobs.require_idle()
             project = defect_project(body.project_path)

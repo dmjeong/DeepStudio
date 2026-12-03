@@ -10,7 +10,7 @@ from webapp.worker import _train_upstream_project
 
 @pytest.mark.parametrize("inherited", [False, True])
 def test_upstream_best_checkpoint_and_csv_use_selected_detection_epoch(tmp_path, monkeypatch, inherited):
-    import upstream_models
+    from train import upstream
 
     project = ProjectManager.create_new("detect", "detect", str(tmp_path), ["crack"])
     best_epoch = 1
@@ -33,7 +33,7 @@ def test_upstream_best_checkpoint_and_csv_use_selected_detection_epoch(tmp_path,
         return {"best_checkpoint": str(best), "best_epoch": best_epoch, "best_mAP50_95": .6,
                 "best_validation": {"epoch": best_epoch, "metrics": best_metrics, "per_class": per_class}}
 
-    monkeypatch.setattr(upstream_models, "train_upstream_model", train)
+    monkeypatch.setattr(upstream, "train_upstream_model", train)
     record = _train_upstream_project(SimpleNamespace(emit=lambda *args: events.append(args)), project, "cpu")
     assert (record.best_epoch, record.best_metric_name, record.best_metric) == (1, "mAP_50_95", .6)
     assert record.eval_results["per_class"] == per_class
@@ -51,12 +51,12 @@ def test_upstream_best_checkpoint_and_csv_use_selected_detection_epoch(tmp_path,
 
 
 def test_upstream_detection_does_not_publish_last_checkpoint_as_best(tmp_path, monkeypatch):
-    import upstream_models
+    from train import upstream
 
     project = ProjectManager.create_new("detect", "detect", str(tmp_path), ["crack"])
     last = tmp_path / "last.pt"
     last.write_bytes(b"last model")
-    monkeypatch.setattr(upstream_models, "train_upstream_model", lambda *args, **kwargs: {
+    monkeypatch.setattr(upstream, "train_upstream_model", lambda *args, **kwargs: {
         "last_checkpoint": str(last), "best_epoch": 1, "best_mAP50_95": .6,
     })
     with pytest.raises(RuntimeError, match="Best 에폭의 체크포인트"):

@@ -28,9 +28,9 @@ def test_actual_export_loads_and_matches_python(tmp_path, legacy, aggregation, c
     torch = pytest.importorskip("torch")
     cv2 = pytest.importorskip("cv2")
     ort = pytest.importorskip("onnxruntime")
-    from export_patchcore_onnx import export_patchcore_checkpoint
-    from patchcore import LEGACY_SCORE_DEFINITION, STANDARD_SCORE_DEFINITION, PatchCore
-    from patchcore_data import input_tensor
+    from export.export_patchcore_onnx import export_patchcore_checkpoint
+    from models.patchcore import LEGACY_SCORE_DEFINITION, STANDARD_SCORE_DEFINITION, PatchCore
+    from dataset.patchcore_data import input_tensor
     from torchvision.models import resnet18
 
     previous_threads = torch.get_num_threads()

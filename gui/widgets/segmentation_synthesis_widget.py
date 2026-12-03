@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 from core.desktop_jobs import DesktopJob
 from core.mask_annotations import MaskDocument
-from core.segmentation_synthesis import POLICIES, default_policy
-from core.segmentation_synthesis_store import SynthesisStore, format_analysis_report
-from core.synthesis_variation import DEFAULT_VARIATION, variation_settings
+from gen.segmentation_synthesis import POLICIES, default_policy
+from gen.segmentation_synthesis_store import SynthesisStore, format_analysis_report
+from gen.synthesis_variation import DEFAULT_VARIATION, variation_settings
 from PIL import Image
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPixmap

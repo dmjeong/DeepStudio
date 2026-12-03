@@ -29,9 +29,9 @@ jobs:
           python - <<'PY'
           import hashlib, json, sys
           sys.path.insert(0, 'python')
-          from builtin_assets import ASSET_FILES, builtin_asset_root, builtin_asset_path
+          from models.builtin_assets import ASSET_FILES, builtin_asset_root, builtin_asset_path
           from efficientnet import VARIANTS
-          from model_download import cached_imagenet_weights
+          from models.model_download import cached_imagenet_weights
           root = builtin_asset_root()
           files = {}
           for model_id in ('efficientnet_b0', 'efficientnet_b1'):

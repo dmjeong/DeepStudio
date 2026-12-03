@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-import builtin_assets as assets
-import prepare_builtin_assets as prepare
+from models import builtin_assets as assets
+from models import prepare_builtin_assets as prepare
 
 
 def _official_fixture(monkeypatch, tmp_path, model='resnet18', payload=b'official weight fixture'):
@@ -22,7 +22,7 @@ def _official_fixture(monkeypatch, tmp_path, model='resnet18', payload=b'officia
 
 def test_manual_official_file_loads_offline_without_manifest(tmp_path, monkeypatch):
     path, _ = _official_fixture(monkeypatch, tmp_path)
-    monkeypatch.setattr('model_download.download_context', lambda: pytest.fail('network attempted'))
+    monkeypatch.setattr('models.model_download.download_context', lambda: pytest.fail('network attempted'))
     assert assets.builtin_asset_path('resnet18') == path
     assert not (tmp_path / 'manifest.json').exists(), 'Runtime must not write into an installed app.'
 
@@ -69,7 +69,7 @@ def test_non_official_filename_cannot_bypass_manifest(tmp_path, monkeypatch):
 
 
 def test_each_download_success_is_published_even_when_another_model_fails(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
     visited = []
     def download(url, cache):
         visited.append(Path(url).name)
@@ -120,7 +120,7 @@ def test_unknown_only_does_not_create_output_directory(tmp_path):
 
 def test_resnet_asset_revision_matches_the_training_recipe():
     from torchvision import models
-    from builtin_models import IMAGENET_WEIGHTS
+    from models.builtin_models import IMAGENET_WEIGHTS
     for name in ('resnet18', 'resnet34', 'resnet50'):
         enum, revision = IMAGENET_WEIGHTS[name]
         assert Path(assets.ASSET_FILES[name]).name == Path(getattr(getattr(models, enum), revision).url).name

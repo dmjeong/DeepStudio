@@ -109,8 +109,8 @@ def test_consecutive_brush_strokes_still_paint_one_object_that_can_be_split(work
 def test_training_includes_images_without_masks_as_background_and_says_so(tmp_path):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-    from spatial_data import labeled_semantic_pairs, semantic_pairs
-    from dataset import SegmentationDataset, unlabeled_message
+    from dataset.spatial_data import labeled_semantic_pairs, semantic_pairs
+    from dataset.loaders import SegmentationDataset, unlabeled_message
 
     images, masks = tmp_path / "images", tmp_path / "masks"
     images.mkdir()

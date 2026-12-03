@@ -3,14 +3,14 @@ import json
 import numpy as np
 import pytest
 
-from benchmark_fp16 import convert_benchmark_fp16
+from export.benchmark_fp16 import convert_benchmark_fp16
 
 
 def test_benchmark_fp16_has_half_weights_and_float_cpu_io(tmp_path):
     onnx = pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     from onnx import TensorProto, helper, numpy_helper
-    from onnx_session import cpu_session_options
+    from runtime.onnx_session import cpu_session_options
 
     source = tmp_path / "source.onnx"
     manifest = tmp_path / "source.json"
@@ -45,7 +45,7 @@ def test_dinov2_fp16_folds_position_resize_and_attention_scale_before_conversion
     onnx = pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     from onnx import TensorProto, helper, numpy_helper
-    from onnx_session import cpu_session_options
+    from runtime.onnx_session import cpu_session_options
 
     shape = ["batch", 1, 4, 4]
     grid = np.arange(4, dtype=np.float32).reshape(1, 1, 2, 2)
@@ -82,7 +82,7 @@ def test_mask2former_shared_position_grid_converts_to_runnable_fp16(tmp_path, dy
     onnx = pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     from onnx import TensorProto, helper, numpy_helper
-    from onnx_session import cpu_session_options
+    from runtime.onnx_session import cpu_session_options
 
     # The row and column CumSum nodes in a position embedding share one Cast.
     ids = np.arange(4, dtype=np.int32).reshape(2, 2)
@@ -137,7 +137,7 @@ def _measure_with_unresponsive_fp16(path, cfg, threads, backend, paths, warmup, 
 def test_fp16_native_worker_failure_keeps_completed_rows_and_runs_remaining_comparisons(tmp_path, monkeypatch, crash):
     import multiprocessing
     from PIL import Image
-    import precision_benchmark
+    from export import precision_benchmark
 
     monkeypatch.setattr(precision_benchmark, "_measure", _measure_with_unresponsive_fp16)
     Image.new("RGB", (16, 16)).save(tmp_path / "시험.png")

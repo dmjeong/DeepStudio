@@ -109,13 +109,13 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     """Train a registered adapter with the selected weight source."""
     from core.project import ProjectManager, RunRecord
     from core.training_artifacts import publish_best, training_hyperparameters
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     model_id = project.model.model_id
     if model_id == "dinomaly_vits14":
         from core.dinomaly_trainer import train_project
         return train_project(context, project, device)
-    from builtin_models import BUILTIN_MODEL_SPECS
+    from models.builtin_models import BUILTIN_MODEL_SPECS
     spec = BUILTIN_MODEL_SPECS.get(model_id)
     if spec is None or spec.task != project.task:
         return None
@@ -155,10 +155,10 @@ def _train_builtin_project(context, project, device, *, class_report=False):
             context.emit("log_message", [str(message)])
 
     data_root = data.root
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     crop = configured_center_crop(cfg)
     if crop:
-        from crop_dataset import prepare_crop_dataset
+        from dataset.crop_dataset import prepare_crop_dataset
         data_root = prepare_crop_dataset(
             data.root, Path(project.project_dir) / "generated", project.task, crop,
             num_classes=data.num_classes, should_stop=context.cancelled,
@@ -280,7 +280,8 @@ def _train_builtin_project(context, project, device, *, class_report=False):
 
 def _train_upstream_project(context, project, device):
     """Train the shipped LibreYOLO/RT-DETRv4 family without a CSP fallback."""
-    from upstream_models import train_upstream_model, upstream_model_ids, get_upstream_spec
+    from models.upstream_models import upstream_model_ids, get_upstream_spec
+    from train.upstream import train_upstream_model
     model_id = project.model.model_id
     if model_id not in upstream_model_ids():
         return None
@@ -350,7 +351,7 @@ def _train_upstream_project(context, project, device):
             + " · Best는 mAP@0.50–0.95 · Precision/Recall은 점수 0.25 및 IoU 0.50"
         ])
     context.emit("log_message", [f"기본 native 모델 학습: {spec.family}/{spec.size}"])
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     result = train_upstream_model(
         model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
         epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
@@ -440,7 +441,7 @@ def _train_sam2_project(context, project, device):
     if project.training.training_mode not in {"sam2_finetune", "sam2_transfer"}:
         raise RuntimeError("SAM2는 '기본 제공 가중치로 미세조정' 또는 '로컬 미세조정 체크포인트' 모드로 실행하세요.")
     from core.project import ProjectManager, RunRecord
-    from sam2_trainer import train_sam2
+    from train.sam2_trainer import train_sam2
     cfg, data = project.training, project.data
     run_id = ProjectManager.new_run_id(task=project.task, model_name=model_id,
                                        input_size=1024, project_dir=project.project_dir,
@@ -695,12 +696,12 @@ def infer(context, payload):
 
 
 def export(context, payload):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     if context.cancelled():
         return {"status": "cancelled"}
     validation_dir = None
     if payload.get("dataset_validation"):
-        from classification_export_validation import collect_images
+        from export.classification_export_validation import collect_images
         validation_dir = payload.get("validation_dir")
         if not validation_dir:
             data = payload.get("project", {}).get("data", {})
@@ -804,12 +805,12 @@ def pack_export(context, payload):
 
 
 def defects(context, payload):
-    from core.defect_workflow import generate_candidates
+    from gen.defect_workflow import generate_candidates
     return generate_candidates(context, payload, restore_project(payload["project"]))
 
 
 def defect_publish(context, payload):
-    from core.defect_workflow import publish_candidates
+    from gen.defect_workflow import publish_candidates
     return publish_candidates(context, payload, restore_project(payload["project"]))
 
 
@@ -865,16 +866,16 @@ def dataset_edit(context, payload):
 
 
 def datagen_train(context, payload):
-    from core.datagen_learning import train
-    from core.datagen_store import DataGenStore
+    from gen.datagen_learning import train
+    from gen.datagen_store import DataGenStore
     project = restore_project(payload["project"])
     with exclusive_file(Path.home() / ".deep-vision-studio-datagen" / "compute.lock"), exclusive_file(DataGenStore(project).root / "compute.lock"):
         return train(context, payload, project)
 
 
 def datagen_generate(context, payload):
-    from core.datagen_learning import generate
-    from core.datagen_store import DataGenStore
+    from gen.datagen_learning import generate
+    from gen.datagen_store import DataGenStore
     project = restore_project(payload["project"])
     with exclusive_file(Path.home() / ".deep-vision-studio-datagen" / "compute.lock"), exclusive_file(DataGenStore(project).root / "compute.lock"):
         return generate(context, payload, project)
@@ -882,7 +883,7 @@ def datagen_generate(context, payload):
 
 
 def seg_synthesis(context, payload):
-    from core.segmentation_synthesis_store import SynthesisStore, SynthesisAnalysisError
+    from gen.segmentation_synthesis_store import SynthesisStore, SynthesisAnalysisError
     import cv2
     cv2.setNumThreads(2)
     store = SynthesisStore(restore_project(payload["project"]))
@@ -903,7 +904,7 @@ def seg_synthesis(context, payload):
 
 
 def project_generation(context, payload):
-    from core.project_generation import ProjectGenerationStore
+    from gen.project_generation import ProjectGenerationStore
     import cv2
     cv2.setNumThreads(2)
     store = ProjectGenerationStore(restore_project(payload["project"]))

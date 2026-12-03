@@ -3,15 +3,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import upstream_models
-from upstream_models import (
-    _ProgressCallback,
-    get_upstream_spec,
-    prepare_classification_dataset,
-    train_upstream_model,
-    upstream_model_ids,
-    write_detection_dataset_yaml,
-)
+from models import upstream_models
+from dataset.upstream_data import prepare_classification_dataset, write_detection_dataset_yaml
+from models.upstream_models import get_upstream_spec, upstream_model_ids
+from train.upstream import _ProgressCallback, train_upstream_model
+
+
+def test_flat_upstream_imports_still_resolve_legacy_checkpoint_globals():
+    import pickle
+    import upstream_models as legacy
+    from models.upstream_models import UpstreamModelSpec
+
+    assert legacy.train_upstream_model is train_upstream_model
+    assert legacy.prepare_classification_dataset is prepare_classification_dataset
+    assert pickle.loads(b"cupstream_models\nUpstreamModelSpec\n.") is UpstreamModelSpec
+    assert pickle.loads(b"cupstream_models\n_ProgressCallback\n.") is _ProgressCallback
 
 
 def test_shipped_upstream_ids_are_explicit_and_use_real_family_sizes():
@@ -102,7 +108,7 @@ def test_libreyolo_classification_trains_with_prepared_dataset(tmp_path, monkeyp
 
     monkeypatch.setattr(upstream_models, "build_upstream_model", lambda *args, **kwargs: FakeModel())
     import sys
-    monkeypatch.setitem(sys.modules, "libreyolo_training", SimpleNamespace(
+    monkeypatch.setitem(sys.modules, "train.libreyolo_training", SimpleNamespace(
         train_classifier=lambda model, **kwargs: model.train(**kwargs)))
     events = []
     result = train_upstream_model(

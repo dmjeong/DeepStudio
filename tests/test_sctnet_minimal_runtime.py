@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from segmentation_backbones.sctnet import DropPath
+from models.segmentation_backbones.sctnet import DropPath
 
 
 @pytest.mark.parametrize("probability", [0., .1, .5, 1.])
@@ -46,8 +46,8 @@ import numpy as np
 import torch
 import onnxruntime as ort
 from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
-from builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
-from segmentation_loss import SegmentationLoss
+from models.builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
+from train.segmentation_loss import SegmentationLoss
 
 torch.set_num_threads(2)
 torch.manual_seed(13)

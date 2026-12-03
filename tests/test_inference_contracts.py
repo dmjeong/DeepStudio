@@ -275,7 +275,7 @@ class InferenceContractTests(unittest.TestCase):
         self.assertTrue(activated[0]["score_normalized"])
 
     def test_failed_custom_candidate_does_not_replace_active_model(self):
-        helper = ModuleType("export_onnx")
+        helper = ModuleType("export.export_onnx")
         helper.resolve_checkpoint_spec = lambda _: {"task": "classify"}
         def fail_load(*args):
             raise ValueError("incompatible weights")
@@ -288,7 +288,7 @@ class InferenceContractTests(unittest.TestCase):
         widget._active_checkpoint = "old.pt"
         widget._device_manager = SimpleNamespace(get_device=lambda x: x)
         widget.infer_device_combo = SimpleNamespace(currentData=lambda: "cpu")
-        with tempfile.NamedTemporaryFile() as checkpoint, patch.dict(sys.modules, {"export_onnx": helper}):
+        with tempfile.NamedTemporaryFile() as checkpoint, patch.dict(sys.modules, {"export.export_onnx": helper}):
             self.assertFalse(widget._load_model(checkpoint.name))
         self.assertIs(widget.model, old)
         self.assertEqual(widget._active_checkpoint, "old.pt")
@@ -329,7 +329,7 @@ class InferenceContractTests(unittest.TestCase):
             self.ns["_compute_target_score"](obj, Tensor([1.0]), None)
 
     def test_patchcore_entry_cancellation_stops_before_any_image_or_bank_save(self):
-        source = _ROOT / "python/patchcore.py"
+        source = _ROOT / "python/models/patchcore.py"
         extracted(source, None, {"PatchCoreCancelled", "_check_cancel"}, self.ns)
         extracted(source, "PatchCore", {"fit"}, self.ns)
         stopped, processed = [True], []

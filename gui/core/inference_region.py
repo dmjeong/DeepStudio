@@ -7,7 +7,7 @@ from pathlib import Path
 from core.paths import ensure_python_path
 
 ensure_python_path()
-from center_crop import validate_center_crop
+from dataset.center_crop import validate_center_crop
 
 
 def crop_from_json(data):

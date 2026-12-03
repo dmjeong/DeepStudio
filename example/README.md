@@ -1,20 +1,8 @@
 # C++17 / C# ONNX 로딩·추론 예제
 
-[DINOv2 분할 ONNX를 C++에서 OpenVINO로 실행하기](cpp/dinov2_openvino/README.ko.md) · Windows x64, CPU/GPU 선택, eVision ROI, 결과 마스크 저장.
+분류·객체 탐지·분할·이상 탐지·SAM2 중 사용할 태스크와 입력을 먼저 고르세요. ONNX 파일 구성, eVision과 OpenCV, OpenVINO CPU/GPU, 암호화 키와 태스크별 C# 메서드는 [ONNX 예제 안내](onnx/README.md)에 정리했습니다.
 
-**세그멘테이션 ONNX 평가:** [C++ 평가 예제](cpp/segmentation_eval/README.ko.md). EXE 옆 `evaluation.json`에 모델·영상·정답 마스크 폴더를 지정하면 클래스별 IoU/Dice, 혼동행렬, 추론 시간, 원본 위 결함 표시를 저장합니다. 명령행 인자는 필요 없습니다.
-
-**암호화 내보내기 사용법과 전 태스크 예제:** [ENCRYPTED_MODELS.md](ENCRYPTED_MODELS.md).
-모델·설정을 `.dvsenc`로 읽고 초기화 때 한 번만 복호화한다.
-
-**C++ 입력 방식에 따라 둘 중 하나를 선택한다.** 둘 다 시작 시 준비 추론을 1회 수행한다.
-
-| 버전 | 입력 | OpenCV 필요 | 사용법 |
-|---|---|---|---|
-| `cpp/with_opencv` | `cv::Mat` / 이미지 파일 | 예 | [OpenCV용](cpp/with_opencv/README.md) |
-| `cpp/with_evision` | eVision BW8 객체 / 버퍼 포인터 | 아니요 | [eVision용](cpp/with_evision/README.md) |
-
-**아래 기존 C++ 설명은 OpenCV 버전이다. eVision은 위 전용 사용법을 따른다.**
+아래 절차는 작은 합성 분류 모델로 C++17 및 C# SDK를 빌드하고 실제 출력까지 확인하는 방법입니다. [eVision BW8 분류](cpp/with_evision/README.md) · [OpenCV 분류](cpp/with_opencv/README.md) · [DINOv2 분할 OpenVINO](cpp/dinov2_openvino/README.ko.md)
 
 앱에서 내보낸 **분류 모델의 `.json`** 경로로 시작한다. 같은 폴더의 `.onnx`를 자동으로
 읽고 전처리·클래스 이름·검증된 ONNX Runtime 최적화 및 스레드 설정을 적용한다.
@@ -195,7 +183,7 @@ C# 호출 시간에는 P/Invoke와 결과 복사도 포함된다. 디스크 읽�
 `csharp/vision-runtime/VisionRuntime.cs`를 참고한다.
 `VisionSession.OpenBundle("model.dvdeploy")`는 해시 검증을 포함한 배포 폴더를 연다.
 
-테스트 파일을 재생성할 때만 `python example/generate_test_assets.py`를 실행한다 (`onnx` 필요).
+테스트 파일을 재생성할 때만 `python example/fixtures/generate_test_assets.py`를 실행한다 (`onnx` 필요).
 이미 파일이 들어 있으므로 일반 빌드·실행에는 재생성이 필요 없다.
 
 C++ 예제의 JSON 헤더는 `cpp/nlohmann/json.hpp`에 포함되어 있다. 별도 다운로드나 설치가 필요 없다. 수동 프로젝트로 옮길 때 `nlohmann` 폴더도 함께 복사한다.

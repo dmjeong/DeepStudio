@@ -14,9 +14,9 @@ class EfficientNetOnnx:
         started = time.perf_counter()
         # Decoder module loading belongs to model setup, not the first image's decode timing.
         import cv2  # noqa: F401
-        from efficientnet import EfficientNet, prepare_for_inference, prepare_native_bn_export
-        from efficientnet_precision import prepare_precision_export
-        from export_onnx import (export_to_onnx, validate_classification_outputs,
+        from models.efficientnet import EfficientNet, prepare_for_inference, prepare_native_bn_export
+        from export.efficientnet_precision import prepare_precision_export
+        from export.export_onnx import (export_to_onnx, validate_classification_outputs,
                                  verification_tolerances)
         import onnxruntime as ort
         if not isinstance(model, EfficientNet) or next(model.parameters()).device.type != "cpu":

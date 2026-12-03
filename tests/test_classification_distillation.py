@@ -6,8 +6,8 @@ import pytest
 import torch
 from torch.nn import functional as F
 
-from builtin_models import build_builtin_model, make_builtin_checkpoint
-from classification_distillation import ClassificationDistiller
+from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+from train.classification_distillation import ClassificationDistiller
 
 
 @pytest.fixture
@@ -47,8 +47,8 @@ def test_classification_distillation_aligns_classes_and_resizes_the_student_view
 
 
 def test_classification_distillation_uses_teacher_in_training_only_and_exports_student(tmp_path, teacher_checkpoint):
-    from export_onnx import export_checkpoint
-    from train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
+    from train.train_builtin import train_builtin
 
     data = tmp_path / "data"
     for split in ("train", "val"):

@@ -9,15 +9,15 @@ import pytest
 import torch
 from PIL import Image
 
-from builtin_models import build_builtin_model, make_builtin_checkpoint
-from segmentation_distillation import SegmentationDistiller
+from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+from train.segmentation_distillation import SegmentationDistiller
 
 
 TEACHERS = ("mask2former_swin_small", "segformer_b2", "dinov2_vitb14_seg")
 
 
 def test_legacy_query_shape_and_transfer_preserve_matching_slots():
-    from transformer_segmenters import checkpoint_query_count, transfer_query_weights
+    from models.transformer_segmenters import checkpoint_query_count, transfer_query_weights
 
     feature = "net.model.transformer_module.queries_features.weight"
     position = "net.model.transformer_module.queries_embedder.weight"
@@ -37,7 +37,7 @@ def test_legacy_query_shape_and_transfer_preserve_matching_slots():
 
 
 def test_mask2former_matching_samples_preserve_rare_classes_and_ignore_padding():
-    from transformer_segmenters import _mask_points
+    from models.transformer_segmenters import _mask_points
 
     target = torch.zeros(101, 91, dtype=torch.long)
     target[:3] = 255
@@ -65,7 +65,7 @@ def test_mask2former_matching_samples_preserve_rare_classes_and_ignore_padding()
 
 def test_mask2former_each_decoder_gets_an_independent_assignment_and_gradient():
     from types import SimpleNamespace
-    from transformer_segmenters import _decoder_query_loss
+    from models.transformer_segmenters import _decoder_query_loss
 
     native = SimpleNamespace(num_points=128, empty_weight=torch.tensor([1., 1., .1]),
                              weight_dict={"loss_cross_entropy": 2., "loss_dice": 5., "loss_mask": 5.})
@@ -182,10 +182,10 @@ def test_desktop_teacher_initialization_modes(tmp_path):
                     reason="Real transformer training and ORT export write large temporary checkpoints")
 def test_train_teacher_distill_student_and_run_onnx(model_id):
     import onnxruntime as ort
-    from train_builtin import train_builtin
-    from export_onnx import export_checkpoint
-    from quantize_dense import quantize_dense
-    from builtin_models import load_builtin_checkpoint
+    from train.train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
+    from export.quantize_dense import quantize_dense
+    from models.builtin_models import load_builtin_checkpoint
 
     with TemporaryDirectory() as directory:
         root = Path(directory)
@@ -253,7 +253,7 @@ def test_train_teacher_distill_student_and_run_onnx(model_id):
                     reason="Creates a full-size local pretrained model file")
 def test_local_hf_weights_keep_encoder_and_reset_foreign_labels(model_id):
     from safetensors.torch import save_file
-    from transformer_segmenters import TASK_HEADS
+    from models.transformer_segmenters import TASK_HEADS
 
     with TemporaryDirectory() as directory:
         source = build_builtin_model(model_id, 4)

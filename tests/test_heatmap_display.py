@@ -313,7 +313,7 @@ class CustomModelGradCAMTests(unittest.TestCase):
         from core.gradcam import GradCAM
 
         sys.path.insert(0, str(ROOT / "python"))
-        from model import CustomCSP
+        from models.model import CustomCSP
 
         old_threads = torch.get_num_threads()
         torch.set_num_threads(1)

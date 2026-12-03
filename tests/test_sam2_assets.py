@@ -10,7 +10,7 @@ import pytest
 
 
 def test_sam2_assets_cover_every_shipped_hiera_variant():
-    from sam2_assets import SAM2_ASSETS, get_sam2_asset
+    from models.sam2_assets import SAM2_ASSETS, get_sam2_asset
 
     assert set(SAM2_ASSETS) == {
         "sam2_hiera_tiny", "sam2_hiera_small", "sam2_hiera_base_plus", "sam2_hiera_large",
@@ -25,8 +25,8 @@ def test_sam2_assets_cover_every_shipped_hiera_variant():
 
 
 def test_download_uses_pinned_official_file_and_selected_absolute_cache(tmp_path, monkeypatch):
-    from sam2_assets import download_sam2_pretrained
-    import model_download
+    from models.sam2_assets import download_sam2_pretrained
+    from models import model_download
 
     calls = []
     def download(url, destination, sha256):
@@ -44,7 +44,7 @@ def test_download_uses_pinned_official_file_and_selected_absolute_cache(tmp_path
 
 
 def test_load_uses_official_builder_and_selected_checkpoint(tmp_path, monkeypatch):
-    from sam2_assets import load_sam2_pretrained
+    from models.sam2_assets import load_sam2_pretrained
 
     checkpoint = tmp_path / "tiny.pt"
     checkpoint.write_bytes(b"checkpoint")
@@ -66,7 +66,7 @@ def test_load_uses_official_builder_and_selected_checkpoint(tmp_path, monkeypatc
 
 def test_finetune_checkpoint_is_layered_on_the_matching_bundled_hiera_model(tmp_path, monkeypatch):
     from unittest.mock import patch
-    from sam2_assets import load_sam2_checkpoint
+    from models.sam2_assets import load_sam2_checkpoint
 
     checkpoint = tmp_path / "fine-tune.pt"
     checkpoint.write_bytes(b"fine-tune")
@@ -84,14 +84,14 @@ def test_finetune_checkpoint_is_layered_on_the_matching_bundled_hiera_model(tmp_
             return [], []
 
     model = FakeModel()
-    with patch("sam2_assets.load_sam2_pretrained", return_value=model) as base:
+    with patch("models.sam2_assets.load_sam2_pretrained", return_value=model) as base:
         assert load_sam2_checkpoint("sam2_hiera_tiny", checkpoint_path=checkpoint) is model
     base.assert_called_once_with("sam2_hiera_tiny", device="cpu")
     assert model.loaded[0]["weight"] == 2.0
 
 
 def test_finetune_checkpoint_rejects_a_different_hiera_variant(tmp_path, monkeypatch):
-    from sam2_assets import load_sam2_checkpoint
+    from models.sam2_assets import load_sam2_checkpoint
 
     checkpoint = tmp_path / "fine-tune.pt"
     checkpoint.write_bytes(b"fine-tune")
@@ -106,7 +106,7 @@ def test_finetune_checkpoint_rejects_a_different_hiera_variant(tmp_path, monkeyp
 def test_sam2_training_preflight_accepts_background_and_foreground(tmp_path):
     import numpy as np
     from PIL import Image
-    from sam2_trainer import _validate_prompt_masks
+    from train.sam2_trainer import _validate_prompt_masks
 
     image = tmp_path / "sample.png"
     mask = tmp_path / "mask.png"
@@ -132,7 +132,7 @@ def test_sam2_training_preflight_accepts_background_and_foreground(tmp_path):
 
 
 def test_finetune_rejects_incomplete_decoder_weights(tmp_path, monkeypatch):
-    import sam2_assets
+    from models import sam2_assets
     import torch
 
     checkpoint = tmp_path / "partial.pt"
@@ -160,8 +160,8 @@ def test_finetune_reuses_the_exact_selected_local_encoder_when_bundle_is_absent(
     import hashlib
     from types import SimpleNamespace
 
-    import builtin_assets
-    import sam2_assets
+    from models import builtin_assets
+    from models import sam2_assets
     import torch
 
     base = tmp_path / "official_tiny.pt"

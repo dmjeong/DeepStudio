@@ -39,7 +39,7 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "python"))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "gui"))
 
-from model import CustomCSP
+from models.model import CustomCSP
 from core.gradcam import GradCAM
 
 

@@ -12,8 +12,8 @@ sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 def verify(architecture, device):
     import torch
     from torchvision import models
-    from efficientnet import EfficientNet, VARIANTS, load_imagenet
-    from model_download import cached_imagenet_weights
+    from models.efficientnet import EfficientNet, VARIANTS, load_imagenet
+    from models.model_download import cached_imagenet_weights
     spec = VARIANTS[architecture]
     path = cached_imagenet_weights(spec.url, Path(torch.hub.get_dir()) / "checkpoints")
     state = torch.load(path, map_location="cpu", weights_only=True)
@@ -68,7 +68,7 @@ def verify(architecture, device):
 def verify_gray(architecture, device, weights_path):
     import torch
     from torchvision import models
-    from efficientnet import EfficientNet, load_imagenet
+    from models.efficientnet import EfficientNet, load_imagenet
     model = EfficientNet(architecture, num_classes=2, in_channels=1).to(device).eval()
     provenance = load_imagenet(model, weights_path=weights_path)
     if model.features[0][0].in_channels != 1 or hasattr(model, "rgb_mean"):

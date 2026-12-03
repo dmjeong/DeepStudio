@@ -42,7 +42,7 @@ def _area(project, sizes):
     """판정 영역 (가로, 세로): 중앙 크롭이 켜져 있으면 크롭(이미지보다 크지 않게), 아니면 이미지 크기 중앙값."""
     from core.paths import ensure_python_path
     ensure_python_path()
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     width = int(np.median([w for w, _ in sizes]))
     height = int(np.median([h for _, h in sizes]))
     crop = configured_center_crop(project.training)
@@ -130,7 +130,7 @@ def advise(project, index, *, weights_ready=None):
         try:
             from core.paths import ensure_python_path
             ensure_python_path()
-            from builtin_assets import asset_status
+            from models.builtin_assets import asset_status
             weights_ready = asset_status("resnet18")[0] == "ready"
         except Exception:
             weights_ready = True

@@ -35,7 +35,7 @@ def test_measure_excludes_warmup_and_keeps_raw_samples(monkeypatch):
 
 def test_postprocessing_preserves_logit_ranking_when_softmax_rounds_to_tie():
     import numpy as np
-    from onnx_classifier import ImageClassifier
+    from runtime.onnx_classifier import ImageClassifier
     model = object.__new__(ImageClassifier)
     model.config = {"class_names": ["first", "second"]}
     model.preprocess = lambda x: x

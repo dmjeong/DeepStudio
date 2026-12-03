@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT / "gui"), str(ROOT / "python")]
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from dataset import OriginalSizeSegmentationDataset, create_segmentation_loaders  # noqa: E402
+from dataset.loaders import OriginalSizeSegmentationDataset, create_segmentation_loaders  # noqa: E402
 
 
 def _dataset(root, size=(37, 69)):

@@ -55,7 +55,7 @@ def test_reused_pid_does_not_mask_interrupted_job(tmp_path):
 def test_two_real_cpu_inference_processes_with_training_lock(tmp_path):
     torch = pytest.importorskip('torch')
     from PIL import Image
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
     model = build_builtin_model('unet_lite', 2, 3).eval()
     weights = tmp_path / 'best.pt'
     torch.save(make_builtin_checkpoint('unet_lite', model, num_classes=2, in_channels=3,
@@ -116,7 +116,7 @@ def test_failed_request_is_not_left_as_a_live_job(tmp_path):
 def test_running_app_reopens_model_and_infers_after_history_deletion(tmp_path):
     torch = pytest.importorskip("torch")
     from PIL import Image
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
 
     model = build_builtin_model("unet_lite", 2, 3).eval()
     weights = tmp_path / "model.pt"

@@ -12,8 +12,8 @@ import torch
 
 from core.project import AugmentationConfig, ModelConfig, TrainingConfig
 from core.trainer import TrainWorker
-from efficientnet import EfficientNet, VARIANTS, load_imagenet
-from efficientnet_contract import NATIVE_INPUT, LEGACY_GRAY_INPUT, checkpoint_input_contract, channel_description
+from models.efficientnet import EfficientNet, VARIANTS, load_imagenet
+from models.efficientnet_contract import NATIVE_INPUT, LEGACY_GRAY_INPUT, checkpoint_input_contract, channel_description
 
 
 MODES = {"efficientnet_finetune", "efficientnet_transfer", "efficientnet_resume", "efficientnet_scratch"}
@@ -57,7 +57,7 @@ class EfficientNetTrainWorker(TrainWorker):
         self._source_checkpoint = checkpoint
         if cfg.training_mode != "efficientnet_resume":
             return
-        from opencv_preprocess import require_resume_contract
+        from dataset.opencv_preprocess import require_resume_contract
         require_resume_contract(checkpoint.get("preprocessing"))
         required = {"training_config", "model_settings", "optimizer_state_dict",
                     "scheduler_state_dict", "rng_state", "best_state_dict", "resume_compatible",
@@ -199,7 +199,7 @@ class EfficientNetTrainWorker(TrainWorker):
         distiller = getattr(self, "_distiller", None)
         if checkpoint.get("distillation") != (distiller.config if distiller is not None else None):
             raise ValueError("재개하려면 중단 당시와 같은 교사 파일·증류 설정을 사용해야 합니다.")
-        from checkpoint import checkpoint_original_size_region
+        from train.checkpoint import checkpoint_original_size_region
         if checkpoint_original_size_region(checkpoint) != getattr(self, "_original_size_region", None):
             raise ValueError("재개할 EfficientNet의 원본 학습 영역과 현재 데이터 크기가 다릅니다.")
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])

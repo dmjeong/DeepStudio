@@ -9,9 +9,9 @@ import numpy as np
 import onnxruntime as ort
 import pytest
 
-import model_version
-from export_onnx import create_inference_config
-from model_crypto import encrypt_config, load_package
+from export import model_version
+from export.export_onnx import create_inference_config
+from export.model_crypto import encrypt_config, load_package
 
 
 ROOT = Path(__file__).resolve().parents[1]

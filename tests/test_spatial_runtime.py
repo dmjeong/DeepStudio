@@ -37,12 +37,12 @@ class SpatialRuntime(unittest.TestCase):
         self.root = Path(temp.name)
 
     def model(self, task, classes=2, encoding='grid_sigmoid_xywh'):
-        from model import CustomCSP
+        from models.model import CustomCSP
         return CustomCSP(task=task, num_classes=classes, detection_box_encoding=encoding, **SMALL)
 
     def checkpoint(self, model, size=(65, 97), legacy=False):
         import torch
-        from checkpoint import make_checkpoint_metadata
+        from train.checkpoint import make_checkpoint_metadata
         payload = make_checkpoint_metadata(model.task, model.num_classes,
                                            ['OK', 'NG'][:model.num_classes], size, 3, SMALL)
         if legacy:
@@ -100,7 +100,7 @@ class SpatialRuntime(unittest.TestCase):
         self.assertTrue(any(p.grad is not None and p.grad.abs().sum() > 0 for p in model.head.parameters()))
 
     def test_real_datasets_keep_flip_coordinates_and_reject_mask_misalignment(self):
-        from dataset import DetectionDataset, SegmentationDataset
+        from dataset.loaders import DetectionDataset, SegmentationDataset
         images, labels, masks = [self.root / name for name in ('images', 'labels', 'masks')]
         for folder in (images, labels, masks):
             folder.mkdir()
@@ -120,7 +120,7 @@ class SpatialRuntime(unittest.TestCase):
 
     def test_legacy_checkpoint_preserves_original_box_equations(self):
         import torch
-        from export_onnx import load_custom_model
+        from export.export_onnx import load_custom_model
         model = self.model('detect', encoding='legacy_raw').eval()
         with torch.no_grad():
             model.head.bbox_pred.weight.zero_()
@@ -143,7 +143,7 @@ class SpatialRuntime(unittest.TestCase):
 
     def test_both_custom_tasks_export_and_restore_with_real_onnx_runtime(self):
         import torch
-        from export_onnx import export_checkpoint, load_custom_model
+        from export.export_onnx import export_checkpoint, load_custom_model
         for task in ('detect', 'segment'):
             with self.subTest(task=task):
                 model = self.model(task).eval()

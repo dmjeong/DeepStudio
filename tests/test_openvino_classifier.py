@@ -9,11 +9,11 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("onnx")
 pytest.importorskip("onnxruntime")
 
-from checkpoint import make_checkpoint_metadata
-from efficientnet import EfficientNet
-from export_onnx import export_checkpoint
-from onnx_classifier import OnnxClassifier
-from openvino_classifier import OpenVINOClassifier
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet import EfficientNet
+from export.export_onnx import export_checkpoint
+from runtime.onnx_classifier import OnnxClassifier
+from runtime.openvino_classifier import OpenVINOClassifier
 
 
 @pytest.fixture(scope="module")
@@ -91,7 +91,7 @@ def test_invalid_thread_count_rejected(exported):
 
 def test_precision_benchmark_runs_same_efficientnet_graphs_on_both_cpu_runtimes(exported, tmp_path):
     import cv2
-    from precision_benchmark import benchmark_precisions
+    from export.precision_benchmark import benchmark_precisions
 
     config, _ = exported[1]
     images = tmp_path / "시험"
@@ -116,7 +116,7 @@ def test_precision_benchmark_runs_same_efficientnet_graphs_on_both_cpu_runtimes(
 def test_precision_benchmark_preserves_ort_results_without_openvino(exported, tmp_path, monkeypatch):
     import sys
     import cv2
-    from precision_benchmark import benchmark_precisions
+    from export.precision_benchmark import benchmark_precisions
 
     config, _ = exported[1]
     pixels = np.zeros((52, 67), dtype=np.uint8)

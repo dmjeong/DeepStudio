@@ -8,10 +8,10 @@ import pytest
 import torch
 import onnxruntime as ort
 
-import export_onnx
-from checkpoint import make_checkpoint_metadata
-from efficientnet import EfficientNet
-from efficientnet_precision import _DoubleConv, prepare_precision_export
+from export import export_onnx
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet import EfficientNet
+from export.efficientnet_precision import _DoubleConv, prepare_precision_export
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +44,7 @@ def test_double_conv_matches_torch_and_ort(tmp_path, groups, kernel, stride, dil
 
 @pytest.mark.parametrize("corrupt_candidate", [False, True])
 def test_b1_100px_precision_fallback_uses_original_reference_and_preserves_failed_output(tmp_path, corrupt_candidate):
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     torch.manual_seed(42)
     model = EfficientNet("efficientnet_b1", 3, 1).eval()
     # Trained-like, nonidentity normalization, including the reported variance.
@@ -75,9 +75,9 @@ def test_b1_100px_precision_fallback_uses_original_reference_and_preserves_faile
         return candidate
 
     with patch.object(export_onnx, "verify_onnx", side_effect=verify), \
-            patch("classification_export_validation.export_validated_synthetic_fp32",
+            patch("export.classification_export_validation.export_validated_synthetic_fp32",
                   side_effect=ValueError("force precision fallback")), \
-            patch("efficientnet_precision.prepare_precision_export", side_effect=factory):
+            patch("export.efficientnet_precision.prepare_precision_export", side_effect=factory):
         if corrupt_candidate:
             with pytest.raises(ValueError, match="모두 ONNX 검증 실패"):
                 export_onnx.export_checkpoint(source, output, dynamic_batch=True, log=lambda _: None, allow_precision_fallback=True)

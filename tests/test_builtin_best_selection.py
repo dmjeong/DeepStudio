@@ -10,7 +10,7 @@ from core.model_selection import available_metrics, selection_policy
 def test_mask2former_transfer_and_resume_preserve_learned_query_slots(tmp_path, monkeypatch):
     import torch
     from torch import nn
-    import train_builtin as trainer
+    from train import train_builtin as trainer
 
     model_id = "mask2former_swin_small"
     def build(_model_id, classes, channels, *, mask2former_num_queries, **kwargs):
@@ -72,7 +72,7 @@ def test_all_supervised_tasks_offer_val_loss(task):
 def test_minimum_loss_ties_early_stop_and_resume_guard(tmp_path, monkeypatch, model_id, task):
     import torch
     from torch import nn
-    import train_builtin as trainer
+    from train import train_builtin as trainer
 
     class Tiny(nn.Module):
         def __init__(self):

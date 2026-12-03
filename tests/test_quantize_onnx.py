@@ -42,9 +42,9 @@ def _images(folder, count, seed):
 @pytest.fixture(scope="module")
 def exported(tmp_path_factory):
     """조금 학습한 U-Net Lite를 판정 영역 96×64 계약으로 내보낸다 (학습 안 한 모델은 확률이 경계에 몰려 비교가 무의미)."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
-    from export_onnx import export_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
+    from export.export_onnx import export_checkpoint
     root = tmp_path_factory.mktemp("q8")
     train = _images(root / "calib", 4, 1)
     torch.manual_seed(0)
@@ -68,7 +68,7 @@ def exported(tmp_path_factory):
 
 
 def test_tiles_cover_the_whole_input():
-    from quantize_onnx import _tiles
+    from export.quantize_onnx import _tiles
     tensor = np.arange(1 * 1 * 96 * 160, dtype=np.float32).reshape(1, 1, 96, 160)
     seen = np.zeros((96, 160), bool)
     pieces = list(_tiles(tensor, 64))
@@ -82,7 +82,7 @@ def test_tiles_cover_the_whole_input():
 
 def test_size_free_graph_keeps_the_fp32_result(exported):
     """업샘플을 '고정 크기 → 배율'로 바꾼 그래프가 원본과 같은 값을 내고, 다른 크기 입력도 받는다."""
-    from quantize_onnx import _set_hw, size_free_graph
+    from export.quantize_onnx import _set_hw, size_free_graph
     original = onnx.load(str(exported / "m.onnx"))
     config = json.loads((exported / "m.json").read_text(encoding="utf-8"))
     shape = (1, 3, config["input_height"], config["input_width"])
@@ -96,7 +96,7 @@ def test_size_free_graph_keeps_the_fp32_result(exported):
 
 
 def test_quantize_writes_an_int8_model_that_matches_fp32(exported):
-    from quantize_onnx import compare, quantize_segment
+    from export.quantize_onnx import compare, quantize_segment
     output = quantize_segment(exported / "m.json", exported / "calib", count=4, tile=32, log=lambda _m: None)
     config = json.loads(output.read_text(encoding="utf-8"))
     source_version = json.loads((exported / "m.json").read_text(encoding="utf-8"))["model_version"]
@@ -115,7 +115,7 @@ def test_quantize_writes_an_int8_model_that_matches_fp32(exported):
 
 
 def test_quantize_rejects_unsupported_tasks(tmp_path):
-    from quantize_onnx import quantize_segment
+    from export.quantize_onnx import quantize_segment
     (tmp_path / "c.json").write_text(json.dumps({"task": "pose", "model_path": "c.onnx"}), encoding="utf-8")
     with pytest.raises(ValueError, match="분할·Dinomaly"):
         quantize_segment(tmp_path / "c.json", tmp_path, log=lambda _m: None)
@@ -124,7 +124,7 @@ def test_quantize_rejects_unsupported_tasks(tmp_path):
 @pytest.mark.skipif(not os.environ.get("SEGMENT_PROBE"), reason="SEGMENT_PROBE(C++ segment_probe 경로)가 없습니다")
 def test_cpp_sdk_runs_the_int8_model_unchanged(exported):
     """SDK 수정 없이 INT8 JSON을 읽고, 판정 기준을 넣으면 FP32와 같은 결함 목록을 낸다."""
-    from quantize_onnx import quantize_segment
+    from export.quantize_onnx import quantize_segment
     output = exported / "m_int8.json"
     if not output.exists():
         quantize_segment(exported / "m.json", exported / "calib", count=4, tile=32, log=lambda _m: None)
@@ -146,7 +146,7 @@ def test_cpp_sdk_runs_the_int8_model_unchanged(exported):
 
 
 def test_ramp_reuses_legacy_whole_region_ranges_and_restores_sdk_shape(exported, tmp_path):
-    from benchmark_ramp import create_candidate, prepare_baseline
+    from export.benchmark_ramp import create_candidate, prepare_baseline
     source = exported / "m.json"
     config = json.loads(source.read_text())
     test = list(_images(tmp_path / "heldout", 1, 12).glob("*.png"))

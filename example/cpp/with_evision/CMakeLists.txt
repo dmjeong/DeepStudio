@@ -85,7 +85,7 @@ set_tests_properties(evision_bw8_example evision_bw8_contracts PROPERTIES
 
 # CI generates these artifacts with Studio's real Python exporter. Normal users
 # building the argument-free public examples do not need Python or torch.
-set(STUDIO_EXPORT_TEST_ASSETS "" CACHE PATH "Artifacts from example/generate_export_test_assets.py")
+set(STUDIO_EXPORT_TEST_ASSETS "" CACHE PATH "Artifacts from example/fixtures/generate_export_test_assets.py")
 if(STUDIO_EXPORT_TEST_ASSETS)
     foreach(asset libreyolo.onnx libreyolo.json expected.json)
         if(NOT EXISTS "${STUDIO_EXPORT_TEST_ASSETS}/${asset}")

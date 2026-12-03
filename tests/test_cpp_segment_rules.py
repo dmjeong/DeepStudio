@@ -38,13 +38,13 @@ def _pixels(size):
 
 def _checkpoint(tmp_path, scale, region):
     """작은 영상의 점무늬를 몇 번 학습한 모델: 크기·확신이 제각각인 덩어리가 여러 개 생긴다."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     torch.manual_seed(3)
     model = build_builtin_model("unet_lite", 3, 3)
     pixels = _pixels(region or (70, 45))
     if scale != 1:  # 추론과 같은 배율로 줄인 영상에서 학습 (패치 학습과 같은 순서)
-        from dataset import scale_image, scaled_size
+        from dataset.loaders import scale_image, scaled_size
         width, height = scaled_size(pixels.shape[1], pixels.shape[0], scale)
         pixels = scale_image(pixels, (height, width), "INTER_AREA")
     x = torch.from_numpy(np.ascontiguousarray(pixels)).permute(2, 0, 1)[None].float() / 255
@@ -72,7 +72,7 @@ def _image(path, size):
 
 
 def test_export_records_the_whole_region_input_and_rules(tmp_path):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     from core.segment_defects import save_model_rules
     checkpoint = _checkpoint(tmp_path, 0.5, (90, 61))
     save_model_rules(checkpoint, {"min_area": 2, "min_score": 0.1, "per_class": {"fm": {"min_area": 9, "min_score": 0.6}}})
@@ -87,7 +87,7 @@ def test_export_records_the_whole_region_input_and_rules(tmp_path):
 
 
 def test_patch_model_without_a_region_asks_for_it(tmp_path):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     checkpoint = _checkpoint(tmp_path, 1.0, None)
     with pytest.raises(Exception, match="판정 영역"):
         export_checkpoint(checkpoint, tmp_path / "m.onnx", log=lambda _m: None)
@@ -100,7 +100,7 @@ def test_patch_model_without_a_region_asks_for_it(tmp_path):
 # (Python opencv 5.0 ↔ C++ 4.6에서 61→30 축소의 한 픽셀). 3504×1504 → 1752×752 같은 실제 판정 영역은 정수배다.
 @pytest.mark.parametrize("scale,region", [(1.0, (70, 45)), (0.5, (90, 62))])
 def test_cpp_segment_matches_the_desktop_judgement(tmp_path, scale, region):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     from core.inference_loading import load_inference_engine
     from core.segment_defects import judge, save_model_rules
     checkpoint = _checkpoint(tmp_path, scale, region)

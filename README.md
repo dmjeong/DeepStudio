@@ -1,5 +1,7 @@
 # Deep Vision Studio
 
+[Python 소스 구조](python/README.md) · [신규 모델 추가](docs/ADDING_A_MODEL.ko.md) · [태스크별 ONNX 내보내기와 C++·C# 예제](example/onnx/README.md)
+
 [MLflow 학습 로그 분석 · 기존 U-Net Lite 두 실행 비교 예시](docs/RELEASE_31.35.md)
 
 [DINOv2 분할 ONNX · C++ OpenVINO CPU/GPU 예제](example/cpp/dinov2_openvino/README.ko.md)
@@ -150,7 +152,7 @@ python gui\main.py
 ## 코드 구성
 
 - `gui/`: Qt 데스크톱 화면과 공통 학습·추론 엔진
-- `python/`: `CustomCSP`, EfficientNet, ResNet/ConvNeXt/DeepLab/U-Net adapter, PatchCore, 데이터 처리, ONNX 내보내기
+- `python/`에는 데이터셋, 학습, 모델 구조, 데이터 생성, VLM, ONNX 내보내기와 추론 실행기를 역할별로 둡니다. [폴더·진입점 안내](python/README.md)
 - `web/`, `webapp/`: React UI와 로컬 FastAPI 작업 관리자
 - `cpp/`: C++17 `VisionInference`, `ClassificationWorker`, 고정 C ABI `vision_runtime`, CPU 벤치마크
 - `sdk/csharp/`, `sdk/cpp/`: C ABI SafeHandle 래퍼와 C++17 사용 예
@@ -180,7 +182,7 @@ SDK가 필요합니다. 스레드 수를 따로 지정하지 않으면 JSON의 �
 python tools/cpu_benchmark.py --weights model.pt --images images --runtime auto --threads 4 --output cpu-results
 ```
 
-기본 ResNet/ConvNeXt/DeepLab/U-Net adapter 학습은 `python/train_builtin.py`를 사용한다.
+기본 ResNet/ConvNeXt/DeepLab/U-Net 어댑터의 학습 코드는 [train_builtin.py](python/train/train_builtin.py)에 있습니다.
 이 스크립트는 기존 이미지·마스크 loader를 사용하고 `builtin` backend checkpoint를 저장한다.
 가중치 다운로드는 수행하지 않는다.
 

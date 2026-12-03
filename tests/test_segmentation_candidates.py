@@ -18,7 +18,7 @@ ort = pytest.importorskip("onnxruntime")
 # ORT 1.29 macOS's telemetry HTTP worker can otherwise race process shutdown.
 ort.disable_telemetry_events()
 pytest.importorskip("timm")
-from segmentation_models import MODEL_IDS, AUXILIARY_MODEL_IDS, boundary_loss
+from models.segmentation_models import MODEL_IDS, AUXILIARY_MODEL_IDS, boundary_loss
 
 
 @pytest.fixture(autouse=True)
@@ -49,13 +49,13 @@ def dataset(root):
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 @pytest.mark.parametrize("channels", (1, 3))
 def test_odd_size_single_batch_backward_and_checkpoint(model_id, channels):
-    from builtin_models import (
+    from models.builtin_models import (
         build_builtin_model,
         make_builtin_checkpoint,
         load_builtin_checkpoint,
     )
-    from segmentation_loss import SegmentationLoss
-    from train_builtin import _segmentation_epoch
+    from train.segmentation_loss import SegmentationLoss
+    from train.train_builtin import _segmentation_epoch
 
     model = build_builtin_model(model_id, 3, channels)
     images = torch.randn(1, channels, 75, 110)
@@ -164,11 +164,11 @@ def test_qt_model_modes_and_packaged_catalog(model_id, tmp_path):
 def test_training_export_quantization_and_cpp(model_id, tmp_path):
     ort = pytest.importorskip("onnxruntime")
     ort.disable_telemetry_events()
-    from train_builtin import train_builtin
-    from builtin_models import load_builtin_checkpoint
-    from export_onnx import export_checkpoint
-    from quantize_onnx import quantize_segment
-    from onnx_session import cpu_session_options
+    from train.train_builtin import train_builtin
+    from models.builtin_models import load_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
+    from export.quantize_onnx import quantize_segment
+    from runtime.onnx_session import cpu_session_options
 
     data = dataset(tmp_path / "data")
     best = train_builtin(
@@ -258,7 +258,7 @@ def test_training_export_quantization_and_cpp(model_id, tmp_path):
             timeout=120,
         )
         assert result.returncode == 0, result.stderr
-        from quantize_onnx import preprocess
+        from export.quantize_onnx import preprocess
         import cv2
 
         frame = cv2.imread(str(data / "images" / "val" / "0.png"))
@@ -266,7 +266,7 @@ def test_training_export_quantization_and_cpp(model_id, tmp_path):
         np.testing.assert_array_equal(
             np.asarray(Image.open(tmp_path / "mask.png")), raw.argmax(1)[0]
         )
-        from model_crypto import create_key, encrypt_config, read_key
+        from export.model_crypto import create_key, encrypt_config, read_key
 
         key = create_key(tmp_path / "model.key")
         encrypted = tmp_path / "model.dvsenc"
@@ -302,8 +302,8 @@ def test_training_export_quantization_and_cpp(model_id, tmp_path):
     ),
 )
 def test_official_pretrained_encoder_tensor_is_used(model_id, asset):
-    from builtin_assets import builtin_asset_path
-    from builtin_models import build_builtin_model
+    from models.builtin_assets import builtin_asset_path
+    from models.builtin_models import build_builtin_model
 
     try:
         path = builtin_asset_path(asset)

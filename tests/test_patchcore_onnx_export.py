@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "python"))
 def test_patchcore_wrapper_exports_and_verifies_fixed_bank(tmp_path, input_size):
     import torch
     import torch.nn as nn
-    from export_patchcore_onnx import export_patchcore_model
-    from patchcore import STANDARD_SCORE_DEFINITION
+    from export.export_patchcore_onnx import export_patchcore_model
+    from models.patchcore import STANDARD_SCORE_DEFINITION
 
     class TinyBackbone(nn.Module):
         def forward(self, images):
@@ -67,8 +67,8 @@ def test_patchcore_wrapper_exports_and_verifies_fixed_bank(tmp_path, input_size)
 def test_patchcore_export_rejects_uncalibrated_model_and_clamps_neighbors(tmp_path):
     import torch
     import torch.nn as nn
-    from export_patchcore_onnx import export_patchcore_model
-    from patchcore import STANDARD_SCORE_DEFINITION
+    from export.export_patchcore_onnx import export_patchcore_model
+    from models.patchcore import STANDARD_SCORE_DEFINITION
 
     class TinyBackbone(nn.Module):
         def forward(self, images):

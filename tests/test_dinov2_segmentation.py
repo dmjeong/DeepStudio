@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from builtin_models import build_builtin_model, load_builtin_checkpoint, make_builtin_checkpoint
+from models.builtin_models import build_builtin_model, load_builtin_checkpoint, make_builtin_checkpoint
 
 
 @pytest.fixture(autouse=True)
@@ -73,10 +73,10 @@ def test_full_finetuning_reaches_transformer_backbone():
 
 
 def test_builtin_preparation_pin_and_offline_registration(tmp_path, monkeypatch):
-    import builtin_assets as assets
-    import dinov2_segmentation as dino
-    import model_download
-    import prepare_builtin_assets as prepare
+    from models import builtin_assets as assets
+    from models import dinov2_segmentation as dino
+    from models import model_download
+    from models import prepare_builtin_assets as prepare
     payload = b'official fixture'
     digest = hashlib.sha256(payload).hexdigest()
     monkeypatch.setattr(dino, 'DINOV2_SHA256', digest)
@@ -123,7 +123,7 @@ def test_gui_routes_to_builtin_training_and_names_pretraining(tmp_path, monkeypa
 
 def test_train_save_resume_and_transfer_with_new_classes(tmp_path):
     from PIL import Image
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
     from core.inference_loading import load_inference_engine
     data = tmp_path / 'data'
     for split in ('train', 'val'):

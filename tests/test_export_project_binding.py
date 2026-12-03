@@ -108,7 +108,7 @@ def test_fp16_export_button_saves_separate_deployment_and_reopens_for_comparison
     import numpy as np
     from PIL import Image
     from PySide6.QtWidgets import QMessageBox
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
     from widgets import export_widget
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
@@ -168,7 +168,7 @@ def test_fp16_export_button_saves_separate_deployment_and_reopens_for_comparison
         assert baseline.read_bytes() == b"fp32"
         manifest = json.loads(destination.with_suffix(".json").read_text(encoding="utf-8"))
         assert manifest["export"]["precision"] == "float16" and manifest["verification"] == "fp16_compared"
-        from onnx_session import cpu_session_options
+        from runtime.onnx_session import cpu_session_options
         session = ort.InferenceSession(str(destination.parent / manifest["model_path"]),
                                        cpu_session_options(num_threads=1), providers=["CPUExecutionProvider"])
         output, = session.run(None, {manifest["input_name"]: np.ones((1, 1, 32, 32), np.float32)})
@@ -200,7 +200,7 @@ def _blocked_native_stage(*, progress):
 
 
 def _benchmark_events(options, workspace, *, log, on_row, cancelled):
-    from precision_benchmark import _run_step
+    from export.precision_benchmark import _run_step
 
     log("비교 실행")
     rows = [
@@ -230,7 +230,7 @@ def _benchmark_events(options, workspace, *, log, on_row, cancelled):
 @pytest.mark.parametrize("stop_early", [False, True])
 def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp_path, monkeypatch, stop_early):
     import time
-    import precision_benchmark
+    from export import precision_benchmark
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
     monkeypatch.setattr(precision_benchmark, "run_desktop_benchmark", _benchmark_events)
@@ -329,8 +329,8 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
     from PIL import Image
     import torch
 
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import record_original_size_training
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import record_original_size_training
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
     pytest.importorskip("onnxruntime")

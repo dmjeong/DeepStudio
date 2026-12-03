@@ -10,8 +10,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
                                QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
                                QTableWidgetItem, QVBoxLayout)
 
-from vlm_review.comparison import CANDIDATES, Comparison
-from vlm_review.data import samples
+from vlm.comparison import CANDIDATES, Comparison
+from vlm.data import samples
 
 
 class ComparisonWorker(QThread):

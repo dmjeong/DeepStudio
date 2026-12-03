@@ -12,9 +12,9 @@ sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 
 
 def test_native_anomaly_uses_pixels_from_same_roi_for_training_and_inference(tmp_path):
-    from patchcore_data import native_anomaly_size, input_tensor, IMAGENET_MEAN, IMAGENET_STD
-    from dense_deployment import region_pixels
-    from dinomaly_runtime import deployment_config
+    from dataset.patchcore_data import native_anomaly_size, input_tensor, IMAGENET_MEAN, IMAGENET_STD
+    from runtime.dense_deployment import region_pixels
+    from runtime.dinomaly_runtime import deployment_config
 
     path = tmp_path / "normal.png"
     rows, cols = np.indices((55, 73), dtype=np.uint8)
@@ -41,7 +41,7 @@ def test_native_anomaly_uses_pixels_from_same_roi_for_training_and_inference(tmp
 
 
 def test_anomaly_headers_preserve_the_decoders_orientation_and_detect_mixed_sets(tmp_path):
-    from patchcore_data import native_anomaly_size
+    from dataset.patchcore_data import native_anomaly_size
     a, b = tmp_path / "first.jpg", tmp_path / "second.png"
     exif = Image.Exif()
     exif[274] = 6
@@ -60,7 +60,7 @@ def test_anomaly_headers_preserve_the_decoders_orientation_and_detect_mixed_sets
 ])
 def test_native_sam_image_prompt_and_mask_grids(region, padded, mask_size):
     import torch
-    from sam2_native import configure_native_region, native_mask_size, pad_image, pad_mask_prompt, visible_logits
+    from models.sam2_native import configure_native_region, native_mask_size, pad_image, pad_mask_prompt, visible_logits
     from core.sam2_automatic import automatic_mask
 
     model = SimpleNamespace(backbone_stride=16, sam_prompt_encoder=SimpleNamespace())

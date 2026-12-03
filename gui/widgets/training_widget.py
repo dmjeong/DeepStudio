@@ -77,7 +77,7 @@ class TrainingWidget(TrainingForm, QWidget):
             if not self._selected_container_spec()[1]:
                 help_text = "선택한 추가 모델 팩이 설치되지 않았습니다. Settings에서 .dvmodel을 설치하세요."
         elif self.project is not None:
-            from builtin_assets import builtin_asset_path, required_pretrained_asset
+            from models.builtin_assets import builtin_asset_path, required_pretrained_asset
             asset = required_pretrained_asset(
                 self.project.task, str(mode), self.model_id_combo.currentData() or "",
                 efficientnet_model=self.efficientnet_model_combo.currentData() or "efficientnet_b0")
@@ -596,7 +596,7 @@ class TrainingWidget(TrainingForm, QWidget):
             self.patch_check.setToolTip("입력 크기만큼 잘라 학습합니다. 추론은 모델에 저장한 영역 처리 방식을 따릅니다.")
 
         if native:
-            from upstream_models import get_upstream_spec
+            from models.upstream_models import get_upstream_spec
             with QSignalBlocker(self.input_size_spin):
                 self.input_size_spin.setValue(get_upstream_spec(self.project.model.model_id).input_size)
         self.input_size_spin.setEnabled(not original and not native and not resume)
@@ -941,7 +941,7 @@ class TrainingWidget(TrainingForm, QWidget):
         if selected_model:
             mcfg.model_id = selected_model
             if str(selected_model).startswith("sam2_hiera_"):
-                from builtin_assets import builtin_asset_path
+                from models.builtin_assets import builtin_asset_path
                 try:
                     mcfg.pretrained_weights = str(builtin_asset_path(selected_model))
                 except (FileNotFoundError, RuntimeError):
@@ -1202,7 +1202,7 @@ class TrainingWidget(TrainingForm, QWidget):
 
         # 사전학습 가중치가 설치본에 없으면 학습을 시작한 뒤가 아니라 지금 알리고 받는 방법을 안내한다
         cfg = self.project.training
-        from builtin_assets import builtin_asset_path, required_pretrained_asset, missing_asset_help
+        from models.builtin_assets import builtin_asset_path, required_pretrained_asset, missing_asset_help
         asset = required_pretrained_asset(
             self.project.task, cfg.training_mode,
             cfg.efficientnet_model if cfg.training_mode.startswith("efficientnet") else getattr(self.project.model, "model_id", ""),

@@ -9,7 +9,7 @@ from core.best_metrics import best_epoch_metrics
 from core.metrics import ClassificationMetrics
 from core.project import RunRecord
 from core.training_artifacts import publish_best
-from train_builtin import _classification_epoch
+from train.train_builtin import _classification_epoch
 
 
 def test_separate_predictions_produce_separate_metrics_and_saved_best_values(tmp_path):

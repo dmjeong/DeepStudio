@@ -11,7 +11,7 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from export_sam2_onnx import export_sam2_model, export_official_sam2_checkpoint
+from export.export_sam2_onnx import export_sam2_model, export_official_sam2_checkpoint
 
 
 class TinySamEncoder(torch.nn.Module):
@@ -89,8 +89,8 @@ class Sam2ExportTests(unittest.TestCase):
                 (Path(output) / "sam2_decoder.onnx").write_bytes(b"decoder")
                 return {"backend": "sam2", "verification": "passed", "config_path": str(Path(output) / "sam2.json")}
 
-            with patch("sam2_assets.load_sam2_checkpoint", return_value=fake_model), \
-                 patch("export_sam2_onnx.export_sam2_model", side_effect=export_adapter):
+            with patch("models.sam2_assets.load_sam2_checkpoint", return_value=fake_model), \
+                 patch("export.export_sam2_onnx.export_sam2_model", side_effect=export_adapter):
                 result = export_official_sam2_checkpoint("sam2_hiera_tiny", checkpoint, root, log=lambda _: None)
         self.assertEqual(result["model_id"], "sam2_hiera_tiny")
         self.assertEqual(result["verification_reference"], "official_sam2.1_pytorch_image_predictor_path")
@@ -135,7 +135,7 @@ class Sam2ExportTests(unittest.TestCase):
 
             import importlib.util
             from PIL import Image
-            from precision_benchmark import benchmark_precisions
+            from export.precision_benchmark import benchmark_precisions
 
             Image.new("RGB", (3, 2)).save(Path(directory) / "이미지.png")
             backends = ("onnxruntime", "openvino") if importlib.util.find_spec("openvino") else ("onnxruntime",)

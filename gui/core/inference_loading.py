@@ -10,7 +10,7 @@ from core.inference_settings import input_shape, require_saved_input_shape
 
 def _sam2_model_id(path, checkpoint):
     """Studio SAM2 미세조정 체크포인트는 model_id를 담는다. 공식 파일(sam2.1_hiera_*.pt)은 파일 이름으로 찾는다."""
-    from sam2_assets import SAM2_ASSETS
+    from models.sam2_assets import SAM2_ASSETS
     if checkpoint.get("backend") == "sam2" or checkpoint.get("type") in {"sam2", "sam2_finetune"}:
         model_id = checkpoint.get("model_id")
         if model_id not in SAM2_ASSETS:
@@ -32,7 +32,7 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
         raise ValueError("내보낸 런타임의 이 로더는 CPU 장치 사용")
     state = {"_infer_device": device, "_active_checkpoint": str(path), "class_names": []}
     checkpoint = torch.load(path, map_location="cpu", weights_only=False)
-    from center_crop import checkpoint_center_crop
+    from dataset.center_crop import checkpoint_center_crop
     state["_center_crop"] = checkpoint_center_crop(checkpoint)
     if not isinstance(checkpoint, dict):
         raise ValueError("모델 설정이 포함된 체크포인트 필요")
@@ -42,7 +42,7 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
         if runtime not in ("auto", "pytorch"):
             raise ValueError("SAM2 추론은 PyTorch 런타임을 사용합니다")
         from sam2.sam2_image_predictor import SAM2ImagePredictor
-        from sam2_assets import load_sam2_checkpoint, load_sam2_pretrained
+        from models.sam2_assets import load_sam2_checkpoint, load_sam2_pretrained
         if checkpoint.get("backend") == "sam2" or checkpoint.get("type") == "sam2_finetune":
             model = load_sam2_checkpoint(sam2_model_id, device=str(device), checkpoint_path=path)
         else:
@@ -61,7 +61,7 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
     if checkpoint.get("type") == "dinomaly":
         if runtime not in ("auto", "pytorch"):
             raise ValueError("앱의 Dinomaly .pt 추론은 PyTorch, C++ 배포는 ONNX를 사용합니다")
-        from dinomaly_runtime import DinomalyRuntime
+        from runtime.dinomaly_runtime import DinomalyRuntime
         model = DinomalyRuntime(checkpoint, device)
         require_saved_input_shape(input_size, model.input_size)
         state.update(_patchcore_model=model, _anomaly_threshold=model.normalized_threshold,
@@ -69,17 +69,17 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
     elif checkpoint.get("type") == "patchcore":
         if runtime not in ("auto", "pytorch"):
             raise ValueError("PatchCore CPU 측정은 pytorch 런타임 사용")
-        from patchcore import PatchCore
+        from models.patchcore import PatchCore
         model = PatchCore.load(str(path), device=device)
         require_saved_input_shape(input_size, model.input_size)
         state.update(_patchcore_model=model, _anomaly_threshold=model.normalized_threshold,
                      _input_size=input_shape(model.input_size))
     else:
-        from upstream_models import is_upstream_checkpoint
+        from models.upstream_models import is_upstream_checkpoint
         if is_upstream_checkpoint(checkpoint):
             if runtime not in ("auto", "pytorch"):
                 raise ValueError("LibreYOLO .pt 추론은 현재 PyTorch 런타임을 사용합니다")
-            from upstream_models import load_upstream_checkpoint
+            from models.upstream_models import load_upstream_checkpoint
             task = str(checkpoint["task"])
             names = checkpoint.get("names", {})
             if isinstance(names, dict):
@@ -92,13 +92,13 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
             size = int(checkpoint.get("imgsz", 0))
             if size < 1:
                 raise ValueError("LibreYOLO 체크포인트의 입력 크기(imgsz) 누락")
-            from upstream_original_size import checkpoint_region
+            from dataset.upstream_original_size import checkpoint_region
             region = checkpoint_region(checkpoint)
             shape = region[::-1] if region else (size, size)
             require_saved_input_shape(input_size, shape)
             model = load_upstream_checkpoint(path, device=str(device))
             if task == "classify":
-                from libreyolo_classification import preprocessing_contract
+                from models.libreyolo_classification import preprocessing_contract
                 preprocessing_contract(shape, checkpoint.get("studio_preprocessing"), original_size_region=region)
                 model.studio_legacy_preprocessing = checkpoint.get("studio_preprocessing") is None
             state.update(_upstream_model=model, class_names=class_names, _input_size=shape,
@@ -109,7 +109,7 @@ def load_inference_engine(path, *, gradcam=False, input_size=None, runtime="pyto
         else:
             if runtime not in ("auto", "pytorch") and not (runtime == "onnx" and checkpoint.get("engine") == "efficientnet"):
                 raise ValueError("이 ONNX 경로는 EfficientNet 체크포인트를 지원합니다")
-            from export_onnx import resolve_checkpoint_spec, load_custom_model
+            from export.export_onnx import resolve_checkpoint_spec, load_custom_model
             spec = resolve_checkpoint_spec(checkpoint)
             threshold = checkpoint.get("anomaly_threshold")
             if threshold is not None and not math.isfinite(float(threshold)):

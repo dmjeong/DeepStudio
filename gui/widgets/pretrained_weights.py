@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from core.paths import ensure_python_path
 
 ensure_python_path()
-from builtin_assets import (  # noqa: E402
+from models.builtin_assets import (  # noqa: E402
     ASSET_FILES, SOURCE_URLS, asset_status, import_asset, missing_asset_help, user_asset_root,
 )
 

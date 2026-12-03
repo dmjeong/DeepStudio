@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from model_crypto import create_key, encrypt_config, read_key
+from export.model_crypto import create_key, encrypt_config, read_key
 
 
 def main():

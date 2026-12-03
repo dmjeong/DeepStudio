@@ -15,7 +15,7 @@ torch = pytest.importorskip("torch")
 def test_registry_lists_the_tiny_unet_on_the_desktop_only():
     from core.model_registry import ModelRegistry
     from core.training_modes import BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS
-    from builtin_models import SCRATCH_ONLY_MODELS
+    from models.builtin_models import SCRATCH_ONLY_MODELS
     registry = ModelRegistry.builtin()
     assert "unet_lite" not in {spec.model_id for spec in registry.list()}  # 웹·API 목록은 그대로
     assert "unet_lite" in {spec.model_id for spec in registry.list("segment", surface="desktop")}
@@ -26,7 +26,7 @@ def test_registry_lists_the_tiny_unet_on_the_desktop_only():
 @pytest.mark.parametrize("channels", [1, 3])
 @pytest.mark.parametrize("size", [(64, 64), (75, 130)])
 def test_output_keeps_the_input_size_and_a_1px_line_reaches_the_output(channels, size):
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     model = build_builtin_model("unet_lite", 3, channels).eval()
     with torch.no_grad():
         y = model(torch.zeros(1, channels, *size))
@@ -38,7 +38,7 @@ def test_output_keeps_the_input_size_and_a_1px_line_reaches_the_output(channels,
 
 
 def test_pretrained_start_is_refused_with_a_clear_message():
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     from core.training_modes import training_capabilities
     with pytest.raises(ValueError, match="처음부터 학습"):
         build_builtin_model("unet_lite", 2, 3, pretrained=True)
@@ -64,10 +64,10 @@ def test_train_export_and_infer_end_to_end(tmp_path):
     """처음부터 학습 → 체크포인트 → ONNX(PyTorch와 같은 값) → 데스크톱 추론 엔진이 원본 크기 그대로 분할."""
     pytest.importorskip("onnxruntime")
     import onnxruntime as ort
-    from train_builtin import train_builtin
-    from export_onnx import export_checkpoint
+    from train.train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
     from core.inference_loading import load_inference_engine
-    from builtin_models import load_builtin_checkpoint
+    from models.builtin_models import load_builtin_checkpoint
     _segmentation_data(tmp_path / "data")
     best = train_builtin("unet_lite", tmp_path / "data", num_classes=2, input_size=48, in_channels=3, epochs=1,
                          batch_size=2, learning_rate=1e-3, output_dir=tmp_path / "run", device="cpu",
@@ -87,7 +87,7 @@ def test_train_export_and_infer_end_to_end(tmp_path):
     assert sum(result.details["pixel_counts"].values()) == 48 * 96
 
 
-def test_training_page_offers_only_scratch_and_local_start(tmp_path):
+def test_training_page_offers_scratch_local_weights_and_resume(tmp_path):
     pytest.importorskip("PySide6")
     from PySide6.QtWidgets import QApplication
     from core.project import ProjectManager
@@ -99,6 +99,6 @@ def test_training_page_offers_only_scratch_and_local_start(tmp_path):
     combo = widget.model_id_combo
     combo.setCurrentIndex(combo.findData("unet_lite"))
     modes = [widget.mode_combo.itemData(i) for i in range(widget.mode_combo.count())]
-    assert modes == ["builtin_scratch", "builtin_transfer"]
+    assert modes == ["builtin_scratch", "builtin_transfer", "builtin_resume"]
     assert widget.mode_combo.currentData() == "builtin_scratch" and "사전학습" in widget.mode_desc.text()
     widget.deleteLater()

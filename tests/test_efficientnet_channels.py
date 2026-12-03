@@ -12,10 +12,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
-from checkpoint import make_checkpoint_metadata
-from efficientnet_contract import (adapt_rgb_stem, checkpoint_input_contract, model_input_contract,
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet_contract import (adapt_rgb_stem, checkpoint_input_contract, model_input_contract,
                                    NATIVE_INPUT, LEGACY_GRAY_INPUT)
-from export_onnx import resolve_checkpoint_spec
+from export.export_onnx import resolve_checkpoint_spec
 from core.project import ProjectManager, TrainingConfig
 
 
@@ -97,7 +97,7 @@ class ChannelContractTests(unittest.TestCase):
             self.assertEqual(ProjectManager.load(str(path)).training.in_channels, 3)
 
     def test_gray_api_does_not_accept_rgb_models_or_pixels(self):
-        from onnx_classifier import OnnxClassifier
+        from runtime.onnx_classifier import OnnxClassifier
         model = object.__new__(OnnxClassifier)
         model.config = {"input_channels": 1}
         gray = np.zeros((5, 7), np.uint8)
@@ -115,7 +115,7 @@ class ChannelContractTests(unittest.TestCase):
 class GrayPixelTests(unittest.TestCase):
     def test_gray_files_and_arrays_never_expand_to_rgb(self):
         import cv2
-        from opencv_preprocess import read_image, convert_channels
+        from dataset.opencv_preprocess import read_image, convert_channels
         pixels = np.random.default_rng(2).integers(0, 256, (19, 31), dtype=np.uint8)
         with tempfile.TemporaryDirectory() as directory:
             for suffix in (".png", ".bmp", ".tiff", ".jpg"):
@@ -131,7 +131,7 @@ class GrayPixelTests(unittest.TestCase):
 
     def test_color_to_gray_keeps_previous_pixel_values(self):
         import cv2
-        from opencv_preprocess import read_image, read_rgb, convert_channels
+        from dataset.opencv_preprocess import read_image, read_rgb, convert_channels
         pixels = np.random.default_rng(7).integers(0, 256, (23, 41, 3), dtype=np.uint8)
         with tempfile.TemporaryDirectory() as directory:
             for suffix in (".png", ".jpg"):
@@ -157,7 +157,7 @@ class GrayModelTests(unittest.TestCase):
     def test_b0_b1_gray_matches_official_model_with_the_same_one_channel_stem(self):
         import torch
         from torchvision import models
-        from efficientnet import EfficientNet, load_imagenet
+        from models.efficientnet import EfficientNet, load_imagenet
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "imagenet.pth"
             for architecture in ("efficientnet_b0", "efficientnet_b1"):
@@ -201,8 +201,8 @@ class GrayModelTests(unittest.TestCase):
 
     def test_native_and_legacy_checkpoint_roundtrip_preserves_predictions(self):
         import torch
-        from efficientnet import EfficientNet
-        from export_onnx import load_custom_model
+        from models.efficientnet import EfficientNet
+        from export.export_onnx import load_custom_model
         for architecture in ("efficientnet_b0", "efficientnet_b1"):
             for adapter in (NATIVE_INPUT, LEGACY_GRAY_INPUT):
                 model = EfficientNet(architecture, 2, 1, input_adapter=adapter).eval()
@@ -225,8 +225,8 @@ class GrayModelTests(unittest.TestCase):
     def test_dataset_and_gui_keep_gray_input_through_first_conv(self):
         import cv2
         import torch
-        from dataset import ClassificationDataset, get_classification_transforms
-        from efficientnet import EfficientNet
+        from dataset.loaders import ClassificationDataset, get_classification_transforms
+        from models.efficientnet import EfficientNet
         from core.inference_loading import load_cpu_engine
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

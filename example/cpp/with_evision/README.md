@@ -220,7 +220,7 @@ Windows CI는 LibreYOLO 공개 API 형태의 작은 합성 모델을 Studio의 �
 아래 명령을 실행한다. 기존 사용자 예제 빌드에는 이 Python 환경이 필요 없다.
 
 ```bat
-python example/generate_export_test_assets.py example/build-export-assets
+python example/fixtures/generate_export_test_assets.py example/build-export-assets
 cmake -S example/cpp/with_evision -B example/build-export-check -G "Visual Studio 17 2022" -A x64 ^
   "-DONNXRUNTIME_ROOT=C:/libs/onnxruntime-win-x64-1.29.0" ^
   "-DSTUDIO_EXPORT_TEST_ASSETS=%CD%/example/build-export-assets"

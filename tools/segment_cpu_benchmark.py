@@ -79,7 +79,7 @@ def model_path(work, model, head, precision):
 def build_export_model(model, head):
     """내보낼 torch 모델. half 는 마지막 디코더 블록의 1/2 해상도 특징에 head 를 바로 적용한다."""
     import torch
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
 
     torch.manual_seed(0)
     net = build_builtin_model(model, 3, 3).eval()
@@ -117,7 +117,7 @@ def export_fp32(model, head, path):
 
     import onnx
     import torch
-    from quantize_onnx import _set_hw, size_free_graph
+    from export.quantize_onnx import _set_hw, size_free_graph
 
     exporter_options = {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
     if "external_data" in inspect.signature(torch.onnx.export).parameters:
@@ -203,7 +203,7 @@ def _inputs(shape, count):
 def time_onnxruntime(path, shape, threads, runs, count=1):
     """count=1: 한 장을 스레드 전부로.  count>1: 조각 count개를 스레드마다 하나씩(조각 안은 1스레드)."""
     import onnxruntime as ort
-    from onnx_session import cpu_session_options
+    from runtime.onnx_session import cpu_session_options
 
     session = ort.InferenceSession(str(path), cpu_session_options(num_threads=threads if count == 1 else 1),
                                    providers=["CPUExecutionProvider"])

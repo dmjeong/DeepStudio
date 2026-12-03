@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "python"))
 )
 def test_builtin_models_are_constructible_without_pretrained_download(model_id, task, shape):
     import torch
-    from builtin_models import build_builtin_model, get_builtin_spec, make_builtin_checkpoint
+    from models.builtin_models import build_builtin_model, get_builtin_spec, make_builtin_checkpoint
 
     model = build_builtin_model(model_id, 2, shape[1]).eval()
     assert model.task == task
@@ -53,7 +53,7 @@ def test_builtin_models_are_constructible_without_pretrained_download(model_id, 
     ],
 )
 def test_builtin_model_runtime_contract_supports_gradcam(model_id, target_layer):
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
 
     model = build_builtin_model(model_id, 2, 3).eval()
     current = model
@@ -74,8 +74,8 @@ def test_builtin_model_runtime_contract_supports_gradcam(model_id, target_layer)
 )
 def test_builtin_checkpoint_exports_and_has_cpp_contract(tmp_path, model_id, size):
     import torch
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from export_onnx import export_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
 
     model = build_builtin_model(model_id, 2, 3).eval()
     checkpoint = make_builtin_checkpoint(model_id, model, num_classes=2,
@@ -95,9 +95,9 @@ def test_builtin_checkpoint_exports_and_has_cpp_contract(tmp_path, model_id, siz
 def test_builtin_training_checkpoint_roundtrips_for_export(tmp_path):
     import torch
     from torch.utils.data import DataLoader, TensorDataset
-    from builtin_models import build_builtin_model
-    from train_builtin import _classification_epoch, save_builtin_checkpoint
-    from export_onnx import export_checkpoint
+    from models.builtin_models import build_builtin_model
+    from train.train_builtin import _classification_epoch, save_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
 
     model = build_builtin_model("resnet18", 2, 3)
     loader = DataLoader(TensorDataset(torch.randn(2, 3, 64, 64), torch.tensor([0, 1])), batch_size=2)
@@ -114,7 +114,7 @@ def test_builtin_training_checkpoint_roundtrips_for_export(tmp_path):
 def test_builtin_trainer_persists_applied_ui_settings(tmp_path):
     from PIL import Image
     import torch
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     data = tmp_path / "data"
     for split in ("train", "val"):
@@ -145,7 +145,7 @@ def test_builtin_trainer_persists_applied_ui_settings(tmp_path):
 def test_builtin_resume_preserves_best_metric_from_history(tmp_path):
     from PIL import Image
     import torch
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     data = tmp_path / "data"
     for split in ("train", "val"):

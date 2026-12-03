@@ -1,1 +1,1 @@
-"""MIT architecture sources adapted for the native segmentation adapters."""
+"""Backbone import paths used in older model checkpoints."""

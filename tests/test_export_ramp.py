@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from benchmark_ramp import precision_kind
-from precision_benchmark import _mask_confusion, benchmark_precisions
+from export.benchmark_ramp import precision_kind
+from export.precision_benchmark import _mask_confusion, benchmark_precisions
 
 
 @pytest.fixture()
@@ -52,7 +52,7 @@ def tiny_seg(tmp_path):
 
 def test_ramp_follows_activation_flow_across_interleaved_residuals():
     from onnx import helper
-    from ramp_blocks import block_policies, linear_chains
+    from export.ramp_blocks import block_policies, linear_chains
 
     def op(kind, name, inputs):
         return helper.make_node(kind, inputs, [name], name=name)
@@ -80,7 +80,7 @@ def test_ramp_follows_activation_flow_across_interleaved_residuals():
 
 def test_cpu_integer_path_breaks_on_requantization():
     from onnx import helper
-    from ramp_blocks import integer_path_stats
+    from export.ramp_blocks import integer_path_stats
 
     def path(ops):
         return helper.make_graph([helper.make_node(op, [str(i)], [str(i + 1)]) for i, op in enumerate(ops)],
@@ -230,8 +230,8 @@ def test_missing_gt_rejected_and_no_gt_does_not_invent_accuracy(tiny_seg):
 
 
 def test_profile_failure_preserves_completed_measurement(tiny_seg, monkeypatch):
-    import precision_profile
-    from precision_benchmark import BenchmarkStepTimeout
+    from export import precision_profile
+    from export.precision_benchmark import BenchmarkStepTimeout
 
     def timeout(*args, **kwargs):
         raise BenchmarkStepTimeout("프로파일 시간 초과")
@@ -253,8 +253,8 @@ def test_openvino_profiling_has_executed_kernels(tiny_seg):
 
 
 def test_shared_ranges_use_all_windows_and_external_export_matches(tiny_seg):
-    from benchmark_ramp import prepare_baseline, create_candidate
-    from quantize_onnx import quantize_segment
+    from export.benchmark_ramp import prepare_baseline, create_candidate
+    from export.quantize_onnx import quantize_segment
     root = tiny_seg.parent
     cfg = json.loads(tiny_seg.read_text())
     test = list((root / "testing").glob("*.png"))
@@ -295,7 +295,7 @@ def test_shared_ranges_use_all_windows_and_external_export_matches(tiny_seg):
 
 
 def test_probe_masks_follow_scale_crop_and_padding(tiny_seg):
-    from benchmark_ramp import _probe_windows
+    from export.benchmark_ramp import _probe_windows
     root = tiny_seg.parent
     image = root/"edge.png"
     mask = root/"labels.png"
@@ -316,7 +316,7 @@ def test_probe_masks_follow_scale_crop_and_padding(tiny_seg):
 
 
 def test_probe_selection_excludes_test_images_and_requires_supplied_truth(tiny_seg):
-    from benchmark_ramp import create_candidate
+    from export.benchmark_ramp import create_candidate
     cfg = json.loads(tiny_seg.read_text())
     root = tiny_seg.parent
     for i, (folder, masks, error) in enumerate([
@@ -331,7 +331,7 @@ def test_probe_selection_excludes_test_images_and_requires_supplied_truth(tiny_s
 
 
 def test_warn_on_class_regression_despite_improved_mean_and_unknown_calibration():
-    from benchmark_ramp import _quality, comparison_note
+    from export.benchmark_ramp import _quality, comparison_note
     def metrics(iou, recall, fp):
         return {"per_class": [{}, {"class_id":1, "support":10, "iou":iou, "recall":recall}],
                 "normal_false_positive_pixels":fp}
@@ -344,7 +344,7 @@ def test_warn_on_class_regression_despite_improved_mean_and_unknown_calibration(
 
 
 def test_ignore_padding_never_counts_as_normal_false_positive():
-    from segmentation_mixed_precision import segmentation_metrics
+    from export.segmentation_mixed_precision import segmentation_metrics
     truth = np.array([[[0, 255]], [[255, 255]]], dtype=np.uint8)
     estimated = np.array([[[0, 1]], [[1, 1]]], dtype=np.uint8)
     metrics = segmentation_metrics(truth, estimated, 2)
@@ -353,7 +353,7 @@ def test_ignore_padding_never_counts_as_normal_false_positive():
 
 def test_classification_ramp_from_export_dialog_with_patch_inputs(tiny_seg):
     from PySide6.QtWidgets import QApplication
-    from native_patches import patch_contract
+    from dataset.native_patches import patch_contract
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
     import onnx
     from onnx import helper
@@ -400,7 +400,7 @@ def test_classification_ramp_from_export_dialog_with_patch_inputs(tiny_seg):
 
 
 def test_classification_test_probability_regression_warns_even_if_decisions_match():
-    from benchmark_ramp import comparison_note
+    from export.benchmark_ramp import comparison_note
     mixed = dict(task="classify", top1_changes=0, max_probability_error=.00243, label_count=0)
     alone = comparison_note(mixed, None)
     assert "시험 경고" in alone and "0.243%p" in alone and "INT8 시험 결과 없음" in alone

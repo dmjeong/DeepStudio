@@ -33,10 +33,14 @@ _DINO_EXAMPLE = "cpp/dinov2_openvino"
 _DINO_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
                "device.txt", "main.cpp", "segmenter.h", "evision_inspection.h",
                "seg_openvino.h", "seg_pixels.h", "demo_png.h")
+_SEG_EVAL_EXAMPLE = "cpp/segmentation_eval"
+_SEG_EVAL_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
+                   "main.cpp", "metrics.h", "metrics_test.cpp", "evaluation.json")
 _REQUIRED_FILES = frozenset({
     "app/DeepVisionStudio.exe",
     "app/README.ko.md",
     "Examples/README.md",
+    "Examples/onnx/README.md",
     "Examples/ENCRYPTED_MODELS.md",
     "Examples/assets/test.dvsenc",
     "Examples/assets/example-only.key",
@@ -71,6 +75,7 @@ _REQUIRED_FILES = frozenset({
     "Examples/cpp/vision-runtime/src/vision_inference.cpp",
     "Examples/cpp/vision-runtime/src/dense_tiles.h",
     *(f"Examples/{_DINO_EXAMPLE}/{name}" for name in _DINO_FILES),
+    *(f"Examples/{_SEG_EVAL_EXAMPLE}/{name}" for name in _SEG_EVAL_FILES),
     "Examples/cpp/dense_models/main.cpp",
     "Examples/cpp/dense_models/CMakeLists.txt",
     "Examples/cpp/dense_models/build.bat",
@@ -131,6 +136,7 @@ def stage_simple_payload(
         [
             ("app", app),
             ("Examples/README.md", examples / "README.md"),
+            ("Examples/onnx/README.md", examples / "onnx" / "README.md"),
             ("Examples/ENCRYPTED_MODELS.md", examples / "ENCRYPTED_MODELS.md"),
             ("Examples/cpp/encrypted.cpp", examples / "cpp" / "encrypted.cpp"),
             ("Examples/cpp/build_encrypted.bat", examples / "cpp" / "build_encrypted.bat"),
@@ -150,6 +156,7 @@ def stage_simple_payload(
             ("Examples/cpp/with_opencv", examples / "cpp" / "with_opencv"),
             ("Examples/cpp/with_evision", examples / "cpp" / "with_evision"),
             *((f"Examples/{_DINO_EXAMPLE}/{name}", examples / _DINO_EXAMPLE / name) for name in _DINO_FILES),
+            *((f"Examples/{_SEG_EVAL_EXAMPLE}/{name}", examples / _SEG_EVAL_EXAMPLE / name) for name in _SEG_EVAL_FILES),
             ("Examples/cpp/dense_models", examples / "cpp" / "dense_models"),
             ("Examples/cpp/vision-runtime/CMakeLists.txt", cpp / "CMakeLists.txt"),
             ("Examples/cpp/vision-runtime/include", cpp / "include"),

@@ -13,8 +13,8 @@ import torch
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from patchcore import PatchCore
-from patchcore_data import PatchCoreDataset
+from models.patchcore import PatchCore
+from dataset.patchcore_data import PatchCoreDataset
 
 
 def check_backbone(backbone_name):
@@ -24,8 +24,8 @@ def check_backbone(backbone_name):
         hub.return_value = str(root / "fresh-torch-cache")
         # The app now requires bundled weights. Prepare a verified temporary
         # bundle here; runtime inference must still work without downloads.
-        from builtin_assets import ASSET_FILES, official_torchvision_url
-        from model_download import cached_imagenet_weights
+        from models.builtin_assets import ASSET_FILES, official_torchvision_url
+        from models.model_download import cached_imagenet_weights
         relative = ASSET_FILES[backbone_name]
         path = cached_imagenet_weights(official_torchvision_url(backbone_name), (root / relative).parent)
         assert path.resolve() == (root / relative).resolve(), "Download and bundle asset must be the same checkpoint"
@@ -48,7 +48,7 @@ def check_backbone(backbone_name):
         assert np.isfinite(scores).all() and np.isfinite(maps).all()
         pc.save(root / "best.pt")
         with patch("torch.hub.load_state_dict_from_url", side_effect=AssertionError("offline restore")), \
-                patch("model_download.download_context", side_effect=AssertionError("offline restore")):
+                patch("models.model_download.download_context", side_effect=AssertionError("offline restore")):
             loaded = PatchCore.load(root / "best.pt", device="cpu")
         restored = loaded.predict_from_path(images[0])
         np.testing.assert_allclose(restored[0], scores, atol=1e-5, rtol=1e-5)

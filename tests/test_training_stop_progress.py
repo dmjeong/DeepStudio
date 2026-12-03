@@ -35,7 +35,7 @@ def _dataset(root):
 
 
 def test_stop_request_ends_training_inside_the_epoch(tmp_path):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
     calls, logs = [], []
 
     def should_stop():
@@ -54,7 +54,7 @@ def test_stop_request_ends_training_inside_the_epoch(tmp_path):
 
 
 def test_progress_reports_every_interval_with_time_left():
-    from train_builtin import _BatchProgress
+    from train.train_builtin import _BatchProgress
     now = [0.0]
     lines = []
     progress = _BatchProgress(lines.append, "에폭 1 학습", 100, "cuda", clock=lambda: now[0])

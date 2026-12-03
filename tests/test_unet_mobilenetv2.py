@@ -21,7 +21,7 @@ pytest.importorskip("torchvision")
 
 
 def _asset_available():
-    from builtin_assets import builtin_asset_path
+    from models.builtin_assets import builtin_asset_path
     try:
         builtin_asset_path("mobilenet_v2")
         return True
@@ -30,7 +30,7 @@ def _asset_available():
 
 
 def test_structure_has_no_global_operation_and_keeps_any_size():
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     model = build_builtin_model("unet_mobilenetv2", 4, 3).eval()
     banned = (torch.nn.AdaptiveAvgPool2d, torch.nn.AdaptiveMaxPool2d, torch.nn.Linear)
     assert not any(isinstance(m, banned) for m in model.modules())       # 패치 학습 = 전체 추론
@@ -46,8 +46,8 @@ def test_pretrained_encoder_is_the_official_imagenet_weights():
     if not _asset_available():   # 실행 시점에 확인 (다른 테스트가 가중치 폴더 설정을 바꿀 수 있다)
         pytest.skip("MobileNetV2 ImageNet 가중치가 없습니다")
     import torchvision
-    from builtin_assets import builtin_asset_path
-    from builtin_models import build_builtin_model
+    from models.builtin_assets import builtin_asset_path
+    from models.builtin_models import build_builtin_model
     model = build_builtin_model("unet_mobilenetv2", 3, 3, pretrained=True)
     assert model.weight_provenance["source"] == "imagenet"
     reference = torchvision.models.mobilenet_v2(weights=None)
@@ -57,7 +57,7 @@ def test_pretrained_encoder_is_the_official_imagenet_weights():
 
 
 def test_app_offers_it_on_the_desktop_with_imagenet_finetuning():
-    from builtin_assets import required_pretrained_asset
+    from models.builtin_assets import required_pretrained_asset
     from core.model_registry import builtin_model_specs
     from core.training_modes import BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS
     spec = next(s for s in builtin_model_specs() if s.model_id == "unet_mobilenetv2")
@@ -80,7 +80,7 @@ def _dataset(root, size=(96, 64)):
 
 
 def test_patch_training_records_backbone_learning_rate_and_tiling(tmp_path):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
     logs = []
     best = train_builtin("unet_mobilenetv2", _dataset(tmp_path / "data"), num_classes=2, input_size=64,
                          in_channels=3, epochs=1, batch_size=2, output_dir=tmp_path / "run", device="cpu",
@@ -94,11 +94,11 @@ def test_patch_training_records_backbone_learning_rate_and_tiling(tmp_path):
 @pytest.mark.skipif(not os.environ.get("SEGMENT_PROBE"), reason="SEGMENT_PROBE(C++ segment_probe 경로)가 없습니다")
 def test_cpp_segment_matches_the_desktop_judgement(tmp_path):
     pytest.importorskip("onnxruntime")
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
     from core.segment_defects import judge, save_model_rules
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     torch.manual_seed(1)
     model = build_builtin_model("unet_mobilenetv2", 3, 3).eval()
     with torch.no_grad():                               # 덩어리가 여럿 생기게 마지막 층 편향을 키운다

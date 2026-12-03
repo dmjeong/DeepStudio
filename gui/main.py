@@ -85,7 +85,7 @@ configure_console_output()
 from core.paths import GUI_DIR, PYTHON_DIR, ensure_python_path
 from core.version import APP_NAME, APP_VERSION
 
-# python/ 모듈(model.py, dataset.py 등) 경로 등록
+# python/ 엔진 패키지 경로 등록
 ensure_python_path()
 
 if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "--studio-worker":

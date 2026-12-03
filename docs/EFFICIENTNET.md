@@ -17,7 +17,7 @@
 
 ## 직접 디버깅
 
-VS Code에서 `DeepVisionStudio` 폴더를 열고 기존 실행 환경을 Python 인터프리터로 선택한다. `python/efficientnet.py`의 원하는 줄에 중단점을 찍고 제공된 EfficientNet launch 구성을 실행한다. 프로젝트 파일과 B0/B1을 선택하면 실제 GUI와 같은 학습 루프를 현재 프로세스에서 실행한다.
+VS Code에서 `DeepVisionStudio` 폴더를 열고 기존 실행 환경을 Python 인터프리터로 선택한다. `python/models/efficientnet.py`의 원하는 줄에 중단점을 찍고 제공된 EfficientNet launch 구성을 실행한다. 프로젝트 파일과 B0/B1을 선택하면 실제 GUI와 같은 학습 루프를 현재 프로세스에서 실행한다.
 
 ```bash
 python debug_train.py --project /path/project.dvproj --variant efficientnet_b0 --device auto --batches 1
@@ -37,7 +37,7 @@ MBConv 중단점 조건에 `self.debug_name == "stage4.block1"`을 사용하면 
 
 ## 구현과 배포 계약
 
-전체 모델은 로컬 `python/efficientnet.py`에서 구성한다. Conv, BatchNorm과 텐서 연산은 PyTorch를 사용하며 모델 생성에 torchvision factory를 사용하지 않는다. 3채널은 공식 state_dict의 이름과 크기를 유지한다. 새 1채널 모델은 첫 Conv만 `[32,1,3,3]`으로 구성하며, MBConv, SE, 잔차 및 나머지 백본은 B0/B1 구조를 유지한다. torchvision의 구조를 참고한 라이선스는 `python/EFFICIENTNET_NOTICE.txt`에 포함했다.
+전체 모델은 로컬 `python/models/efficientnet.py`에서 구성한다. Conv, BatchNorm과 텐서 연산은 PyTorch를 사용하며 모델 생성에 torchvision factory를 사용하지 않는다. 3채널은 공식 state_dict의 이름과 크기를 유지한다. 새 1채널 모델은 첫 Conv만 `[32,1,3,3]`으로 구성하며, MBConv, SE, 잔차 및 나머지 백본은 B0/B1 구조를 유지한다. torchvision의 구조를 참고한 라이선스는 `python/EFFICIENTNET_NOTICE.txt`에 포함했다.
 
 새 1채널 모델의 사전학습 초기화는 공식 첫 Conv의 RGB 가중치를 채널 방향으로 합산한다. `W_gray = W_R + W_G + W_B`이며 나머지 백본 가중치는 그대로 로드하고 사용자 분류기를 초기화한다. 이 합산은 동일한 정규화 값의 gray를 3면에 복제한 Conv와 동등하다. RGB 채널별 정규화까지 포함한 구형 모델 전체 출력과 같다는 의미는 아니다. 새 구조의 학습 정확도는 별도로 검증해야 한다.
 
@@ -47,10 +47,10 @@ MBConv 중단점 조건에 `self.debug_name == "stage4.block1"`을 사용하면 
 
 CPU EfficientNet의 Studio 추론 버튼은 ONNX Runtime으로 판정하고 전체 클래스 확률을 표시한다. PyTorch Grad-CAM은 `features.8`을 사용하며 체크한 경우 별도로 계산한다. [실행 경로와 이미지별 시간 안내](EFFICIENTNET_GUI_ONNX.md). ONNX는 logits를 출력하고 배포 JSON에 softmax 축과 EfficientNet backend를 기록한다. C++ 분류 로더는 `CV_8UC1`을 직접 받는다. 화면의 컬러 오버레이 변환은 추론 이후 표시 용도로만 수행한다.
 
-Python 배포 파일은 `onnx_classifier.py`, `opencv_preprocess.py`, `center_crop.py`, `efficientnet_contract.py`, 그리고 같은 이름으로 내보낸 ONNX와 JSON이다. NumPy, OpenCV, ONNX Runtime이 필요하다.
+Python으로 실행할 때는 저장소의 `python` 폴더를 `PYTHONPATH`에 추가합니다. 분류 세션과 실행 설정은 [runtime](../python/runtime), 크롭과 리사이즈는 [dataset](../python/dataset), 채널 계약은 [models/efficientnet_contract.py](../python/models/efficientnet_contract.py)에 있습니다. 같은 디렉터리 구조로 배포하고 NumPy, OpenCV, ONNX Runtime과 해당 ONNX·JSON 파일을 함께 준비합니다.
 
 ```python
-from onnx_classifier import OnnxClassifier
+from runtime.onnx_classifier import OnnxClassifier
 
 model = OnnxClassifier("model.json")
 result = model.predict_gray(gray_frame)  # uint8 [H,W] 또는 [H,W,1]

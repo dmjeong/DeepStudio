@@ -171,7 +171,7 @@ while (GetNextFrame(frame)) {
 |---|---|---|
 | 1 | `cpp/include/vision_inference.h`, `cpp/src/vision_inference.cpp` | 상태 소유권, 입력/분류 출력 공간, 동기화, 재초기화, 시간 측정 |
 | 1 | `cpp/include/opencv_preprocess.h` | caller-owned 목적지에 기록하는 전처리 함수, 기존 호출 호환 |
-| 2 | `python/onnx_classifier.py`, `python/opencv_preprocess.py` | 내부 재사용 경로, 공개 배열 소유권 보존, I/O binding 비교 |
+| 2 | `python/runtime/onnx_classifier.py`, `python/dataset/opencv_preprocess.py` | 내부 재사용 경로, 공개 배열 소유권 보존, I/O binding 비교 |
 | 3 | `gui/core/inference_loading.py`, `gui/core/inference_engine.py` | EfficientNet 분류 전처리 준비, CPU 작업 공간, 설명 상태 분리 |
 | 3 | `gui/widgets/inference_widget.py`, `web/src/inference.tsx` | 신규 기본 CAM off, 선택 이미지 설명 요청 및 상태 표시 |
 | 3 | `webapp/server.py`, `webapp/worker.py` | CAM 요청 기본값 통일, 선택 설명 작업 계약 |

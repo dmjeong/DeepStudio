@@ -107,7 +107,7 @@ def read_annotations(path, task, count):
             from core.paths import ensure_python_path
 
             ensure_python_path()
-            from obb import validate_corners
+            from dataset.obb import validate_corners
 
             validate_corners(coords)
         result.append({"class_id": class_id, "coordinates": coords})

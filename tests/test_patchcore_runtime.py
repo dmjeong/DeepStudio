@@ -19,9 +19,9 @@ QT = RUNTIME and importlib.util.find_spec("PySide6") is not None
 if RUNTIME:
     import torch
     from torchvision.models import resnet18
-    from patchcore import PatchCore, PatchCoreCancelled
-    from patchcore_data import input_tensor, IMAGENET_MEAN, IMAGENET_STD
-    from patchcore_sampling import FeatureReservoir, coreset
+    from models.patchcore import PatchCore, PatchCoreCancelled
+    from dataset.patchcore_data import input_tensor, IMAGENET_MEAN, IMAGENET_STD
+    from train.patchcore_sampling import FeatureReservoir, coreset
 
 
 @unittest.skipUnless(RUNTIME, "Torch/torchvision runtime required")
@@ -155,8 +155,8 @@ class PatchCoreRuntimeTests(PatchCoreFixture):
         torch.testing.assert_close(actual, expected, rtol=1e-4, atol=2e-3)
 
     def test_standard_score_uses_nearest_patch_and_matches_onnx_wrapper(self):
-        from export_patchcore_onnx import PatchCoreOnnxWrapper
-        from patchcore import STANDARD_SCORE_DEFINITION
+        from export.export_patchcore_onnx import PatchCoreOnnxWrapper
+        from models.patchcore import STANDARD_SCORE_DEFINITION
 
         pc = self.model(n_neighbors=3)
         pc.memory_bank = torch.randn(5, 384, generator=torch.Generator().manual_seed(41))
@@ -197,7 +197,7 @@ class PatchCoreRuntimeTests(PatchCoreFixture):
             self.model(backbone_weights=str(bad))
 
     def test_old_torchvision_backbone_accepts_missing_batch_counters_only(self):
-        from patchcore_weights import load_backbone_weights
+        from models.patchcore_weights import load_backbone_weights
         backbone = torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3), torch.nn.BatchNorm2d(4))
         state = backbone.state_dict()
         state.pop("1.num_batches_tracked")
@@ -212,17 +212,17 @@ class PatchCoreRuntimeTests(PatchCoreFixture):
                 load_backbone_weights(backbone, old, "resnet18")
 
     def test_missing_packaged_imagenet_weight_does_not_fall_back_to_random(self):
-        from patchcore_weights import build_backbone
-        with patch("builtin_assets.builtin_asset_path", side_effect=OSError("bundle unavailable")), \
+        from models.patchcore_weights import build_backbone
+        with patch("models.builtin_assets.builtin_asset_path", side_effect=OSError("bundle unavailable")), \
                 patch("torchvision.models.resnet18") as constructor:
             with self.assertRaisesRegex(RuntimeError, "설치본"):
                 build_backbone("resnet18", True)
         constructor.assert_not_called()
 
     def test_packaged_asset_failure_preserves_cause(self):
-        from patchcore_weights import build_backbone
+        from models.patchcore_weights import build_backbone
         failure = OSError("bundle corrupted")
-        with patch("builtin_assets.builtin_asset_path", side_effect=failure), \
+        with patch("models.builtin_assets.builtin_asset_path", side_effect=failure), \
                 patch("torchvision.models.resnet18") as constructor:
             with self.assertRaisesRegex(RuntimeError, "설치본") as error:
                 build_backbone("resnet18", True)
@@ -235,14 +235,14 @@ class PatchCoreRuntimeTests(PatchCoreFixture):
         filename = self.path / "best.pt"
         pc.save(filename)
         before = filename.read_bytes()
-        with patch("patchcore.torch.save", side_effect=OSError("disk full")):
+        with patch("models.patchcore.torch.save", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 pc.save(filename)
         self.assertEqual(filename.read_bytes(), before)
         self.assertEqual(list(self.path.glob(".patchcore-*")), [])
 
     def test_corrupt_checkpoint_and_legacy_preprocessing(self):
-        from patchcore import LEGACY_FEATURE_AGGREGATION
+        from models.patchcore import LEGACY_FEATURE_AGGREGATION
         pc = self.model(feature_aggregation=LEGACY_FEATURE_AGGREGATION)
         pc.fit(self.batches())
         filename = self.path / "model.pt"
@@ -286,8 +286,8 @@ class PatchCoreRuntimeTests(PatchCoreFixture):
 
     def test_cropped_dataset_checkpoint_and_cpu_inference_share_exact_pixels(self):
         from core.inference_loading import load_cpu_engine
-        from patchcore_data import PatchCoreDataset
-        from center_crop import center_crop_box
+        from dataset.patchcore_data import PatchCoreDataset
+        from dataset.center_crop import center_crop_box
         crop = {"width": 18, "height": 12}
         raw = np.arange(31 * 43, dtype=np.uint16).reshape(31, 43) * 40
         path = self.path / "full.png"

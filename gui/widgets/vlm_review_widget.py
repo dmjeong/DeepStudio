@@ -14,9 +14,9 @@ from core.paths import PYTHON_DIR
 from core.class_management import validate_class_name
 from widgets.vlm_region_dialog import VlmRegionDialog
 from widgets.vlm_comparison_dialog import VlmComparisonDialog
-from vlm_review.data import save_review_sample
-from vlm_review.models import MODELS, read_adapter
-from vlm_review.setup_runtime import home as runtime_home
+from vlm.data import save_review_sample
+from vlm.models import MODELS, read_adapter
+from vlm.setup_runtime import home as runtime_home
 
 
 def setup_python_candidates(managed):
@@ -44,7 +44,7 @@ class VlmReviewWidget(QWidget):
         self.process = None
         self.comparison_dialog = None
         self.pending = b""
-        self.script_dir = Path(PYTHON_DIR) / "vlm_review"
+        self.script_dir = Path(PYTHON_DIR) / "vlm"
         layout = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

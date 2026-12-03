@@ -553,7 +553,7 @@ def test_detection_pending_gesture_cannot_save_and_escape_keeps_draw_tool(worksp
 def test_new_mask_payload_is_readable_by_actual_training_loader(tmp_path):
     from core.dataset_editor import edit_dataset
     from core.project import ProjectManager
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
 
     project = ProjectManager.create_new(
         "newmask", "segment", str(tmp_path / "project"), ["bg", "part", "defect"]

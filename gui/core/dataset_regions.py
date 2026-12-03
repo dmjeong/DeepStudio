@@ -228,7 +228,7 @@ def training_scale(project, size):
     from core.paths import ensure_python_path
 
     ensure_python_path()
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
 
     width, height = size
     crop = configured_center_crop(project.training)

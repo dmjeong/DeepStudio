@@ -5,7 +5,7 @@ import pytest
 import torch
 from torchvision import models
 
-from builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
+from models.builtin_models import build_builtin_model, make_builtin_checkpoint, load_builtin_checkpoint
 
 
 @pytest.mark.parametrize("model_id,base,first_key,channels", [
@@ -16,7 +16,7 @@ from builtin_models import build_builtin_model, make_builtin_checkpoint, load_bu
     ("unet_resnet18", "resnet18", "stem.0", 1),
 ])
 def test_imagenet_loads_correct_backbone_and_preserves_first_convolution(monkeypatch, model_id, base, first_key, channels):
-    import builtin_assets
+    from models import builtin_assets
     reference = getattr(models, base)(weights=None)
     state = reference.state_dict()
     key = "features.0.0.weight" if base == "convnext_tiny" else "conv1.weight"
@@ -39,7 +39,7 @@ def test_imagenet_loads_correct_backbone_and_preserves_first_convolution(monkeyp
 
 
 def test_missing_packaged_imagenet_weight_does_not_train_random_weights(monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
     def fail(*args):
         raise OSError("offline")
     monkeypatch.setattr(builtin_assets, "builtin_asset_path", fail)

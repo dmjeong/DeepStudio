@@ -5,7 +5,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QFileDialog, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QListWidgetItem,
     QTabWidget, QSplitter, QScrollArea, QTableWidget, QTableWidgetItem, QProgressBar, QGroupBox)
-from core.datagen_store import DataGenStore, mutate
+from gen.datagen_store import DataGenStore, mutate
 from core.desktop_jobs import DesktopJob
 from core.job_manager import desktop_manager
 from webapp.storage import project_view

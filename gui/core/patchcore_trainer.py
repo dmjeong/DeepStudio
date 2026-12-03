@@ -18,7 +18,7 @@ from core.training_engine import TrainingEngine
 from core.paths import ensure_python_path
 ensure_python_path()
 
-from patchcore import PatchCore, PatchCoreCancelled
+from models.patchcore import PatchCore, PatchCoreCancelled
 from core.project import ProjectData, RunRecord, ProjectManager
 from core.device_manager import get_device_manager
 
@@ -74,7 +74,7 @@ class PatchCoreWorker(TrainingEngine):
 
     def _prepare_model(self, cfg, device, input_size=None):
         """선택한 사전학습 백본을 사용한다. 로드 실패를 무작위 가중치로 대체하지 않는다."""
-        from center_crop import configured_center_crop
+        from dataset.center_crop import configured_center_crop
         crop = configured_center_crop(cfg)
         if input_size is None:
             input_size = cfg.input_size
@@ -101,7 +101,7 @@ class PatchCoreWorker(TrainingEngine):
                     raise ValueError(f"기존 대표 패치 {pc.memory_bank.shape[0]:,}개. 최대 대표 패치 수를 더 크게 설정 필요")
             else:
                 pc.memory_bank = None
-                from patchcore import STANDARD_FEATURE_AGGREGATION, STANDARD_SCORE_DEFINITION
+                from models.patchcore import STANDARD_FEATURE_AGGREGATION, STANDARD_SCORE_DEFINITION
                 pc.set_feature_aggregation(STANDARD_FEATURE_AGGREGATION)
                 pc.score_definition = STANDARD_SCORE_DEFINITION
                 pc.input_size, pc.preprocessing = input_size, "opencv_full_range_v2"
@@ -162,7 +162,7 @@ class PatchCoreWorker(TrainingEngine):
         if self._stop_requested:
             raise PatchCoreCancelled()
         pc = self._prepare_model(cfg, device, train_loader.dataset.input_size)
-        from patchcore_data import validate_crop_images
+        from dataset.patchcore_data import validate_crop_images
         def check_cancel():
             if self._stop_requested:
                 raise PatchCoreCancelled()
@@ -248,8 +248,8 @@ class PatchCoreWorker(TrainingEngine):
 
     def _create_dataloaders(self, data_cfg, cfg, num_workers=0):
         from torch.utils.data import DataLoader
-        from patchcore_data import discover_data, PatchCoreDataset, native_anomaly_size, anomaly_input_shape
-        from center_crop import configured_center_crop
+        from dataset.patchcore_data import discover_data, PatchCoreDataset, native_anomaly_size, anomaly_input_shape
+        from dataset.center_crop import configured_center_crop
         crop = configured_center_crop(cfg)
         original_size = getattr(cfg, "original_size_training", False)
         if cfg.batch_size < 1 or (not original_size and cfg.input_size < 32):
@@ -323,7 +323,7 @@ class PatchCoreWorker(TrainingEngine):
 
         results = meter.compute()
         if results.get("optimal_threshold") is not None:
-            from patchcore_calibration import stable_threshold
+            from train.patchcore_calibration import stable_threshold
             results.update(stable_threshold(meter.scores, results["optimal_threshold"]))
         auroc = results.get("auroc")
 

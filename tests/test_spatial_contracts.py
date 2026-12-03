@@ -10,8 +10,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'python'))
 sys.path.insert(0, str(ROOT / 'gui'))
-from spatial_data import read_spatial_labels, semantic_pairs, validate_spatial_dataset
-from detection import postprocess_detections
+from dataset.spatial_data import read_spatial_labels, semantic_pairs, validate_spatial_dataset
+from runtime.detection import postprocess_detections
 from core.spatial_preview import draw_detection_boxes, segmentation_preview
 from core.inference_cache import InferencePreviewCache
 

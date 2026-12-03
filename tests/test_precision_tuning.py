@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-import efficientnet_precision_tuning as tuning
-import export_onnx
+from export import efficientnet_precision_tuning as tuning
+from export import export_onnx
 
 
 @pytest.fixture(autouse=True)
@@ -158,7 +158,7 @@ def test_marginal_timing_change_does_not_replace_verified_anchor(search, monkeyp
 @pytest.mark.parametrize("input_adapter", ["native", "rgb_repeat_inside_model"])
 def test_mixed_b1_100px_reload_preserves_original_and_dynamic_batch(tmp_path, input_adapter):
     """Real ORT validates both grayscale contracts across FP32/FP64 boundaries."""
-    from efficientnet import EfficientNet
+    from models.efficientnet import EfficientNet
 
     torch.manual_seed(42)
     reference = EfficientNet("efficientnet_b1", 4, 1, input_adapter=input_adapter).eval()

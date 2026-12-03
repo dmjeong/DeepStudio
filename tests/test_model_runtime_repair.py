@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import model_dependencies as model_runtime
+from models import model_dependencies as model_runtime
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ def test_each_timm_model_gives_same_interpreter_recovery(model_id, monkeypatch):
     def unavailable(name):
         raise ModuleNotFoundError("No module named timm", name="timm")
     monkeypatch.setattr(model_runtime.importlib, "import_module", unavailable)
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     with pytest.raises(RuntimeError) as caught:
         build_builtin_model(model_id, 2)
     message = str(caught.value)
