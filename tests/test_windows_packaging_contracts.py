@@ -115,7 +115,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     (examples / "assets" / "test.onnx").write_bytes(b"onnx")
     (examples / "cpp" / "CMakeLists.txt").write_text("cmake", encoding="utf-8")
     (examples / "cpp" / "main.cpp").write_text("int main() {}", encoding="utf-8")
-    for name in ("classifier.h", "example_paths.h", "self_test.cpp", "setup_vs2017.bat", "setup_vs2017.py"):
+    for name in ("classifier.h", "example_paths.h", "self_test.cpp", "setup_vs2017.bat", "setup_vs2017.py",
+                 "prepare_onnxruntime_sdk.py"):
         (examples / "cpp" / name).write_text("example code", encoding="utf-8")
     for name in ("with_opencv/CMakeLists.txt", "with_evision/CMakeLists.txt",
                  "with_evision/roi_example.h", "with_evision/roi_example.cpp",
@@ -633,9 +634,8 @@ def test_windows_workflow_builds_real_gui_and_native_runtime():
     assert '"cpp/**"' in workflow
     assert '"gui/widgets/**"' in workflow
     assert "vcpkg.exe" in workflow
-    assert 'version = "1.29.0"' in workflow
-    assert "onnxruntime-win-x64-$version.zip" in workflow
-    assert '$version = "1.29.0"' in workflow
+    assert workflow.count("python example/cpp/prepare_onnxruntime_sdk.py --platform win-x64") == 2
+    assert 'Join-Path $env:RUNNER_TEMP "onnxruntime-win-x64-1.29.0"' in workflow
     assert "python gui/build_exe.py" in workflow
     assert '"--source", "app=$app"' in workflow
     assert '"--source", "sdk/native=$native"' in workflow
@@ -646,8 +646,9 @@ def test_windows_workflow_builds_real_gui_and_native_runtime():
 
 def test_ci_cpp_runtime_pin_matches_measured_onnx_runtime():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "onnxruntime-linux-x64-1.29.0.tgz" in workflow
+    assert "python example/cpp/prepare_onnxruntime_sdk.py --platform linux-x64" in workflow
     assert "onnxruntime-linux-x64-1.29.0\"" in workflow
+    assert runpy.run_path(str(ROOT / "example/cpp/prepare_onnxruntime_sdk.py"))["VERSION"] == "1.29.0"
 
 
 def test_python_requirements_pin_the_same_onnx_runtime_release():

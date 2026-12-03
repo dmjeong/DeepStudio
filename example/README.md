@@ -23,15 +23,17 @@ EfficientNet B0/B1, ResNet, ConvNeXt 등 Studio 분류 export를 사용한다.
 
 ## Windows 준비
 
-빌드 PC: Windows x64, Visual Studio 2022의 C++ 데스크톱 개발 도구, CMake,
-vcpkg의 `opencv4:x64-windows`,
-[ONNX Runtime 1.29.0 win-x64](https://github.com/microsoft/onnxruntime/releases/tag/v1.29.0),
-C#용 .NET 8 SDK가 필요하다. 아래 명령은 **저장소 루트의 PowerShell**에서 실행한다.
-`build.bat`으로 학습툴 전체를 다시 만들 필요가 없다.
+Windows x64 빌드 PC에는 Visual Studio 2022의 C++ 데스크톱 개발 도구, CMake, vcpkg의
+`opencv4:x64-windows`가 필요하다. C# 예제는 .NET 8 SDK를 사용한다.
+아래 명령을 **저장소 루트의 PowerShell**에서 실행한다. Python 준비 도구가 Microsoft의
+공식 패키지를 내려받아 SHA-512를 확인한 후 C++ 헤더와 DLL을 지정한 폴더에 설치한다.
+오프라인 PC에서는 준비 도구에 `--package C:\libs\Microsoft.ML.OnnxRuntime.1.29.0.nupkg`를
+추가해 미리 받은 파일을 사용한다. [Microsoft.ML.OnnxRuntime 1.29.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
 
 ```powershell
 $env:VCPKG_ROOT = 'C:\vcpkg'
 $env:ONNXRUNTIME_ROOT = 'C:\libs\onnxruntime-win-x64-1.29.0'
+py -3 example/cpp/prepare_onnxruntime_sdk.py --platform win-x64 "$env:ONNXRUNTIME_ROOT"
 & "$env:VCPKG_ROOT\vcpkg.exe" install opencv4:x64-windows
 
 cmake -S example/cpp -B example/build -G "Visual Studio 17 2022" -A x64 `
@@ -52,6 +54,7 @@ Windows Setup은 최상위에 프로그램과 `Examples`만 설치한다. `Examp
 `vision-runtime/`에 같이 둔다. 설치본에서 예제를 빌드할 때는 다음처럼 경로만 바꾼다.
 
 ```powershell
+py -3 "$env:ProgramFiles\DeepVisionStudio\Examples\cpp\prepare_onnxruntime_sdk.py" --platform win-x64 "$env:ONNXRUNTIME_ROOT"
 cmake -S "$env:ProgramFiles\DeepVisionStudio\Examples\cpp" -B "$env:TEMP\dvs-cpp-example" `
   -G "Visual Studio 17 2022" -A x64 `
   "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `

@@ -9,8 +9,7 @@
 #
 #  의존성:
 #    - OpenCV 4.x: sudo apt install libopencv-dev
-#    - ONNX Runtime: https://github.com/microsoft/onnxruntime/releases
-#      다운로드 후 ONNXRUNTIME_ROOT 설정
+#    - ONNX Runtime: example/cpp/prepare_onnxruntime_sdk.py로 설치 후 ONNXRUNTIME_ROOT 설정
 #
 #  Windows (Visual Studio):
 #    cmake .. -G "Visual Studio 17 2022" -A x64
@@ -119,7 +118,7 @@ if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIB)
     message(FATAL_ERROR
         "ONNX Runtime을 찾을 수 없습니다!\n"
         "해결 방법:\n"
-        "  1. 다운로드: https://github.com/microsoft/onnxruntime/releases\n"
+        "  1. SDK 준비: example/cpp/prepare_onnxruntime_sdk.py (Microsoft.ML.OnnxRuntime 1.29.0)\n"
         "  2. cmake 실행 시 경로 지정:\n"
         "     cmake .. -DONNXRUNTIME_ROOT=/path/to/onnxruntime\n"
         "  3. 또는 환경변수 설정:\n"

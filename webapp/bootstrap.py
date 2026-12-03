@@ -34,13 +34,22 @@ def python_path(environment):
     return Path(environment) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def _setup_process_env():
+    """Check packages in the selected interpreter without the IDE's injected paths."""
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    return env
+
+
 def run_logged(command, log):
     """인자를 셸 해석 없이 전달하고 설치 출력을 화면과 파일에 함께 남긴다."""
     log.write("\n> " + subprocess.list2cmdline([str(value) for value in command]) + "\n")
     log.flush()
     with subprocess.Popen([str(value) for value in command], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                          env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}) as process:
+                          env=_setup_process_env()) as process:
         for line in process.stdout:
             print(line, end="", flush=True)
             log.write(line)
@@ -63,7 +72,7 @@ for name in json.loads(sys.argv[1]):
 print(json.dumps({"python": list(sys.version_info[:3]), "versions": versions}))
 """
     result = subprocess.run([str(python), "-c", script, json.dumps(packages)],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", env=_setup_process_env())
     if result.returncode:
         raise RuntimeError(f"가상환경 Python 실행 실패: {python}\n{result.stderr.strip()}")
     return json.loads(result.stdout)
@@ -75,7 +84,7 @@ def inspect_runtime(python, root):
               "print(json.dumps(runtime_report(check=True)))")
     try:
         result = subprocess.run([str(python), "-c", script, str(Path(root) / "gui")],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=_setup_process_env())
         if result.returncode:
             return {"cuda_available": False, "error": result.stderr.strip()}
         return json.loads(result.stdout.strip().splitlines()[-1])
@@ -143,7 +152,7 @@ def ensure_environment(root, state_dir, runtime_modules=RUNTIME_MODULES, acceler
             with log_path.open("w", encoding="utf-8") as log:
                 print(f"[2/3] 필요한 패키지 설치 중. 최초 설치에는 시간이 걸릴 수 있습니다.\n로그: {log_path}", flush=True)
                 if subprocess.run([str(python), "-m", "pip", "--version"],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_setup_process_env()).returncode:
                     run_logged([python, "-m", "ensurepip", "--upgrade"], log)
                 pip = [python, "-m", "pip", "--disable-pip-version-check"]
                 if backend is not None:

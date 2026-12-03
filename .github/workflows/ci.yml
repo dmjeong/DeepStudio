@@ -278,9 +278,7 @@ jobs:
       - name: Install C++ dependencies
         run: sudo apt-get update && sudo apt-get install -y libopencv-dev nlohmann-json3-dev libssl-dev
       - name: Install ONNX Runtime
-        run: |
-          curl --fail --location --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-linux-x64-1.29.0.tgz -o "$RUNNER_TEMP/ort.tgz"
-          tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$RUNNER_TEMP"
+        run: python example/cpp/prepare_onnxruntime_sdk.py --platform linux-x64 "$RUNNER_TEMP/onnxruntime-linux-x64-1.29.0"
       - name: Configure C++
         run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(which python)" -DONNXRUNTIME_ROOT="$RUNNER_TEMP/onnxruntime-linux-x64-1.29.0"
       - name: Build C++
