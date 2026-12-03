@@ -200,13 +200,13 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
                          original_size_training=True, **common)
     checkpoint = torch.load(best, weights_only=True, map_location="cpu")
     model = load_builtin_checkpoint(checkpoint).eval()
-    history = json.loads((tmp_path / "train/training.json").read_text())
+    history = json.loads((tmp_path / "train/training.json").read_text(encoding="utf-8"))
     assert history["completed_epochs"] == 40
     assert history["metrics_history"][-1]["train_loss"] < history["metrics_history"][0]["train_loss"]
     save_model_rules(best, {"min_area": 1, "min_score": 0.0})
     exported = tmp_path / "model.onnx"
     export_checkpoint(best, exported, dynamic_batch=True, log=lambda _: None)
-    cfg = json.loads(exported.with_suffix(".json").read_text())
+    cfg = json.loads(exported.with_suffix(".json").read_text(encoding="utf-8"))
     assert cfg["cpp_supported"] and cfg["preprocessing"]["whole_image"]["region"] == [96, 64]
     assert cfg["preprocessing"]["whole_image"]["calibration"] == "full_input"
     graph = onnx.load(exported)
@@ -232,15 +232,15 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
     fp16 = export_checkpoint(best, fp16_path, precision="float16",
                              validation_dir=data / "images/val", log=lambda _: None)
     assert fp16["verification"] == "fp16_compared"
-    half_cfg = json.loads(fp16_path.with_suffix(".json").read_text())
+    half_cfg = json.loads(fp16_path.with_suffix(".json").read_text(encoding="utf-8"))
     assert half_cfg["export"]["fp32_preserved"] == "cracksegnet_deformable_sampling"
     int8_config = quantize_segment(exported.with_suffix(".json"), data / "images/val",
                                     count=4, log=lambda _: None)
-    quantized = json.loads(int8_config.read_text())
+    quantized = json.loads(int8_config.read_text(encoding="utf-8"))
     assert quantized["verification"] == "int8_compared"
     assert any(n.op_type == "QuantizeLinear" for n in onnx.load(int8_config.with_suffix(".onnx")).graph.node)
     for config_path in (fp16_path.with_suffix(".json"), int8_config):
-        converted_cfg = json.loads(config_path.read_text())
+        converted_cfg = json.loads(config_path.read_text(encoding="utf-8"))
         converted = ort.InferenceSession(str(config_path.parent / converted_cfg["model_path"]),
                                         cpu_session_options(num_threads=2))
         converted_mask = converted.run(None, {converted_cfg["input_name"]: tensor})[0].argmax(1)[0]
@@ -252,7 +252,7 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
     # Resume optimizer/scheduler and change the head for a different class set.
     train_builtin("cracksegnet", data, epochs=41, output_dir=tmp_path / "resume",
                   resume=tmp_path / "train/last.pt", original_size_training=True, **common)
-    resumed = json.loads((tmp_path / "resume/training.json").read_text())
+    resumed = json.loads((tmp_path / "resume/training.json").read_text(encoding="utf-8"))
     assert resumed["completed_epochs"] == 41 and len(resumed["metrics_history"]) == 41
     transfer = dict(common, num_classes=4, class_names=["background", "scratch", "fm", "tray"])
     changed = train_builtin("cracksegnet", data, epochs=1, output_dir=tmp_path / "transfer",
@@ -261,7 +261,7 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
     assert deployment_preview(changed)["vit"]  # export must retain training-window context
     tiled = tmp_path / "tiled.onnx"
     export_checkpoint(changed, tiled, log=lambda _: None)
-    tiled_cfg = json.loads(tiled.with_suffix(".json").read_text())
+    tiled_cfg = json.loads(tiled.with_suffix(".json").read_text(encoding="utf-8"))
     assert tiled_cfg["preprocessing"].get("tiling") and not tiled_cfg["preprocessing"].get("whole_image")
     from core.inference_loading import load_inference_engine
     for checkpoint_path in (best, changed):
@@ -281,7 +281,7 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
         key = create_key(tmp_path / "model.key")
         tensor.astype(np.float32).tofile(tmp_path / "input.f32")
         for config in (exported.with_suffix(".json"), fp16_path.with_suffix(".json"), int8_config):
-            config_data = json.loads(config.read_text())
+            config_data = json.loads(config.read_text(encoding="utf-8"))
             expected_session = ort.InferenceSession(str(config.parent / config_data["model_path"]),
                                                     cpu_session_options(num_threads=1))
             reference = expected_session.run(None, {config_data["input_name"]: tensor})[0]
@@ -305,20 +305,19 @@ def test_training_deployment_precisions_resume_transfer_and_cpp(tmp_path):
         for config in (exported.with_suffix(".json"), fp16_path.with_suffix(".json"), int8_config,
                        tiled.with_suffix(".json")):
             from runtime.dense_deployment import predict_dense_maps
-            config_data = json.loads(config.read_text())
+            config_data = json.loads(config.read_text(encoding="utf-8"))
             expected_session = ort.InferenceSession(str(config.parent / config_data["model_path"]),
                                                     cpu_session_options(num_threads=1))
             def run(t):
                 return [expected_session.run(None, {config_data["input_name"]: t})]
+            rules = config_data.get("postprocessing", {}).get("defect_rules")
             if config == tiled.with_suffix(".json"):
+                assert rules is None  # The transferred checkpoint has no saved rules.
                 expected_mask = predict_dense_maps(config_data, frame, run)[0].argmax(0)
             else:
+                assert rules == {"min_area": 1, "min_score": 0.0, "classes": []}
                 expected_mask = expected_session.run(None, {config_data["input_name"]: tensor})[0][0].argmax(0)
-            # Use unfiltered masks for parity (the native SDK also applies rules).
-            config_data["postprocessing"]["defect_rules"] = {"min_area": 1, "min_score": 0.0}
-            raw_config = config.with_name(config.stem + "-raw.json")
-            raw_config.write_text(json.dumps(config_data))
-            result = subprocess.run([image_probe, str(raw_config), str(data / "images/val/0.png"),
+            result = subprocess.run([image_probe, str(config), str(data / "images/val/0.png"),
                                      str(tmp_path / "native-mask.png")], capture_output=True, text=True, timeout=90)
             assert result.returncode == 0, result.stderr
             np.testing.assert_array_equal(np.asarray(Image.open(tmp_path / "native-mask.png")), expected_mask)
