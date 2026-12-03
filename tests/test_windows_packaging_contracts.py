@@ -128,7 +128,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "dinov2_openvino/main.cpp", "dinov2_openvino/build.bat", "dinov2_openvino/segmenter.h",
                  "dinov2_openvino/README.ko.md", "dinov2_openvino/CMakeLists.txt", "dinov2_openvino/run.bat",
                  "dinov2_openvino/seg_pixels.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/demo_png.h",
-                 "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt", "dinov2_openvino/evision_inspection.h",
+                 "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt",
+                 "dinov2_openvino/deepstudio.h", "dinov2_openvino/evision_inspection.h",
                  "segmentation_eval/README.ko.md", "segmentation_eval/CMakeLists.txt",
                  "segmentation_eval/main.cpp", "segmentation_eval/metrics.h", "segmentation_eval/metrics_test.cpp",
                  "segmentation_eval/build.bat", "segmentation_eval/run.bat", "segmentation_eval/paths.example.bat",
@@ -179,6 +180,7 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/onnx/README.md").read_text() == "task guide"
     assert (payload / "Examples/cpp/segmentation_eval/main.cpp").is_file()
     assert (payload / "Examples/cpp/dinov2_openvino/segmenter.h").is_file()
+    assert (payload / "Examples/cpp/dinov2_openvino/deepstudio.h").is_file()
     assert not (payload / "Examples/cpp/dinov2_openvino/image.png").exists()
     assert (payload / "Examples/assets/reload/models.csv").is_file()
     assert (payload / "Examples/cpp/with_evision/csv_model_manager.h").is_file()

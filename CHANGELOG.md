@@ -1,3 +1,7 @@
+# 33.40 — C++ 분할 헤더 이름 정리 (+0.01)
+
+- OpenVINO 분할 예제를 검사 프로그램에 연결할 때 `#include "deepstudio.h"`를 사용합니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)
+
 # 33.39 — ONNX 예제 빌드와 Python 환경 검사 수정 (+0.01)
 
 - C++ 예제와 Windows 설치본은 Microsoft 공식 패키지에서 같은 ONNX Runtime 1.29.0 SDK를 가져오고 파일 해시를 확인합니다.

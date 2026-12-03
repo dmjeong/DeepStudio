@@ -7,10 +7,10 @@
 1. Windows 예제 ZIP을 풉니다. **C/C++ → 일반 → 추가 포함 디렉터리**에 ZIP의 **`include`** 폴더 하나를 추가합니다. C++17, x64, VS2017 15.9(v141)를 사용합니다. **링커 → 추가 종속성에 추가할 파일은 없습니다.** 이전 분할 예제에서 추가한 `vision_runtime.lib`는 다른 기능에서 사용하지 않는 경우 제거합니다.
 2. **`bin` 안의 DLL들**을 기존 검사 EXE와 같은 폴더에 복사합니다. Intel의 `openvino_c.dll`, `openvino.dll`, ONNX 프런트엔드, CPU/GPU 플러그인, TBB 라이브러리가 한 세트입니다. 이미 OpenVINO를 쓰는 프로그램은 헤더와 런타임 버전을 맞추세요. GPU 검사 PC에는 Intel 그래픽 드라이버가 필요합니다.
 3. DeepStudio 내보내기에서 학습한 **DINOv2 분할 체크포인트 → ONNX → FP32 → 출력 검증**으로 저장합니다. 이미 내보낸 모델은 그대로 사용합니다. 검사 EXE 옆 `model` 폴더에 **함께 생성된 `model.json`과 `model.onnx`**를 둡니다. 그래프 파일은 JSON의 `model_path`에 적힌 이름으로 둡니다.
-4. 프로젝트에서 `#include "evision_inspection.h"`를 추가합니다. eVision 미사용 시 `#include "segmenter.h"`만 쓰면 됩니다.
+4. 프로젝트에서 `#include "deepstudio.h"`를 추가합니다. eVision 미사용 시 `#include "segmenter.h"`만 쓰면 됩니다.
 
 ```cpp
-#include "evision_inspection.h"
+#include "deepstudio.h"
 #include <memory>
 
 // 기존 검사 클래스에 멤버와 메서드로 추가한다.
@@ -54,6 +54,6 @@ bin/
 
 1. `paths.example.bat`를 `paths.bat`로 복사하고 `OPENVINO_ROOT` 한 곳에 Intel Windows x64 Runtime 압축을 푼 폴더를 입력합니다. 이 폴더에는 `setupvars.bat`, `runtime/include`가 있습니다.
 2. 이 폴더의 `build.bat`를 실행하고 `image.png`, `model/model.json`, `model/model.onnx`를 놓은 뒤 `run.bat`를 실행합니다. Windows 예제의 PNG 입출력은 Windows 내장 코덱을 사용합니다.
-3. ZIP 대신 저장소에서 직접 헤더를 가져올 경우 이 폴더의 `segmenter.h`, `seg_openvino.h`, `seg_pixels.h`, 필요 시 `evision_inspection.h`를 사용합니다. 추가 포함 경로는 `example/cpp`(동봉한 nlohmann/json), `example/cpp/with_evision`(분류와 공유하는 BW8 전처리), Intel SDK의 `runtime/include`입니다. DLL을 EXE 옆에 둘 수 없다면 `DVS_OPENVINO_BIN`에 `openvino_c.dll`의 전체 **폴더** 경로를 설정하고, Intel의 `setupvars.bat`가 구성한 환경에서 실행합니다.
+3. ZIP 대신 저장소에서 직접 헤더를 가져올 경우 이 폴더의 `segmenter.h`, `seg_openvino.h`, `seg_pixels.h`, 필요 시 `deepstudio.h`를 사용합니다. 추가 포함 경로는 `example/cpp`(동봉한 nlohmann/json), `example/cpp/with_evision`(분류와 공유하는 BW8 전처리), Intel SDK의 `runtime/include`입니다. DLL을 EXE 옆에 둘 수 없다면 `DVS_OPENVINO_BIN`에 `openvino_c.dll`의 전체 **폴더** 경로를 설정하고, Intel의 `setupvars.bat`가 구성한 환경에서 실행합니다.
 
 패치 추론으로 내보낸 `preprocessing.tiling`, 전체 판정 영역 설정 `whole_image`, 중앙 크롭 및 클래스별 최소 면적·점수는 JSON에서 읽습니다. 타일은 확률을 합친 뒤 원본 좌표의 마스크로 복원합니다. [Intel Windows 설치 안내](https://docs.openvino.ai/2025/get-started/install-openvino/install-openvino-archive-windows.html)

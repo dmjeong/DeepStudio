@@ -35,7 +35,7 @@ def stage(wheel, dest, exe=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(name) as src, path.open("wb") as out:
                 shutil.copyfileobj(src, out)
-    for name in ("segmenter.h", "seg_openvino.h", "seg_pixels.h", "evision_inspection.h"):
+    for name in ("segmenter.h", "seg_openvino.h", "seg_pixels.h", "deepstudio.h", "evision_inspection.h"):
         shutil.copy2(DEMO / name, dest / "include")
     shutil.copy2(CPP / "with_evision/bw8_preprocess.h", dest / "include")
     (dest / "include/nlohmann").mkdir()
