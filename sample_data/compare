@@ -1,0 +1,13 @@
+ONNX Runtime FP32 · 스레드 4
+ONNX Runtime 1.29.0 · CPUExecutionProvider · 그래프 최적화 all
+
+측정 모델 · model_segment.onnx
+
+Gemm 306.13 ms · MatMul 40.86 ms · Conv 40.85 ms · FusedMatMul 39.41 ms · LayerNormalization 29.99 ms · Softmax 21.62 ms · Transpose 13.82 ms · Gelu 7.47 ms · Add 7.04 ms · Split 5.17 ms · Concat 3.39 ms · Mul 3.36 ms · Resize 2.54 ms · Slice 2.08 ms · ReorderOutput 1.95 ms · Reshape 1.91 ms · Upsample 1.13 ms · ReorderInput 1.07 ms · Squeeze 0.64 ms · Pad 0.59 ms · SkipLayerNormalization 0.36 ms
+
+OpenVINO FP32 · 스레드 4
+OpenVINO 2026.4.0 · Intel(R) Xeon(R) w5-3425 · 실제 스레드 4 · 스트림 1 · FP32 힌트
+
+측정 모델 · model_segment.onnx
+
+FullyConnected (gemm_mlas_f32) 156.05 ms · FullyConnected (brgconv_avx512_1x1_f32) 81.78 ms · Subgraph (jit_avx512_f32) 77.86 ms · Convolution (brgconv_avx512_f32) 34.12 ms · VariadicSplit (ref_f32) 5.89 ms · Transpose (unknown_f32) 4.29 ms · Interpolate (jit_avx512_f32) 2.73 ms · Convolution (brgconv_avx512_1x1_f32) 2.67 ms · Concat (ref_f32) 2.52 ms · MVN (jit_avx512_f32) 1.97 ms · Reorder (reorder_brgemm_f32) 1.66 ms · Slice (ref_f32) 1.46 ms
