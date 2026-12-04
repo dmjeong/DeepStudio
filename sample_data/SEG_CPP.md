@@ -15,7 +15,7 @@
 | 검사 EXE 옆 | `onnxruntime.dll`, Intel의 `openvino.dll`, `openvino_c.dll`, `openvino_onnx_frontend.dll`, `openvino_intel_cpu_plugin.dll`, `tbb*.dll`. GPU 사용 시 `openvino_intel_gpu_plugin.dll`과 PC에 맞는 Intel 그래픽 드라이버도 필요 |
 | 검사 설정 | [models.csv](models.csv), 암호화한 `.dvsenc`, 내보내기에 사용한 `.key` |
 
-VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌드합니다. OpenVINO는 Intel C DLL을 직접 엽니다. 구형 분류 호출과 함께 쓸 수 있도록 기존 ONNX Runtime 링크 설정도 유지합니다. [CSeVision 예제](ex.h)
+VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌드합니다. OpenVINO는 Intel C DLL을 직접 엽니다. 구형 분류 호출과 함께 쓸 수 있도록 기존 ONNX Runtime 링크 설정도 유지합니다. [CSeVision 선언](ex.h) · [EROIBW8 트레이 검사 구현](ex.cpp)
 
 ## CSV에 모델과 장치 지정하기
 

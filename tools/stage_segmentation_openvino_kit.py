@@ -63,7 +63,8 @@ def stage(wheel, dest, ort_sdk, exe=None):
     shutil.copy2(CPP / "nlohmann/LICENSE.MIT", dest / "licenses/nlohmann.MIT")
     shutil.copy2(DEMO / "README.ko.md", dest / "README.ko.md")
     shutil.copy2(ROOT / "sample_data/SEG_CPP.md", dest / "검사-사용법.md")
-    shutil.copy2(ROOT / "sample_data/models.csv", dest / "models.csv")
+    for name in ("models.csv", "ex.h", "ex.cpp"):
+        shutil.copy2(ROOT / "sample_data" / name, dest / name)
     shutil.copy2(DEMO / "device.txt", dest / "bin")
     (dest / "bin/model").mkdir()
     if exe:
