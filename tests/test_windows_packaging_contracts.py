@@ -161,8 +161,9 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     (examples / "assets/filename-reload").mkdir()
     (examples / "assets/filename-reload/models.csv").write_text("index,camtype,task,name\n", encoding="utf-8")
     (examples / "assets/filename-reload/sevision_ai_261126_16H.dvsenc").write_bytes(b"filename example")
-    for name in ("cpp/encrypted.cpp", "cpp/build_encrypted.bat", "cpp/build_encrypted.cmake", "cpp/with_evision/encrypted.cpp", "cpp/model_crypto.h", "csharp/encrypted/EncryptedExample.csproj", "csharp/encrypted/Program.cs"):
+    for name in ("cpp/encrypted.cpp", "cpp/build_encrypted.bat", "cpp/build_encrypted.cmake", "cpp/with_evision/encrypted.cpp", "cpp/model_crypto.h", "cpp/model_package.h", "csharp/encrypted/EncryptedExample.csproj", "csharp/encrypted/Program.cs"):
         p = examples / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("encrypted example")
+    (cpp / "include/model_package.h").write_text("package")
     (cpp / "include/model_crypto.h").write_text("crypto loader")
     (examples / "cpp/dinov2_openvino/image.png").write_bytes(b"private inspection image")
     payload = simple["stage_simple_payload"](

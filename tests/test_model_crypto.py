@@ -339,4 +339,5 @@ def test_export_option_routes_official_sam2_through_same_encryption(tmp_path, mo
 
 
 def test_standalone_header_matches_sdk():
+    assert (ROOT / "example/cpp/model_package.h").read_bytes() == (ROOT / "cpp/include/model_package.h").read_bytes()
     assert (ROOT / "example/cpp/model_crypto.h").read_bytes() == (ROOT / "cpp/include/model_crypto.h").read_bytes()

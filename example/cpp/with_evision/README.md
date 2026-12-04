@@ -23,7 +23,7 @@
 ### 이미 있는 EROIBW8을 입력하기
 
 `roi_example.h`는 실제 Open eVision의 **EROIBW8 참조를 받는 예제**다.
-기존 eVision 프로젝트에 `classifier.h`, `bw8_preprocess.h`, `roi_example.h`, 상위 폴더의 `model_crypto.h`와
+기존 eVision 프로젝트에 `classifier.h`, `bw8_preprocess.h`, `roi_example.h`, 상위 폴더의 `model_crypto.h` 및 `model_package.h`와
 상위 폴더의 `nlohmann` 폴더를 함께 복사한다. 기존 eVision 헤더·라이브러리 설정은 필요하다.
 
 ```cpp
@@ -56,7 +56,7 @@ API 사용은 [Euresys 공식 예제](https://documentation.euresys.com/products
 
 ### 공통 파일과 링크 설정
 
-1. 이 폴더의 **`classifier.h`, `bw8_preprocess.h`와 상위 폴더의 `model_crypto.h`**를 프로젝트에 복사한다.
+1. 이 폴더의 **`classifier.h`, `bw8_preprocess.h`와 상위 폴더의 `model_crypto.h` 및 `model_package.h`**를 프로젝트에 복사한다.
 2. 상위 폴더의 **`nlohmann` 폴더 전체**를 `classifier.h` 옆에 복사한다. `json.hpp`가 포함돼 있다. VS 추가 포함 디렉터리에 그 프로젝트 폴더와 ONNX Runtime 1.29.0의 `include`를 추가한다.
 3. ONNX Runtime의 `lib`를 라이브러리 경로에 추가하고 `onnxruntime.lib`를 링크한다. Windows 암호화용 `bcrypt.lib`는 헤더에서 자동 지정하며 OS 기본 구성이라 추가 DLL은 없다.
 4. x64 / C++17 / UTF-8 소스(`/utf-8`), 정확한 부동소수점(`/fp:precise`)으로 빌드한다.

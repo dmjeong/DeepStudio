@@ -29,12 +29,12 @@ void Require(bool value, const std::string& message) {
     if (!value) throw std::runtime_error(message);
 }
 
-void WriteCsv(const fs::path& csv, int cls_hour, int seg_hour) {
+void WriteCsv(const fs::path& csv, int cls_hour, int seg_hour, bool encrypted_seg = true) {
     std::ofstream out(csv);
     out.exceptions(std::ios::failbit | std::ios::badbit);
     out << "index,camtype,task,name\n";
     if (cls_hour) out << "0,TOP,classify,sevision_ai_261126_" << cls_hour << "H.dvsenc\n";
-    out << "1,TOP,segment,sevision_seg_261126_" << seg_hour << "H.json\n";
+    out << "1,TOP,segment,sevision_seg_261126_" << seg_hour << (encrypted_seg ? "H.dvsenc\n" : "H.json\n");
     out.close();
 }
 
@@ -114,11 +114,11 @@ void TestMixedModels() {
     Require(!vision.ChangeModel(error) && !error.empty(), "Reload accepted a corrupt graph");
     Require(retired_seg.expired() && vision.SegmenterSnapshot(1) == active_seg && MaskId(vision.InferSeg(frame)) == 0,
             "Failed load lost the active or retained the retired model");
-    const auto graph = directory / "sevision_seg_261126_18H.onnx";
-    fs::copy_file(directory / "nonfinite.onnx", graph, fs::copy_options::overwrite_existing);
+    const auto graph = directory / "sevision_seg_261126_18H.dvsenc";
+    fs::copy_file(directory / "nonfinite.dvsenc", graph, fs::copy_options::overwrite_existing);
     Require(!vision.ChangeModel(error) && error.find("warmup") != std::string::npos &&
             vision.SegmenterSnapshot(1) == active_seg, "A shadow model with nonfinite logits passed warmup");
-    fs::copy_file(directory / "repaired.onnx", graph, fs::copy_options::overwrite_existing);
+    fs::copy_file(directory / "repaired.dvsenc", graph, fs::copy_options::overwrite_existing);
     const auto active_cls = vision.ClassifierSnapshot(0);
     CheckUpdate(vision); // Same CSV and filename, repaired ONNX.
     Require(vision.ClassifierSnapshot(0) == active_cls && MaskId(vision.InferSeg(frame)) == 1,
@@ -130,9 +130,12 @@ void TestSegmentationOnly() {
     std::string error;
     CameraRoi frame;
     WriteCsv("seg-only.csv", 0, 16);
-    if (!vision.InitializeModel("seg-only.csv", "models", {}, error)) throw std::runtime_error(error);
+    Require(!vision.InitializeModel("seg-only.csv", "models", {}, error), "Encrypted seg opened without a key");
+    Require(!vision.InitializeModel("seg-only.csv", "models", "wrong.key", error), "Encrypted seg opened with wrong key");
+    WriteCsv("seg-only.csv", 0, 16, false);
+    if (!vision.InitializeModel("seg-only.csv", "plain", {}, error)) throw std::runtime_error(error);
     Require(MaskId(vision.InferSeg(frame)) == 1, "Segmentation-only startup failed");
-    WriteCsv("seg-only.csv", 0, 17);
+    WriteCsv("seg-only.csv", 0, 17, false);
     CheckUpdate(vision);
     Require(MaskId(vision.InferSeg(frame)) == 0, "Segmentation-only reload failed");
 }

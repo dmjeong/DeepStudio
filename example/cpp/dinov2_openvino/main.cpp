@@ -5,11 +5,22 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <limits>
 #include <string>
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
+
+static std::unique_ptr<Segmenter> LoadModel(const std::filesystem::path& dir, Segmenter::Device device) {
+    const auto package = dir / "model" / "model.dvsenc";
+    if (std::filesystem::exists(package)) {
+        const dvs_crypto::ScopedKey key(dir / "model.key");
+        return std::make_unique<Segmenter>(package, key.value, device, 4, 1);
+    }
+    const auto json = (dir / "model" / "model.json").u8string();
+    return std::make_unique<Segmenter>(json.c_str(), device, 4, 1);
+}
 
 int main() {
     try {
@@ -21,14 +32,13 @@ int main() {
         demo::Png png;
         const auto image = png.Read(dir / "image.png");
         const auto start = Clock::now();
-        Segmenter model((dir / "model" / "model.json").u8string().c_str(),
-                        device == "GPU" ? Segmenter::Device::GPU : Segmenter::Device::CPU, 4, 1);
+        auto model = LoadModel(dir, device == "GPU" ? Segmenter::Device::GPU : Segmenter::Device::CPU);
         const auto loaded = Clock::now();
-        model.Infer(image.bgr.data(), image.width, image.height, 3, image.width * 3); // startup warm-up
+        model->Infer(image.bgr.data(), image.width, image.height, 3, image.width * 3); // startup warm-up
         const auto ready = Clock::now();
 
         // In the camera loop only this call is needed. The result owns the mask.
-        const auto result = model.Infer(image.bgr.data(), image.width, image.height, 3, image.width * 3);
+        const auto result = model->Infer(image.bgr.data(), image.width, image.height, 3, image.width * 3);
         const auto finished = Clock::now();
         if (result->mask_width != image.width || result->mask_height != image.height)
             throw std::runtime_error("Mask and original image size differ.");

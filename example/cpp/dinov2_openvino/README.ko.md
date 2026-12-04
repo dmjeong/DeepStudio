@@ -7,7 +7,7 @@
 1. Windows 예제 ZIP의 `include` 폴더를 **C/C++ → 일반 → 추가 포함 디렉터리**, `lib` 폴더를 **링커 → 일반 → 추가 라이브러리 디렉터리**에 추가하세요. 이미 분류를 쓰고 있다면 이 ZIP의 ONNX Runtime 1.29.0 헤더·LIB·DLL 버전을 맞추세요.
 2. **x64, C++17, VS2017 15.9(v141)**에서 `/Zc:noexceptTypes`, `/utf-8`을 켜세요. 아래 여러 ROI 예제에는 **C/C++ → 언어 → OpenMP 지원 → 예 (/openmp)**도 켭니다.
 3. `bin`의 DLL을 검사 EXE 옆에 복사하세요. 분류는 `onnxruntime.dll`, 분할은 Intel OpenVINO C 런타임, CPU/GPU 플러그인, ONNX 프런트엔드 및 TBB를 사용합니다. 분할은 Intel DLL을 직접 로드합니다. 사용자 프로젝트에 필요한 eVision SDK는 기존 설정을 사용하세요.
-4. 분류와 분할을 각자 내보내고, 각 JSON과 해당 ONNX 파일을 같은 폴더에 둡니다. 아래 코드의 경로는 각 JSON의 전체 경로입니다. 이미 사용하는 암호화 분류 모델은 기존 생성자 `Deepstudio::cls(encrypted_path, key)`로 열 수 있습니다. OpenVINO 분할은 평문 분할 JSON과 ONNX를 읽습니다.
+4. 분류와 분할을 암호화해서 내보낼 때 각각 **기존 키 선택**에서 같은 키를 지정합니다. `Deepstudio::cls(cls_path, key)`와 `Deepstudio::seg(seg_path, key, Deepstudio::seg::Device::CPU, 4, 2)`가 각 패키지를 엽니다. CSV 교체와 파일별 배치 경로는 [CSeVision 예제](../../../sample_data/SEG_CPP.md)에 있습니다. 아래 JSON 생성자는 평문으로 내보낸 모델에 사용합니다.
 
 ## 모델 로드와 병렬 검사
 
@@ -52,9 +52,11 @@ bin/
   device.txt       CPU 또는 GPU 한 단어
   image.png        실제 검사 이미지
   model/
-    model.json
-    model.onnx
+    model.dvsenc
+  model.key        내보낼 때 사용한 키
 ```
+
+예제는 `model/model.dvsenc`가 있으면 EXE 옆의 `model.key`로 엽니다. 인증에 실패하면 오류를 표시합니다. 평문 예제는 `model/`에 `model.json`과 해당 ONNX를 두고 실행하세요.
 
 실행 후 EXE 옆에 원본 위에 결함만 색칠한 `overlay.png`와 클래스 번호를 담은 `mask_ids.png`가 생깁니다. 콘솔의 `frame_ms`는 모델 로드·준비 추론·PNG 저장을 제외한 한 프레임 처리 시간입니다. GPU를 지정했는데 모델이 열리지 않으면 장치 오류가 표시됩니다. UHD 630의 실제 속도는 검사 PC에서 같은 영상으로 CPU와 GPU를 각각 실행해 비교하세요.
 
@@ -63,7 +65,7 @@ bin/
 기존 검사 프로그램에 붙이는 작업에는 아래 빌드가 필요 없습니다. 저장소의 예제 EXE를 직접 빌드할 경우 다음 순서를 따르세요.
 
 1. `paths.example.bat`를 `paths.bat`로 복사하고 `OPENVINO_ROOT` 한 곳에 Intel Windows x64 Runtime 압축을 푼 폴더를 입력합니다. 이 폴더에는 `setupvars.bat`, `runtime/include`가 있습니다.
-2. 이 폴더의 `build.bat`를 실행하고 `image.png`, `model/model.json`, `model/model.onnx`를 놓은 뒤 `run.bat`를 실행합니다. Windows 예제의 PNG 입출력은 Windows 내장 코덱을 사용합니다.
+2. 이 폴더의 `build.bat`를 실행하고 위 배치대로 이미지와 모델을 놓은 뒤 `run.bat`를 실행합니다. Windows 예제의 PNG 입출력은 Windows 내장 코덱을 사용합니다.
 3. 저장소 소스를 직접 사용할 때는 `example/cpp` 아래의 폴더 구조를 유지하세요. 추가 포함 경로는 `example/cpp`, VS2017용 ONNX Runtime 헤더 폴더, Intel SDK의 `runtime/include`입니다. DLL을 EXE 옆에 둘 수 없다면 `DVS_OPENVINO_BIN`에 `openvino_c.dll`이 있는 폴더를 지정하세요.
 
 패치 추론으로 내보낸 `preprocessing.tiling`, 전체 판정 영역 설정 `whole_image`, 중앙 크롭 및 클래스별 최소 면적·점수는 JSON에서 읽습니다. 타일은 확률을 합친 뒤 원본 좌표의 마스크로 복원합니다. [Intel Windows 설치 안내](https://docs.openvino.ai/2025/get-started/install-openvino/install-openvino-archive-windows.html)

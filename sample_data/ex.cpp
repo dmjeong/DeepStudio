@@ -11,21 +11,21 @@ struct Shadow {
 
 Shadow LoadShadow(const csv_model::Spec& spec, const Path& directory, const Path& key_file) {
     const Path file = directory / std::filesystem::u8path(spec.name);
-    if (spec.task == "segment") {
-        // Compiles the ONNX referenced by the JSON, then runs the graph before publication.
+    if (file.extension() == ".json") {  // CSV parser permits plain JSON for segmentation only.
         auto model = std::make_shared<Deepstudio::seg>(file.u8string().c_str(), Deepstudio::seg::Device::CPU, 4, 2);
         model->Warmup();
         return {nullptr, std::move(model)};
     }
 
-    if (key_file.empty()) throw std::invalid_argument("A key file is required for classify");
-    auto key = dvs_crypto::ReadKey(key_file);
-    struct WipeKey {
-        dvs_crypto::Key& key;
-        ~WipeKey() { dvs_crypto::Wipe(key.data(), key.size()); }
-    } wipe{key};
+    if (key_file.empty()) throw std::invalid_argument("A key file is required for an encrypted model");
+    const dvs_crypto::ScopedKey key(key_file);
+    if (spec.task == "segment") {
+        auto model = std::make_shared<Deepstudio::seg>(file, key.value, Deepstudio::seg::Device::CPU, 4, 2);
+        model->Warmup();
+        return {nullptr, std::move(model)};
+    }
     // The existing classifier decrypts the package and performs startup warmup.
-    return {std::make_shared<Deepstudio::cls>(file, key), nullptr};
+    return {std::make_shared<Deepstudio::cls>(file, key.value), nullptr};
 }
 } // namespace
 

@@ -5,6 +5,11 @@
 #undef max
 #include "seg_openvino.h"
 #include "seg_pixels.h"
+#if __has_include("model_package.h")
+#include "model_package.h"
+#else
+#include "../model_package.h"
+#endif
 #include <nlohmann/json.hpp>
 #include <chrono>
 #include <fstream>
@@ -68,13 +73,29 @@ class Segmenter {
     using Result = std::unique_ptr<Output>;
 
     Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4, int parallel_requests = 2) {
-        if (!json_path_utf8 || cpu_threads < -1)
-            throw std::invalid_argument("Invalid JSON path or thread count");
+        if (!json_path_utf8)
+            throw std::invalid_argument("Invalid segmentation JSON path");
         const auto path = std::filesystem::u8path(json_path_utf8);
         std::ifstream stream(path);
         if (!stream)
             throw std::runtime_error("Cannot open " + path.u8string());
         const auto doc = Json::parse(stream);
+        Initialize(doc, path.parent_path() / std::filesystem::u8path(doc.at("model_path").get<std::string>()),
+                   device, cpu_threads, parallel_requests);
+    }
+
+    Segmenter(const std::filesystem::path &package_path, const dvs_crypto::Key &key, Device device,
+              int cpu_threads = 4, int parallel_requests = 2) {
+        const dvs_crypto::ModelPackage package(package_path, key);
+        const auto &doc = package.Config();
+        Initialize(doc, package.Graph(doc.at("model_path").get<std::string>()), device, cpu_threads, parallel_requests);
+    }
+
+  private:
+    void Initialize(const Json &doc, const dvs_seg::Vino::Source &source, Device device,
+                    int cpu_threads, int parallel_requests) {
+        if (cpu_threads < -1)
+            throw std::invalid_argument("Invalid segmentation thread count");
         const int version = Integer(doc.at("schema_version"), 5, 8);
         if (doc.at("task") != "segment" || !doc.value("cpp_supported", false) ||
             (doc.at("backend") != "builtin" && doc.at("backend") != "custom") || doc.contains("patches"))
@@ -137,7 +158,7 @@ class Segmenter {
                     rules_[Integer(r.at("class_id"), 1, classes_ - 1)] = ReadRule(r, defaults);
         }
         net_ = std::make_unique<dvs_seg::Vino>(
-            path.parent_path() / std::filesystem::u8path(doc.at("model_path").get<std::string>()),
+            source,
             doc.at("input_name").get<std::string>(), doc.at("output_name").get<std::string>(), channels_, input_.h,
             input_.w, classes_, device == Device::GPU,
             cpu_threads == -1 ? doc.value("num_threads", 0) : cpu_threads, parallel_requests);
@@ -145,6 +166,7 @@ class Segmenter {
             throw std::invalid_argument("Tile model must output full-resolution logits");
     }
 
+  public:
     // Run one model-sized BW8-equivalent mid-gray input before a shadow model goes live.
     // This also works for exports that expect a specific camera crop or full-size tray.
     void Warmup() const {

@@ -272,7 +272,7 @@ class ExportWidget(QWidget):
         key_create.clicked.connect(self._create_key)
         key_row.addWidget(key_create)
         opt_layout.addRow("암호키:", key_row)
-        key_hint = QLabel("모든 태스크 지원. 복호화는 프로그램 시작 때 한 번만 수행합니다. 키를 잃으면 모델을 열 수 없으므로 별도로 보관하세요.")
+        key_hint = QLabel("여러 모델에 같은 키를 쓰려면 각 모델을 내보낼 때 ‘기존 키 선택’에서 같은 .key를 고르세요. 복호화는 모델을 불러올 때 한 번 수행합니다. 키는 별도로 보관하세요.")
         key_hint.setWordWrap(True)
         opt_layout.addRow("", key_hint)
 

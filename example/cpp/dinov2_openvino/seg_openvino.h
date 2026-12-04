@@ -17,6 +17,8 @@
 #include <vector>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <variant>
 
 namespace dvs_seg {
 // Use the vendor C ABI, including when the host is built with VS2017.
@@ -175,17 +177,31 @@ class Vino {
     Vino(const Vino &) = delete;
     Vino &operator=(const Vino &) = delete;
     int out_w, out_h;
-    Vino(const std::filesystem::path &file, const std::string &input_name, const std::string &output_name, int c,
+    using Source = std::variant<std::filesystem::path, std::string_view>;
+    Vino(const Source &source, const std::string &input_name, const std::string &output_name, int c,
          int h, int w, int classes, bool gpu, int threads, int parallel_requests) {
         if (parallel_requests < 1)
             throw std::invalid_argument("parallel_requests must be at least 1");
         Check(ov_core_create(&core_.p));
         Owned<ov_model_t> model{ov_model_free};
+        if (const auto *file = std::get_if<std::filesystem::path>(&source)) {
 #ifdef _WIN32
-        Check(ov_core_read_model_unicode(core_.p, file.c_str(), L"", &model.p));
+            Check(ov_core_read_model_unicode(core_.p, file->c_str(), L"", &model.p));
 #else
-        Check(ov_core_read_model(core_.p, file.c_str(), "", &model.p));
+            Check(ov_core_read_model(core_.p, file->c_str(), "", &model.p));
 #endif
+        } else {
+            const auto bytes = std::get<std::string_view>(source);
+            // Embedded ONNX weights; pass the exact byte count (the protobuf contains NULs).
+#ifdef _WIN32
+            // Older runtimes can still open plain JSON/ONNX without this entry point.
+            auto read_buffer = module_.Resolve<decltype(&::ov_core_read_model_from_memory_buffer)>(
+                "ov_core_read_model_from_memory_buffer");
+#else
+            auto read_buffer = &ov_core_read_model_from_memory_buffer;
+#endif
+            Check(read_buffer(core_.p, bytes.data(), bytes.size(), nullptr, &model.p));
+        }
         size_t inputs = 0, outputs = 0;
         Check(ov_model_inputs_size(model.p, &inputs));
         Check(ov_model_outputs_size(model.p, &outputs));

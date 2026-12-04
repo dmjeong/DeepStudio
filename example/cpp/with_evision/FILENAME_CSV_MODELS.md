@@ -97,7 +97,7 @@ models/
 초기화와 교체에는 CPU/메모리가 필요하므로 교체 중 지연시간까지 동일하다고 보장하지 않는다.
 
 새 헤더는 기존 csv_model_manager.h의 CSV 파서만 재사용한다. CsvModelManager 객체나
-자동 감시 스레드는 만들지 않는다. 기존 classifier.h, bw8_preprocess.h, model_crypto.h,
+자동 감시 스레드는 만들지 않는다. 기존 classifier.h, bw8_preprocess.h, model_crypto.h, model_package.h,
 CSV 관련 헤더, ONNX Runtime/nlohmann/bcrypt 설정을 함께 유지한다.
 
 기존 CMake의 evision_sevision_csv_example은 인자 없이 실행된다. 작은 공개 모델과

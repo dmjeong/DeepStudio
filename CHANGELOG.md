@@ -1,3 +1,7 @@
+# 35.70 — C++ OpenVINO 암호화 분할 모델 로드 (+0.1)
+
+- 분류와 분할을 같은 키로 내보내고 CSV에서 각 모델을 교체할 수 있습니다. 분할 그래프는 OpenVINO가 메모리에서 읽습니다. [검사 프로그램 적용 방법](sample_data/SEG_CPP.md)
+
 # 35.60 — DINOv3 ViT-B/16 분할 모델 (+1.0)
 
 - 분할 학습에서 DINOv2 Base, Base + Registers와 DINOv3 Base를 같은 이미지·마스크와 448×448 입력으로 비교할 수 있습니다. DINOv3 공식 백본은 Meta 승인 후 로컬에서 선택합니다. [설정과 비교 방법](docs/RELEASE_35.60.md)

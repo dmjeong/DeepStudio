@@ -10,13 +10,15 @@
 | [sample_data/ex.cpp](ex.cpp) | 기존 `CSeVision` 구현 .cpp | 같은 이름의 기존 함수는 교체하고 새 구현을 추가. 첫 include는 실제 클래스 헤더 이름에 맞춤 |
 | [example/cpp/deepstudio.h](../example/cpp/deepstudio.h) | `onnx/include/deepstudio.h` | 추가 |
 | [example/cpp/with_evision/csv_model_manager.h](../example/cpp/with_evision/csv_model_manager.h) | `onnx/include/csv_model_manager.h` | 기존 파일 교체 |
+| [model_package.h](../example/cpp/model_package.h) | `onnx/include/model_package.h` | 새로 추가. 분류와 분할이 함께 쓰는 암호화 파일 리더 |
+| [model_crypto.h](../example/cpp/model_crypto.h) | `onnx/include/model_crypto.h` | 기존 파일 교체. 위 헤더와 같은 폴더에 배치 |
 | [segmenter.h](../example/cpp/dinov2_openvino/segmenter.h) | `onnx/include/dinov2_openvino/segmenter.h` | 추가 |
 | [seg_openvino.h](../example/cpp/dinov2_openvino/seg_openvino.h) | `onnx/include/dinov2_openvino/seg_openvino.h` | 추가 |
 | [seg_pixels.h](../example/cpp/dinov2_openvino/seg_pixels.h) | `onnx/include/dinov2_openvino/seg_pixels.h` | 추가 |
 | [evision_inspection.h](../example/cpp/dinov2_openvino/evision_inspection.h) | `onnx/include/dinov2_openvino/evision_inspection.h` | 기존 `DinoInspection`도 쓸 때만 추가 |
 | [sample_data/models.csv](models.csv) | `D:\SVM\CLT\BIN\models.csv` | 실제 운용할 행을 반영 |
 
-기존 `onnx/include`를 추가 포함 디렉터리로 사용합니다. 그 안의 BW8용 `classifier.h`, `bw8_preprocess.h`, `model_crypto.h`, `csv_model_watcher.h`, `nlohmann/json.hpp`와 기존 분류기 설정은 그대로 사용합니다. 새 `deepstudio.h`는 이 배치를 자동으로 인식합니다. VS2017에서는 x64, v141(15.9), C++17, `/Zc:noexceptTypes`, `/openmp`로 빌드합니다.
+기존 `onnx/include`를 추가 포함 디렉터리로 사용합니다. 그 안의 BW8용 `classifier.h`, `bw8_preprocess.h`, `csv_model_watcher.h`, `nlohmann/json.hpp`와 기존 분류기 설정은 그대로 사용합니다. 새 `deepstudio.h`는 이 배치를 자동으로 인식합니다. VS2017에서는 x64, v141(15.9), C++17, `/Zc:noexceptTypes`, `/openmp`로 빌드합니다.
 
 분할에는 Intel OpenVINO x64 런타임이 필요합니다. VS의 추가 포함 디렉터리에 SDK의 `runtime/include`를 넣으세요. 검사 EXE 옆에는 같은 버전의 `openvino_c.dll`, `openvino.dll`, `openvino_onnx_frontend.dll`, 예제에서 지정한 CPU용 `openvino_intel_cpu_plugin.dll`, 해당 런타임의 `tbb*.dll`을 둡니다. 이미 이 DLL들을 별도 폴더에 모았다면 `DVS_OPENVINO_BIN`으로 그 폴더를 지정할 수 있습니다.
 
@@ -24,12 +26,14 @@
 
 | 파일 (`D:\SVM\CLT\BIN\` 기준) | 내용 |
 | --- | --- |
-| `models.csv` | `index,camtype,task,name` 네 열. 분할 행의 `name`은 JSON 파일명 |
-| `sevision_ai_261126_16H.dvsenc`, `sevision_ai.key` | 기존 암호화 분류 모델과 해당 키 |
-| `sevision_seg_261126_16H.json` | DeepStudio가 분할 모델과 함께 내보낸 평문 설정. `"model_path": "sevision_seg_261126_16H.onnx"`로 지정 |
-| `sevision_seg_261126_16H.onnx` | 해당 JSON과 함께 내보낸 분할 그래프 |
+| `models.csv` | `index,camtype,task,name` 네 열. `name`은 모델 파일명 |
+| `sevision_ai_261126_16H.dvsenc` | 암호화한 분류 모델 (0번) |
+| `sevision_seg_261126_16H.dvsenc` | 암호화한 분할 모델 (1번) |
+| `sevision_ai.key` | 두 모델을 내보낼 때 선택한 공통 키. 경로는 `InitializeModel`의 세 번째 인자 |
 
-다음 버전을 배포할 때는 새 날짜·시간이 붙은 ONNX와 JSON을 먼저 복사하고 JSON의 `model_path`가 그 ONNX를 가리키는지 확인하세요. 예를 들어 17시 배포는 `sevision_seg_261126_17H.json`과 `sevision_seg_261126_17H.onnx`를 사용합니다. 마지막에 CSV의 해당 행만 바꾼 임시 파일로 `models.csv`를 교체하세요. 실행 중에 모델 종류·번호·카메라·파일명의 접두어를 바꾸려면 재시작해야 합니다.
+학습툴의 ONNX 내보내기에서 **모델·설정 암호화 → 기존 키 선택**을 눌러 두 모델에 같은 키 파일을 지정하세요. 기존 분할 JSON·ONNX를 이미 보유했다면 `tools/model_encrypt.py`로 같은 키를 지정해 묶을 수 있습니다. 기존 평문 분할도 CSV의 분할 행에 JSON 파일명을 넣고 JSON이 가리키는 ONNX를 같이 두면 사용할 수 있습니다.
+
+분할 모델을 교체할 때는 먼저 새 파일(예: `sevision_seg_261126_17H.dvsenc`) 복사를 끝낸 다음 CSV의 1번 행을 그 파일명으로 바꾸세요. 감시 스레드는 인증과 워밍업이 성공하면 새 모델을 게시합니다. 실행 중에 모델 종류·번호·카메라·파일명의 접두어를 바꾸려면 재시작해야 합니다.
 
 ## 기존 코드에서 호출할 위치
 

@@ -22,9 +22,11 @@ inline bool ControlCharacter(const std::string& text) {
 inline void ParseFilename(Spec& spec) {
     // Filename only, not a path. Dates are 2000..2099 in one agreed timezone.
     const auto& name = spec.name;
-    const std::string extension = spec.task == "segment" ? ".json" : ".dvsenc";
+    const auto extension = std::filesystem::u8path(name).extension().u8string();
+    if (extension != ".dvsenc" && !(spec.task == "segment" && extension == ".json"))
+        throw std::invalid_argument("Expected .dvsenc for an encrypted model or .json for plain segmentation");
     if (name.size() <= extension.size() || name.find_first_of("/\\:*?\"<>|") != std::string::npos
-            || ControlCharacter(name) || name.substr(name.size() - extension.size()) != extension)
+            || ControlCharacter(name))
         throw std::invalid_argument("Expected a model filename ending in " + extension + " with no path components");
     const auto stem = name.substr(0, name.size() - extension.size());
     const auto time_start = stem.rfind('_');

@@ -8,6 +8,7 @@ on:
       - 'example/cpp/deepstudio.h'
       - 'example/cpp/inspect_rois.h'
       - 'example/cpp/model_crypto.h'
+      - 'example/cpp/model_package.h'
       - 'example/cpp/setup_vs2017.py'
       - 'example/cpp/prepare_onnxruntime_sdk.py'
       - 'sample_data/ex.cpp'
@@ -45,7 +46,7 @@ jobs:
       - name: Prepare Intel runtime and public headers
         shell: pwsh
         run: |
-          python -m pip install pytest numpy pillow onnx
+          python -m pip install pytest numpy pillow onnx cryptography
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip download --only-binary=:all: --no-deps openvino==2025.4.0 -d wheels
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

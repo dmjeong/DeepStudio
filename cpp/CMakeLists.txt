@@ -214,7 +214,7 @@ install(TARGETS efficientnet_cpu_benchmark efficientnet_background_demo DESTINAT
 # ── 설치 설정 ────────────────────────────────────────
 install(TARGETS vision_inference DESTINATION lib)
 install(TARGETS vision_runtime DESTINATION bin)
-install(FILES include/model_crypto.h include/classification_worker.h include/sam2_inference.h include/vision_inference.h include/vision_runtime_c.h include/opencv_preprocess.h DESTINATION include)
+install(FILES include/model_package.h include/model_crypto.h include/classification_worker.h include/sam2_inference.h include/vision_inference.h include/vision_runtime_c.h include/opencv_preprocess.h DESTINATION include)
 
 # ── 빌드 정보 출력 ───────────────────────────────────
 message(STATUS "")

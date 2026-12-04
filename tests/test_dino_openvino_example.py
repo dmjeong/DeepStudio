@@ -41,8 +41,14 @@ def demo(tmp_path):
                                      interpolation="INTER_LINEAR_EXACT", color_order="RGB"))
     (root / "device.txt").write_text("CPU\n")
 
-    def run(ids, *, expect_error=None, config_override=None):
+    def run(ids, *, expect_error=None, config_override=None, encrypted=False):
         (models / "model.json").write_text(json.dumps(config_override or config), encoding="utf-8")
+        if encrypted:
+            from export.model_crypto import create_key, encrypt_config
+            key = create_key(root / "model.key").read_bytes()
+            encrypt_config(models / "model.json", models / "model.dvsenc", key)
+            (models / "model.json").unlink()
+            (models / "분할.onnx").unlink()
         rgb = np.eye(3, dtype=np.uint8)[ids] * 255
         Image.fromarray(rgb).save(root / "image.png")
         proc = subprocess.run([str(exe)], cwd=tmp_path, capture_output=True, timeout=90)
@@ -68,7 +74,8 @@ def test_native_mask_and_input_name(demo):
     run(ids, expect_error="OpenVINO")
 
 
-def test_overlapping_tiles_restore_crop_and_apply_rules(demo):
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_overlapping_tiles_restore_crop_and_apply_rules(demo, encrypted):
     config, run = demo
     config["schema_version"] = 8
     config["preprocessing"].update(center_crop={"width": 54, "height": 32},
@@ -81,7 +88,7 @@ def test_overlapping_tiles_restore_crop_and_apply_rules(demo):
     ids[:, 0:2] = 1
     expected = np.zeros_like(ids)
     expected[7:12, 21:46] = 1
-    np.testing.assert_array_equal(run(ids), expected)
+    np.testing.assert_array_equal(run(ids, encrypted=encrypted), expected)
 
 
 def test_whole_padded_area(demo):

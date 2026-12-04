@@ -56,18 +56,28 @@ def test_sevision_csv_reload(tmp_path):
     shutil.copyfile(assets / "example-only.key", tmp_path / "example-only.key")
     for hour, filename in [(16, "model.dvsenc"), (17, "v2.dvsenc")]:
         shutil.copyfile(assets / "reload" / filename, models / f"sevision_ai_261126_{hour}H.dvsenc")
+    from export.model_crypto import encrypt_config, read_key
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    key = read_key(tmp_path / "example-only.key")
+    (tmp_path / "wrong.key").write_bytes(bytes(b ^ 1 for b in key))
     for hour in (16, 17, 18):
-        write_segmenter(models / f"sevision_seg_261126_{hour}H.json", invert=(hour == 17))
-    # The third CSV revision arrives with a corrupt graph. The native test repairs it
-    # at the original path and retries without changing the CSV revision.
-    graph = models / "sevision_seg_261126_18H.onnx"
-    # A valid graph with nonfinite logits only fails when the new model actually runs.
+        manifest = plain / f"sevision_seg_261126_{hour}H.json"
+        write_segmenter(manifest, invert=(hour == 17))
+        package = models / manifest.with_suffix(".dvsenc").name
+        encrypt_config(manifest, package, key)
+    # Third revision exercises authentication, then warmup, then a successful retry at the same path.
+    package.rename(models / "repaired.dvsenc")
+    damaged = bytearray((models / "repaired.dvsenc").read_bytes())
+    damaged[-1] ^= 1
+    package.write_bytes(damaged)
+    graph = manifest.with_suffix(".onnx")
     nonfinite = onnx.load(graph)
     nonfinite.graph.node[0].CopyFrom(helper.make_node("Mul", ["image", "nan"], ["negative"]))
     nonfinite.graph.initializer.append(helper.make_tensor("nan", TensorProto.FLOAT, [], [float("nan")]))
     onnx.checker.check_model(nonfinite)
-    onnx.save(nonfinite, models / "nonfinite.onnx")
-    graph.rename(models / "repaired.onnx")
-    graph.write_bytes(b"invalid ONNX")
+    onnx.save(nonfinite, graph)
+    encrypt_config(manifest, models / "nonfinite.dvsenc", key)
     subprocess.run([os.environ["SEVISION_RELOAD_EXAMPLE"]], cwd=tmp_path, check=True, timeout=90,
                    env={**os.environ, "OMP_DYNAMIC": "FALSE"})
