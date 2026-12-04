@@ -88,14 +88,16 @@ for (const auto& defect : seg->defects) {
 
 ## 배포 모델의 추론 시간 비교
 
-DeepStudio 폴더의 [sample_data/run_seg_deploy_probe.bat](run_seg_deploy_probe.bat)을 메모장으로 열어 상단의 Python, 암호화 모델, 키, ROI 이미지, C++ 예제 EXE 경로를 맞춘 뒤 실행하세요. 배치 파일은 같은 저장소의 `tools/seg_deploy_probe.py`를 실행합니다.
+Python으로 `gui/main.py`를 실행하는 PC에서는 같은 Python으로 배포 모델을 바로 측정할 수 있습니다. [run_seg_deploy_probe.bat](run_seg_deploy_probe.bat) 상단의 Python, 암호화 모델, 키, ROI 이미지 경로를 맞춘 뒤 실행하세요. `DVS_PROBE_CPP`의 기본값은 빈 칸입니다.
 
-검사 PC에서 Export를 실행하는 Python 환경과 암호화 배포 파일을 사용합니다. `--image`에는 C++이 받는 ROI와 픽셀이 같은 8비트 회색 영상을 지정하세요. 아래는 DeepStudio 저장소 폴더에서 실행하는 예입니다.
+DeepStudio 저장소 폴더에서 명령어로 직접 실행할 수도 있습니다. ROI 이미지는 C++의 BW8 입력과 픽셀이 같은 8비트 회색 영상이어야 합니다.
 
 ```bat
-python tools\seg_deploy_probe.py --package "D:\inspection\model.dvsenc" --key "D:\inspection\model.key" --image "D:\inspection\roi.png" --cpp-exe "D:\kit\bin\seg_infer.exe"
+python tools\seg_deploy_probe.py --package "D:\inspection\model.dvsenc" --key "D:\inspection\model.key" --image "D:\inspection\roi.png"
 ```
 
-Python과 기존 C++ 예제 모두 CPU 스레드 4개와 스트림 1개를 씁니다. Windows의 C++ 예제는 Python OpenVINO 설치 폴더의 DLL로 실행합니다. `--cpp-exe`를 생략하면 Export 실행 경로만 측정합니다. 키와 영상은 검사 PC에서 사용하고, 복호화한 ONNX는 메모리로 읽습니다. SAM2는 Export와 C++의 프롬프트 실행 방식이 달라 이 비교에서 제외합니다.
+`export_path.model_p50_ms`를 현장 C++ 로그의 `model_ms`와 비교하세요. `model_calls_per_image`는 한 영상에 실행한 모델 호출 수입니다.
 
-`export_path.model_p50_ms`와 `standalone_cpp.model_ms`를 비교하세요. `model_calls_per_image`는 한 영상에 실행한 모델 호출 수입니다. 두 값은 비슷한데 HVision에서만 시간이 길다면 같은 ROI에서 CLS 동시 실행과 앱의 실행 조건을 확인하세요.
+HVision과 별도로 미리 빌드된 C++ 예제까지 비교하려면, [Windows 예제 빌드](https://github.com/dmjeong/DeepStudio/actions/workflows/segmentation-openvino.yml)의 성공한 실행에 있는 `Segmentation-OpenVINO-Windows-x64`를 받으세요. 압축을 푼 폴더의 `bin\seg_infer.exe`가 사용할 파일입니다. 배치의 `DVS_PROBE_CPP`에 그 전체 경로를 넣으면 `standalone_cpp.model_ms`도 표시됩니다. 명령어에서 지정하려면 `--cpp-exe "D:\kit\bin\seg_infer.exe"`를 뒤에 붙이세요.
+
+두 실행 경로는 CPU 스레드 4개와 스트림 1개를 사용합니다. Windows C++ 예제는 같은 Python 환경의 OpenVINO DLL로 실행합니다. 모델·키·영상은 해당 PC에서 읽고, 복호화한 ONNX는 메모리에 올립니다. SAM2의 Export와 C++는 실행하는 프롬프트 수가 달라 이 비교는 의미 분할 모델에 적용합니다.
