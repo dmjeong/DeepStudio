@@ -3,9 +3,9 @@
 #include "segmenter.h"
 
 // Create once when a model is selected; keep this object in your inspection class.
-class DinoInspection {
+class SegmentationInspection {
 public:
-    DinoInspection(const char* json_utf8, Segmenter::Device device,
+    SegmentationInspection(const char* json_utf8, Segmenter::Device device,
                    Euresys::Open_eVision::EROIBW8& representative_roi)
         : model_(json_utf8, device) {
         Inspect(representative_roi);  // Warm up before enabling the inspection trigger.
@@ -18,3 +18,5 @@ public:
 private:
     Segmenter model_;
 };
+
+using DinoInspection = SegmentationInspection;  // Existing inspection integrations.

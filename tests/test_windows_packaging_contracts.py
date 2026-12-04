@@ -125,11 +125,11 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "with_evision/csv_model_manager.h", "with_evision/sevision_csv_example.cpp",
                  "with_evision/sevision_csv_example.h",
                  "with_evision/models.csv", "with_evision/FILENAME_CSV_MODELS.md",
-                 "deepstudio.h", "inspect_rois.h", "dinov2_openvino/main.cpp", "dinov2_openvino/build.bat", "dinov2_openvino/segmenter.h",
-                 "dinov2_openvino/README.ko.md", "dinov2_openvino/CMakeLists.txt", "dinov2_openvino/run.bat",
-                 "dinov2_openvino/seg_pixels.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/demo_png.h",
-                 "dinov2_openvino/paths.example.bat", "dinov2_openvino/device.txt",
-                 "dinov2_openvino/deepstudio.h", "dinov2_openvino/evision_inspection.h",
+                 "deepstudio.h", "inspect_rois.h", "segmentation/main.cpp", "segmentation/build.bat", "segmentation/segmenter.h",
+                 "segmentation/README.ko.md", "segmentation/CMakeLists.txt", "segmentation/run.bat",
+                 "segmentation/seg_pixels.h", "segmentation/seg_openvino.h", "segmentation/demo_png.h",
+                 "segmentation/paths.example.bat", "segmentation/device.txt",
+                 "segmentation/deepstudio.h", "segmentation/evision_inspection.h",
                  "segmentation_eval/README.ko.md", "segmentation_eval/CMakeLists.txt",
                  "segmentation_eval/main.cpp", "segmentation_eval/metrics.h", "segmentation_eval/metrics_test.cpp",
                  "segmentation_eval/build.bat", "segmentation_eval/run.bat", "segmentation_eval/paths.example.bat",
@@ -165,7 +165,7 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
         p = examples / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("encrypted example")
     (cpp / "include/model_package.h").write_text("package")
     (cpp / "include/model_crypto.h").write_text("crypto loader")
-    (examples / "cpp/dinov2_openvino/image.png").write_bytes(b"private inspection image")
+    (examples / "cpp/segmentation/image.png").write_bytes(b"private inspection image")
     payload = simple["stage_simple_payload"](
         tmp_path / "payload", app=app, example_root=examples, cpp_runtime_root=cpp,
         csharp_runtime_root=csharp, notice=notice,
@@ -181,9 +181,9 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/onnx/README.md").read_text() == "task guide"
     assert (payload / "Examples/cpp/segmentation_eval/main.cpp").is_file()
     assert (payload / "Examples/cpp/deepstudio.h").is_file()
-    assert (payload / "Examples/cpp/dinov2_openvino/segmenter.h").is_file()
-    assert (payload / "Examples/cpp/dinov2_openvino/deepstudio.h").is_file()
-    assert not (payload / "Examples/cpp/dinov2_openvino/image.png").exists()
+    assert (payload / "Examples/cpp/segmentation/segmenter.h").is_file()
+    assert (payload / "Examples/cpp/segmentation/deepstudio.h").is_file()
+    assert not (payload / "Examples/cpp/segmentation/image.png").exists()
     assert (payload / "Examples/assets/reload/models.csv").is_file()
     assert (payload / "Examples/cpp/with_evision/csv_model_manager.h").is_file()
     assert (payload / "Examples/cpp/with_evision/sevision_csv_example.cpp").is_file()

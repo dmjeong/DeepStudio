@@ -12,10 +12,10 @@
 | [example/cpp/with_evision/csv_model_manager.h](../example/cpp/with_evision/csv_model_manager.h) | `onnx/include/csv_model_manager.h` | 기존 파일 교체 |
 | [model_package.h](../example/cpp/model_package.h) | `onnx/include/model_package.h` | 새로 추가. 분류와 분할이 함께 쓰는 암호화 파일 리더 |
 | [model_crypto.h](../example/cpp/model_crypto.h) | `onnx/include/model_crypto.h` | 기존 파일 교체. 위 헤더와 같은 폴더에 배치 |
-| [segmenter.h](../example/cpp/dinov2_openvino/segmenter.h) | `onnx/include/dinov2_openvino/segmenter.h` | 추가 |
-| [seg_openvino.h](../example/cpp/dinov2_openvino/seg_openvino.h) | `onnx/include/dinov2_openvino/seg_openvino.h` | 추가 |
-| [seg_pixels.h](../example/cpp/dinov2_openvino/seg_pixels.h) | `onnx/include/dinov2_openvino/seg_pixels.h` | 추가 |
-| [evision_inspection.h](../example/cpp/dinov2_openvino/evision_inspection.h) | `onnx/include/dinov2_openvino/evision_inspection.h` | 기존 `DinoInspection`도 쓸 때만 추가 |
+| [segmenter.h](../example/cpp/segmentation/segmenter.h) | `onnx/include/segmentation/segmenter.h` | 추가 |
+| [seg_openvino.h](../example/cpp/segmentation/seg_openvino.h) | `onnx/include/segmentation/seg_openvino.h` | 추가 |
+| [seg_pixels.h](../example/cpp/segmentation/seg_pixels.h) | `onnx/include/segmentation/seg_pixels.h` | 추가 |
+| [evision_inspection.h](../example/cpp/segmentation/evision_inspection.h) | `onnx/include/segmentation/evision_inspection.h` | 단독 eVision 래퍼를 쓸 때 추가 |
 | [sample_data/models.csv](models.csv) | `D:\SVM\CLT\BIN\models.csv` | 실제 운용할 행을 반영 |
 
 기존 `onnx/include`를 추가 포함 디렉터리로 사용합니다. 그 안의 BW8용 `classifier.h`, `bw8_preprocess.h`, `csv_model_watcher.h`, `nlohmann/json.hpp`와 기존 분류기 설정은 그대로 사용합니다. 새 `deepstudio.h`는 이 배치를 자동으로 인식합니다. VS2017에서는 x64, v141(15.9), C++17, `/Zc:noexceptTypes`, `/openmp`로 빌드합니다.
@@ -38,6 +38,15 @@
 ## 기존 코드에서 호출할 위치
 
 아래 `vision`은 솔루션이 이미 보유한 `CSeVision` 객체입니다.
+
+| 시점 | 호출 | 검사에 쓰는 모델 |
+| --- | --- | --- |
+| 프로그램 시작 | `vision.InitializeModel(csv, modelDirectory, keyFile, error)` | CSV에 지정한 각 모델을 로드하고 워밍업 |
+| 기존 CSV 감시 스레드 | `vision.ChangeModel(error)` | 새 버전의 인증·워밍업이 끝나면 해당 슬롯 교체 |
+| 기존 OpenMP 루프 안 | `vision.Infer(roi)`, `vision.InferSeg(roi)` | 각 호출 시점의 분류·분할 모델 |
+| 트레이당 모델 버전 고정 | 루프 직전에 `ClassifierSnapshot(0)`, `SegmenterSnapshot(1)` | 루프 안에서 각 포인터의 `InferEvision(roi)` 호출 |
+
+분할 예제의 `CPU, 4, 2`에서 4는 OpenVINO CPU 계산 스레드 수, 2는 한 모델에서 동시에 검사할 수 있는 ROI 요청 수입니다. `result->request_wait_ms`가 크면 마지막 값만 4로 바꾸고 같은 트레이 전체 처리 시간을 비교하세요.
 
 1. **시작 시 한 번** 검사 스레드를 시작하기 전에 초기화합니다. 분할은 모델 입력 크기로 워밍업하므로 카메라 ROI를 준비할 필요가 없습니다.
 

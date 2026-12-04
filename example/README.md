@@ -2,7 +2,7 @@
 
 분류·객체 탐지·분할·이상 탐지·SAM2 중 사용할 태스크와 입력을 먼저 고르세요. ONNX 파일 구성, eVision과 OpenCV, OpenVINO CPU/GPU, 암호화 키와 태스크별 C# 메서드는 [ONNX 예제 안내](onnx/README.md)에 정리했습니다.
 
-아래 절차는 작은 합성 분류 모델로 C++17 및 C# SDK를 빌드하고 실제 출력까지 확인하는 방법입니다. [eVision BW8 분류](cpp/with_evision/README.md) · [OpenCV 분류](cpp/with_opencv/README.md) · [DINOv2 분할 OpenVINO](cpp/dinov2_openvino/README.ko.md)
+아래 절차는 작은 합성 분류 모델로 C++17 및 C# SDK를 빌드하고 실제 출력까지 확인하는 방법입니다. [eVision BW8 분류](cpp/with_evision/README.md) · [OpenCV 분류](cpp/with_opencv/README.md) · [분할 OpenVINO](cpp/segmentation/README.ko.md)
 
 앱에서 내보낸 **분류 모델의 `.json`** 경로로 시작한다. 같은 폴더의 `.onnx`를 자동으로
 읽고 전처리·클래스 이름·검증된 ONNX Runtime 최적화 및 스레드 설정을 적용한다.

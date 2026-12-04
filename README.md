@@ -4,7 +4,7 @@
 
 [MLflow 학습 로그 분석 · 기존 U-Net Lite 두 실행 비교 예시](docs/RELEASE_31.35.md)
 
-[DINOv2 분할 ONNX · C++ OpenVINO CPU/GPU 예제](example/cpp/dinov2_openvino/README.ko.md)
+[분할 ONNX · C++ OpenVINO CPU/GPU 예제](example/cpp/segmentation/README.ko.md)
 
 [VLM 학습 및 검사 · Ministral Instruct, Reasoning, Inkling 비교](docs/VLM_REVIEW.md)
 

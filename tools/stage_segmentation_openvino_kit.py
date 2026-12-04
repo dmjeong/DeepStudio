@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 CPP = ROOT / "example/cpp"
-DEMO = CPP / "dinov2_openvino"
+DEMO = CPP / "segmentation"
 
 
 def stage(wheel, dest, ort_sdk, exe=None):
@@ -40,14 +40,14 @@ def stage(wheel, dest, ort_sdk, exe=None):
     # Keep the source include tree, including explicit paths to the BW8 classifier.
     for rel in ("deepstudio.h", "inspect_rois.h", "model_crypto.h", "model_package.h", "with_evision/classifier.h", "with_evision/bw8_preprocess.h",
                 "with_evision/csv_model_manager.h", "with_evision/csv_model_watcher.h",
-                *("dinov2_openvino/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h",
+                *("segmentation/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h",
                                                    "evision_inspection.h", "deepstudio.h"))):
         output = include / rel
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CPP / rel, output)
     # Preserve the flat public names from the original segmentation kit.
-    for rel in ("dinov2_openvino/segmenter.h", "dinov2_openvino/seg_openvino.h", "dinov2_openvino/seg_pixels.h",
-                "dinov2_openvino/evision_inspection.h", "with_evision/bw8_preprocess.h"):
+    for rel in ("segmentation/segmenter.h", "segmentation/seg_openvino.h", "segmentation/seg_pixels.h",
+                "segmentation/evision_inspection.h", "with_evision/bw8_preprocess.h"):
         (include / Path(rel).name).write_text(f'#pragma once\n#include "{rel}"\n', encoding="ascii")
     prepare = runpy.run_path(str(CPP / "setup_vs2017.py"))["prepare_headers"]
     shutil.copytree(prepare(ort_sdk), include, dirs_exist_ok=True)
@@ -65,7 +65,7 @@ def stage(wheel, dest, ort_sdk, exe=None):
     shutil.copy2(DEMO / "device.txt", dest / "bin")
     (dest / "bin/model").mkdir()
     if exe:
-        shutil.copy2(exe, dest / "bin/dino_seg.exe")
+        shutil.copy2(exe, dest / "bin/seg_infer.exe")
 
 
 if __name__ == "__main__":

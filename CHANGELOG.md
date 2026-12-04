@@ -1,3 +1,7 @@
+# 35.72 — C++ 분할 예제의 파일명과 배포 경로 통일 (+0.01)
+
+- 분할 헤더는 `onnx/include/segmentation/`, 테스트 실행 파일은 `seg_infer.exe`를 사용합니다. [기존 OpenMP 검사에 적용](sample_data/SEG_CPP.md)
+
 # 35.71 — DINOv3 공식 .pth 백본 로드 수정 (+0.01)
 
 - 분할 학습에서 Meta가 제공하는 ViT-B/16 .pth를 직접 선택할 수 있습니다. [학습 화면 설정](docs/RELEASE_35.71.md)
@@ -13,7 +17,7 @@
 # 34.60 — DINOv2 ViT-B/14 + Registers 분할 모델 (+1.0)
 
 - 분할 학습 화면에서 **DINOv2 ViT-B/14 + Registers**를 선택하고 사전학습 백본으로 새 학습을 시작할 수 있습니다. `gui/build.bat` 또는 `gui/update_segmentation_models.bat`이 전용 가중치를 준비합니다. 일반 ViT-B/14 체크포인트로 재개하려면 기존 모델을 선택하세요.
-- 1채널·3채널, 패치 학습, 교사·학생 증류와 기존 ONNX 분할 배포 경로를 사용합니다. [C++ OpenVINO 사용 예](example/cpp/dinov2_openvino/README.ko.md)
+- 1채널·3채널, 패치 학습, 교사·학생 증류와 기존 ONNX 분할 배포 경로를 사용합니다. [C++ OpenVINO 사용 예](example/cpp/segmentation/README.ko.md)
 
 # 33.60 — CSeVision 분류·분할 모델 CSV 교체 (+0.1)
 
@@ -21,11 +25,11 @@
 
 # 33.50 — C++ 분류·분할 병렬 추론 (+0.1)
 
-- `deepstudio.h`에서 `Deepstudio::cls`와 `Deepstudio::seg`를 함께 사용합니다. 분할 모델 하나로 여러 ROI를 동시에 검사할 수 있습니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)
+- `deepstudio.h`에서 `Deepstudio::cls`와 `Deepstudio::seg`를 함께 사용합니다. 분할 모델 하나로 여러 ROI를 동시에 검사할 수 있습니다. [사용 예](example/cpp/segmentation/README.ko.md)
 
 # 33.40 — C++ 분할 헤더 이름 정리 (+0.01)
 
-- OpenVINO 분할 예제를 검사 프로그램에 연결할 때 `#include "deepstudio.h"`를 사용합니다. [사용 예](example/cpp/dinov2_openvino/README.ko.md)
+- OpenVINO 분할 예제를 검사 프로그램에 연결할 때 `#include "deepstudio.h"`를 사용합니다. [사용 예](example/cpp/segmentation/README.ko.md)
 
 # 33.39 — ONNX 예제 빌드와 Python 환경 검사 수정 (+0.01)
 
@@ -67,11 +71,11 @@
 
 # 28.35 — C++ 분할을 헤더로 직접 연결 (+0.1)
 
-- 검사 EXE가 Intel 런타임을 직접 로드합니다. [프로젝트에 넣을 파일](example/cpp/dinov2_openvino/README.ko.md)
+- 검사 EXE가 Intel 런타임을 직접 로드합니다. [프로젝트에 넣을 파일](example/cpp/segmentation/README.ko.md)
 
 # 28.25 — DINOv2 분할 ONNX의 C++ OpenVINO 추론 (+1.0)
 
-- 분할 ONNX를 명시한 CPU 또는 Intel GPU에서 열고 원본 좌표의 클래스 마스크를 반환합니다. [예제 및 필요한 파일](example/cpp/dinov2_openvino/README.ko.md)
+- 분할 ONNX를 명시한 CPU 또는 Intel GPU에서 열고 원본 좌표의 클래스 마스크를 반환합니다. [예제 및 필요한 파일](example/cpp/segmentation/README.ko.md)
 
 # 27.25 — Qwen3.5-9B 불량 검토 (+1.0)
 

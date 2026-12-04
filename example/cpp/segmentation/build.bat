@@ -9,6 +9,6 @@ if not exist "%OPENVINO_ROOT%\runtime\include\openvino\c\openvino.h" (
 rem A separate build directory keeps the old SDK example cache out of this build.
 rem CMake chooses the locally installed Visual Studio. VS2017 15.9 supports C++17.
 cmake -S . -B build-header -A x64 "-DOPENVINO_ROOT=%OPENVINO_ROOT%" || exit /b 1
-cmake --build build-header --config Release --target dino_seg || exit /b 1
-copy /Y "build-header\Release\dino_seg.exe" "." >nul || exit /b 1
-echo Built dino_seg.exe. Run run.bat.
+cmake --build build-header --config Release --target seg_infer || exit /b 1
+copy /Y "build-header\Release\seg_infer.exe" "." >nul || exit /b 1
+echo Built seg_infer.exe. Run run.bat.

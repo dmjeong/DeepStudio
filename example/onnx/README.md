@@ -19,12 +19,12 @@ python python/export_onnx.py --checkpoint best.pt --output model.onnx --precisio
 
 | 태스크와 입력 | C++에서 시작할 코드 | C# 세션에서 호출할 메서드 |
 |---|---|---|
-| 분류 + 시맨틱 분할 · 같은 eVision ROI | [공통 헤더와 OpenMP 검사 예제](../cpp/dinov2_openvino/README.ko.md) | — |
+| 분류 + 시맨틱 분할 · 같은 eVision ROI | [공통 헤더와 OpenMP 검사 예제](../cpp/segmentation/README.ko.md) | — |
 | 분류 · eVision `EROIBW8` / BW8 포인터 | [VS2017 분류 예제](../cpp/with_evision/README.md) | `InferClassification` |
 | 분류 · OpenCV / 파일 | [OpenCV 분류 예제](../cpp/with_opencv/README.md) | [분류 실행·자체 테스트](../csharp/Program.cs) |
 | 객체 탐지 · 원본 영상 | `VisionInference::Detect`로 클래스, 점수, 원본 좌표 박스를 반환합니다. [패치 분류·검출 예제 · 소스 저장소](https://github.com/dmjeong/DeepStudio/tree/main/example/cpp/native_patches) | `InferDetection` |
 | 시맨틱 분할 · ONNX Runtime | [마스크 생성](../cpp/dense_models/README.ko.md) · [정답 대비 IoU/Dice와 원본 오버레이 평가](../cpp/segmentation_eval/README.ko.md) | `InferSegmentation` |
-| DINOv2 시맨틱 분할 · OpenVINO CPU/GPU | [기존 VS2017 프로젝트에서 로드하고 eVision ROI 검사](../cpp/dinov2_openvino/README.ko.md) | C++ 헤더와 Intel DLL을 사용하는 전용 예제 |
+| 시맨틱 분할 · OpenVINO CPU/GPU | [기존 VS2017 프로젝트에서 로드하고 eVision ROI 검사](../cpp/segmentation/README.ko.md) | C++ 헤더와 Intel DLL을 사용하는 전용 예제 |
 | 이상 탐지 · PatchCore / Dinomaly | `VisionInference::Anomaly`로 점수와 이상 맵을 반환합니다. [영상과 결과 저장 예제](../cpp/dense_models/main.cpp) | `InferAnomaly` |
 | SAM2 · 이미지와 점 또는 박스 | `Sam2Inference`로 인코딩한 뒤 프롬프트로 마스크를 얻습니다. [SAM2 포함 C++ 호출 예제](../cpp/encrypted.cpp) | `EncodeSam` 후 `SegmentSam` 또는 `AutomaticSam` |
 
@@ -38,7 +38,7 @@ python python/export_onnx.py --checkpoint best.pt --output model.onnx --precisio
 | `.dvdeploy` | 생성된 번들 디렉터리 전체와 SDK 실행에 필요한 DLL |
 | `.dvsenc` | 암호화 파일과 해당 키에 접근할 방법, 암호화를 지원하는 SDK 실행 파일과 DLL |
 
-DINOv2 OpenVINO 헤더 예제는 일반 JSON 경로에서 ONNX를 읽습니다. 분류 eVision 헤더의 암호화 API나 C# SDK의 DLL 목록은 서로 다른 배포 경로에 속합니다. 사용할 예제의 준비 목록을 따르세요.
+OpenVINO 분할 예제는 단일 그래프로 내보낸 분할 모델을 지원합니다. 암호화 모델에는 .dvsenc와 키를, 평문 모델에는 JSON과 ONNX를 지정하세요.
 
 ## 예제 자체를 수정한다면
 

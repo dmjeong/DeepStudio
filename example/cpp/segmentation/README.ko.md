@@ -43,11 +43,11 @@ public:
 
 ## 예제 EXE로 먼저 확인
 
-Windows 패키지는 [예제 빌드 결과](https://github.com/dmjeong/DeepStudio/actions/workflows/dino-openvino-header.yml)의 성공한 실행에서 `DINOv2-OpenVINO-Windows-x64`로 받을 수 있습니다. 검증용 EXE는 인자 없이 실행합니다.
+Windows 패키지는 [예제 빌드 결과](https://github.com/dmjeong/DeepStudio/actions/workflows/segmentation-openvino.yml)의 성공한 실행에서 `Segmentation-OpenVINO-Windows-x64`로 받을 수 있습니다. 검증용 EXE는 인자 없이 실행합니다.
 
 ```text
 bin/
-  dino_seg.exe
+  seg_infer.exe
   (Intel DLL들)
   device.txt       CPU 또는 GPU 한 단어
   image.png        실제 검사 이미지

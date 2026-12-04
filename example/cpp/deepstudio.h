@@ -8,8 +8,8 @@
 #include "classifier.h"
 #endif
 
-#if __has_include("dinov2_openvino/segmenter.h")
-#include "dinov2_openvino/segmenter.h"
+#if __has_include("segmentation/segmenter.h")
+#include "segmentation/segmenter.h"
 #else
 #include "segmenter.h"
 #endif
@@ -21,8 +21,8 @@ using seg = ::Segmenter;
 }
 
 #if __has_include(<Open_eVision.h>)
-#if __has_include("dinov2_openvino/evision_inspection.h")
-#include "dinov2_openvino/evision_inspection.h"
+#if __has_include("segmentation/evision_inspection.h")
+#include "segmentation/evision_inspection.h"
 #elif __has_include("evision_inspection.h")
 #include "evision_inspection.h"
 #endif

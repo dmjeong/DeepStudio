@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-BINARY = os.environ.get("DINO_SEG_EXAMPLE")
-pytestmark = pytest.mark.skipif(not BINARY, reason="Set DINO_SEG_EXAMPLE to the built executable")
+BINARY = os.environ.get("SEGMENTATION_EXAMPLE")
+pytestmark = pytest.mark.skipif(not BINARY, reason="Set SEGMENTATION_EXAMPLE to the built executable")
 
 
 @pytest.fixture
