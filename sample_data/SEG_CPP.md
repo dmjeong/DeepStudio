@@ -85,3 +85,15 @@ for (const auto& defect : seg->defects) {
 | 이상검출 | `tray->InferAnomaly(roi, 3)` | `.has_defect`, 모델의 원점수 `.score`, 배포 시 보정한 `.threshold`, 위치별 `.map` |
 
 분할과 탐지는 점수가 높은 결함이 먼저 나오고 동점이면 큰 결함이 먼저 나옵니다. 분할은 서로 붙은 픽셀의 평균 클래스 확률과 실제 픽셀 수를 쓰고, 탐지는 박스 점수와 박스 면적을 씁니다. 분할은 내보내기의 최소 면적·최소 점수 기준을 적용한 뒤 정렬합니다. 통과한 결함이 없으면 `has_defect=false`, 대표 결함 점수는 0입니다. SAM2 자동 분할은 배경과 전경 두 종류를 반환합니다. 이상점수의 단위는 모델마다 다르므로 해당 모델의 임계값과 비교하세요.
+
+## 배포 모델의 추론 시간 비교
+
+검사 PC에서 Export를 실행하는 Python 환경과 암호화 배포 파일을 사용합니다. `--image`에는 C++이 받는 ROI와 픽셀이 같은 8비트 회색 영상을 지정하세요. 아래는 DeepStudio 저장소 폴더에서 실행하는 예입니다.
+
+```bat
+python tools\seg_deploy_probe.py --package "D:\inspection\model.dvsenc" --key "D:\inspection\model.key" --image "D:\inspection\roi.png" --cpp-exe "D:\kit\bin\seg_infer.exe"
+```
+
+Python과 기존 C++ 예제 모두 CPU 스레드 4개와 스트림 1개를 씁니다. Windows의 C++ 예제는 Python OpenVINO 설치 폴더의 DLL로 실행합니다. `--cpp-exe`를 생략하면 Export 실행 경로만 측정합니다. 키와 영상은 검사 PC에서 사용하고, 복호화한 ONNX는 메모리로 읽습니다. SAM2는 Export와 C++의 프롬프트 실행 방식이 달라 이 비교에서 제외합니다.
+
+`export_path.model_p50_ms`와 `standalone_cpp.model_ms`를 비교하세요. `model_calls_per_image`는 한 영상에 실행한 모델 호출 수입니다. 두 값은 비슷한데 HVision에서만 시간이 길다면 같은 ROI에서 CLS 동시 실행과 앱의 실행 조건을 확인하세요.

@@ -200,7 +200,8 @@ class _OpenVINOSession:
         core = ov.Core()
         if "CPU" not in core.available_devices:
             raise RuntimeError("OpenVINO CPU 실행기를 찾을 수 없습니다.")
-        model = core.read_model(str(model_path))
+        model = (core.read_model(model_path, b"") if isinstance(model_path, bytes)
+                 else core.read_model(str(model_path)))
         if len(model.outputs) != len(output_names):
             raise ValueError("OpenVINO 모델의 출력 개수가 설정 JSON과 다릅니다.")
         if shape is None:
@@ -242,26 +243,33 @@ class _OpenVINOSession:
 class _Runner:
     """Time CPU runtime calls inside one image, including every tile."""
 
-    def __init__(self, config_path, cfg, threads, backend, *, profile_dir=None):
+    def __init__(self, config_path, cfg, threads, backend, *, profile_dir=None, graph_data=None):
         self.cfg = cfg
         self.names = cfg.get("output_names") or [cfg["output_name"]]
         model_dir = Path(config_path).parent
-        model = model_dir / cfg["model_path"]
+        if graph_data is not None and backend != "openvino":
+            raise ValueError("In-memory graphs require the OpenVINO benchmark backend")
+
+        def graph(name):
+            return graph_data[name] if graph_data is not None else model_dir / name
+
+        model = graph(cfg["model_path"])
         self.decoder = None
         if cfg["backend"] == "sam2":
             graphs = cfg["contracts"]["graphs"]
-            model = model_dir / graphs["encoder"]["file"]
+            model = graph(graphs["encoder"]["file"])
             self.names = graphs["encoder"]["outputs"]
             self.decoder_cfg = graphs["decoder"]
         shape = [1, cfg["input_channels"], cfg["input_height"], cfg["input_width"]]
         self.model_seconds = 0.0
+        self.model_runs = 0
         if backend == "openvino":
             self.session = _OpenVINOSession(model, cfg["input_name"], self.names, shape, threads,
                                             profiling=profile_dir is not None)
             self.detail = self.session.detail
             if cfg["backend"] == "sam2":
                 decoder = self.decoder_cfg
-                self.decoder = _OpenVINOSession(model_dir / decoder["file"], tuple(decoder["inputs"].values()),
+                self.decoder = _OpenVINOSession(graph(decoder["file"]), tuple(decoder["inputs"].values()),
                                                 decoder["outputs"], None, threads, profiling=profile_dir is not None)
                 self.decoder_input_names = self.decoder.input_names
             return
@@ -297,6 +305,7 @@ class _Runner:
         runtime = session if session is not None else self.session
         outputs = runtime.run(names, feed)
         self.model_seconds += perf_counter() - start
+        self.model_runs += 1
         return outputs
 
     def _infer(self, tensor):

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -133,3 +134,31 @@ def test_whole_padded_area(demo):
     ids = np.zeros((40, 48), np.uint8)
     ids[2:18, 6:42] = 2
     np.testing.assert_array_equal(run(ids), ids)
+
+
+def test_compare_exact_encrypted_package(demo, tmp_path):
+    pytest.importorskip("cv2")
+    pytest.importorskip("openvino")
+    config, run = demo
+    config["schema_version"] = 8
+    config["preprocessing"]["tiling"] = {
+        "tile": 32, "overlap": 8, "scale": 1.0, "blend": "center_weighted_softmax",
+    }
+    pixels = np.full((64, 64), 128, dtype=np.uint8)
+    run(pixels, rgb=pixels, encrypted=True)
+
+    root = tmp_path / "검사 예제"
+    tool = Path(__file__).resolve().parents[1] / "tools/seg_deploy_probe.py"
+    process = subprocess.run(
+        [sys.executable, str(tool), "--package", str(root / "model/model.dvsenc"),
+         "--key", str(root / "model.key"), "--image", str(root / "image.png"),
+         "--cpp-exe", str(Path(BINARY).resolve())],
+        capture_output=True, check=True, timeout=60,
+    )
+    result = json.loads(process.stdout)
+    assert result["image_wh"] == [64, 64]
+    assert result["export_path"]["model_calls_per_image"] == 9
+    assert result["export_path"]["model_p50_ms"] >= 0
+    assert result["standalone_cpp"]["model_ms"] > 0
+    assert not (root / "model/model.json").exists()
+    assert not any((root / "model").glob("*.onnx"))

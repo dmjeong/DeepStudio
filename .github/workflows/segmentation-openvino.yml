@@ -23,6 +23,8 @@ on:
       - 'tests/native/deepstudio_parallel.cpp'
       - 'tests/test_deepstudio_parallel.py'
       - 'tools/stage_segmentation_openvino_kit.py'
+      - 'tools/seg_deploy_probe.py'
+      - 'python/export/precision_benchmark.py'
       - 'tests/test_segmentation_openvino_example.py'
       - '.github/workflows/segmentation-openvino.yml'
   workflow_dispatch:
@@ -49,7 +51,7 @@ jobs:
       - name: Prepare Intel runtime and public headers
         shell: pwsh
         run: |
-          python -m pip install pytest numpy pillow onnx cryptography
+          python -m pip install pytest numpy pillow onnx cryptography opencv-python-headless openvino==2026.4.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip download --only-binary=:all: --no-deps openvino==2025.4.0 -d wheels
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
