@@ -19,6 +19,7 @@ on:
       - 'example/assets/reload/**'
       - 'example/assets/example-only.key'
       - 'tests/native/sevision_reload.cpp'
+      - 'tests/native/evision_stub/Open_eVision.h'
       - 'tests/native/deepstudio_parallel.cpp'
       - 'tests/test_deepstudio_parallel.py'
       - 'tools/stage_segmentation_openvino_kit.py'

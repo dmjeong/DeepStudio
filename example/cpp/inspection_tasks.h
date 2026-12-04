@@ -72,19 +72,14 @@ class InspectionTask {
         boxes.swap(selected);
     }
 
-    template <class BW8> View Region(BW8 &roi, int &x, int &y) const {
-        Size source{roi.GetWidth(), roi.GetHeight()};
-        const Size size = crop_.w ? crop_ : source;
-        const int pitch = roi.GetRowPitch();
-        if (roi.GetBitsPerPixel() != 8 || roi.GetColPitch() != 1 || source.w < 1 || source.h < 1 ||
-            pitch < source.w || size.w > source.w || size.h > source.h || (native_ && !(size == input_)))
+    View Region(dvs_bw8::Image image, int &x, int &y) const {
+        const auto source = PixelView(image);
+        const Size size = crop_.w ? crop_ : source.size;
+        if (size.w > source.size.w || size.h > source.size.h || (native_ && !(size == input_)))
             throw std::invalid_argument("Camera ROI does not match exported input");
-        x = (source.w - size.w) / 2;
-        y = (source.h - size.h) / 2;
-        const auto *pixels = static_cast<const uint8_t *>(static_cast<const void *>(roi.GetImagePtr(0, 0)));
-        if (!pixels)
-            throw std::invalid_argument("Null ROI pixels");
-        return {pixels + static_cast<size_t>(y) * pitch + x, size, 1, pitch};
+        x = (source.size.w - size.w) / 2;
+        y = (source.size.h - size.h) / 2;
+        return {source.data + static_cast<size_t>(y) * source.pitch + x, size, 1, source.pitch};
     }
 
     void ValidateOutputs(dvs_seg::Vino::Request &request) const {
@@ -359,7 +354,7 @@ class InspectionTask {
     }
 
   public:
-    template <class BW8> DetectionResult InferDetect(BW8 &roi) const {
+    DetectionResult InferDetect(dvs_bw8::Image roi) const {
         if (task_ != "detect")
             throw std::logic_error("Expected a detection slot");
         int left = 0, top = 0;
@@ -400,7 +395,7 @@ class InspectionTask {
         return result;
     }
 
-    template <class BW8> AnomalyResult InferAnomaly(BW8 &roi) const {
+    AnomalyResult InferAnomaly(dvs_bw8::Image roi) const {
         if (task_ != "anomaly")
             throw std::logic_error("Expected an anomaly slot");
         int left = 0, top = 0;
@@ -449,8 +444,8 @@ class InspectionTask {
                         map[i] += std::abs(data[c * map.size() + i] - image.data[c * map.size() + i]) / channels_;
             }
         }
-        result.width = roi.GetWidth();
-        result.height = roi.GetHeight();
+        result.width = roi.width;
+        result.height = roi.height;
         result.map.resize(size_t(result.width) * result.height);
         for (int y = 0; y < region.size.h; ++y) {
             double sy = std::clamp((y + .5) * map_size.h / region.size.h - .5, 0., double(map_size.h - 1));

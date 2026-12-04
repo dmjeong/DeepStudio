@@ -18,18 +18,34 @@ struct InspectionSet {
     std::map<int, std::shared_ptr<seg>> segmenters;
 
     std::map<int, std::shared_ptr<InspectionTask>> inspection_tasks;
-    template <class BW8> DetectionResult InferDetect(BW8 &roi, int index) const {
+    DetectionResult InferDetect(dvs_bw8::Image roi, int index) const {
         return inspection_tasks.at(index)->InferDetect(roi);
     }
-    template <class BW8> AnomalyResult InferAnomaly(BW8 &roi, int index) const {
+    AnomalyResult InferAnomaly(dvs_bw8::Image roi, int index) const {
         return inspection_tasks.at(index)->InferAnomaly(roi);
     }
-    template <class BW8> dvs_bw8::Result Infer(BW8 &roi, int index = 0) const {
-        return classifiers.at(index)->InferEvision(roi);
+    dvs_bw8::Result Infer(dvs_bw8::Image roi, int index = 0) const {
+        return classifiers.at(index)->InferBW8(roi.data, roi.width, roi.height, roi.stride);
     }
-    template <class BW8> seg::Result InferSeg(BW8 &roi, int index = 1) const {
-        return segmenters.at(index)->InferEvision(roi);
+    seg::Result InferSeg(dvs_bw8::Image roi, int index = 1) const {
+        const auto image = PixelView(roi);
+        return segmenters.at(index)->Infer(image.data, image.size.w, image.size.h, image.channels, image.pitch);
     }
+#if __has_include(<Open_eVision.h>)
+    dvs_bw8::Result Infer(Euresys::Open_eVision::EROIBW8 &roi, int index = 0) const {
+        return Infer(Bw8View(roi), index);
+    }
+    seg::Result InferSeg(Euresys::Open_eVision::EROIBW8 &roi, int index = 1) const {
+        return InferSeg(Bw8View(roi), index);
+    }
+    DetectionResult InferDetect(Euresys::Open_eVision::EROIBW8 &roi, int index) const {
+        return InferDetect(Bw8View(roi), index);
+    }
+    AnomalyResult InferAnomaly(Euresys::Open_eVision::EROIBW8 &roi, int index) const {
+        return InferAnomaly(Bw8View(roi), index);
+    }
+#endif
+
 };
 
 class Models {
@@ -121,20 +137,36 @@ class Models {
     }
     std::shared_ptr<cls> ClassifierSnapshot(int index = 0) const { return Snapshot()->classifiers.at(index); }
     std::shared_ptr<seg> SegmenterSnapshot(int index = 1) const { return Snapshot()->segmenters.at(index); }
-    template <class BW8> dvs_bw8::Result Infer(BW8 &roi, int index = 0) const {
+    dvs_bw8::Result Infer(dvs_bw8::Image roi, int index = 0) const {
         return Snapshot()->Infer(roi, index);
     }
-    template <class BW8> dvs_bw8::Result Infer(cls::Context &, BW8 &roi) const { return Infer(roi); }
-    template <class BW8> seg::Result InferSeg(BW8 &roi, int index = 1) const {
+    dvs_bw8::Result Infer(cls::Context &, dvs_bw8::Image roi) const { return Infer(roi); }
+    seg::Result InferSeg(dvs_bw8::Image roi, int index = 1) const {
         return Snapshot()->InferSeg(roi, index);
     }
 
-    template <class BW8> DetectionResult InferDetect(BW8 &roi, int index) const {
+    DetectionResult InferDetect(dvs_bw8::Image roi, int index) const {
         return Snapshot()->InferDetect(roi, index);
     }
-    template <class BW8> AnomalyResult InferAnomaly(BW8 &roi, int index) const {
+    AnomalyResult InferAnomaly(dvs_bw8::Image roi, int index) const {
         return Snapshot()->InferAnomaly(roi, index);
     }
+
+#if __has_include(<Open_eVision.h>)
+    dvs_bw8::Result Infer(Euresys::Open_eVision::EROIBW8 &roi, int index = 0) const {
+        return Infer(Bw8View(roi), index);
+    }
+    seg::Result InferSeg(Euresys::Open_eVision::EROIBW8 &roi, int index = 1) const {
+        return InferSeg(Bw8View(roi), index);
+    }
+    DetectionResult InferDetect(Euresys::Open_eVision::EROIBW8 &roi, int index) const {
+        return InferDetect(Bw8View(roi), index);
+    }
+    AnomalyResult InferAnomaly(Euresys::Open_eVision::EROIBW8 &roi, int index) const {
+        return InferAnomaly(Bw8View(roi), index);
+    }
+    dvs_bw8::Result Infer(cls::Context &, Euresys::Open_eVision::EROIBW8 &roi) const { return Infer(roi); }
+#endif
 
     bool ChangeModel(std::string &error) {
         const std::lock_guard<std::mutex> guard(change_mutex_);

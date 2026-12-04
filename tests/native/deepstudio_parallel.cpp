@@ -62,8 +62,11 @@ int main(int argc, char **argv) {
             serial.front().segmentation->storage == serial.back().segmentation->storage)
             throw std::runtime_error("Test models must distinguish the inputs");
         for (int round = 0; round < 4; ++round) {
-            std::vector<CameraRoi *> rois;
-            for (int i = 0; i < 32; ++i) rois.push_back(&frames[(i + round) % frames.size()]);
+            std::vector<dvs_bw8::Image> rois;
+            for (int i = 0; i < 32; ++i) {
+                const auto& frame = frames[(i + round) % frames.size()];
+                rois.push_back({frame.pixels.data(), frame.width, frame.height, size_t(frame.pitch)});
+            }
             const auto results = InspectRois(classifier, segmenter, rois);
             for (size_t i = 0; i < results.size(); ++i) {
                 const auto &a = results[i], &b = serial[(i + round) % frames.size()];

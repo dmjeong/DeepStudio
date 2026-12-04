@@ -1,5 +1,6 @@
 #include "ex.h"
 #include <exception>
+#include <ostream>
 
 #if __has_include(<Open_eVision.h>)
 std::vector<CSeVision::ChipResult>
@@ -26,3 +27,18 @@ CSeVision::InspectTray(const std::vector<Euresys::Open_eVision::EROIBW8*>& rois)
     return results;
 }
 #endif
+
+// Call after InspectTray returns, e.g. vision.PrintDefects(results, std::cout).
+void CSeVision::PrintDefects(const std::vector<ChipResult>& results, std::ostream& output) {
+    for (std::size_t chip = 0; chip < results.size(); ++chip) {
+        const auto& seg = results[chip].segmentation;
+        if (!seg) throw std::logic_error("Missing segmentation result");
+        for (const auto& defect : seg->defects) {
+            output << "chip=" << chip + 1 << " class=" << defect.class_name
+                   << " score=" << defect.confidence * 100.0f << "%"
+                   << " area=" << defect.area << "px"
+                   << " x=" << defect.x << " y=" << defect.y
+                   << " width=" << defect.width << " height=" << defect.height << '\n';
+        }
+    }
+}

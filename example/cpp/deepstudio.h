@@ -94,12 +94,30 @@ inline std::shared_ptr<cls> OpenClassifier(const dvs_crypto::Package &package, c
 } // namespace Deepstudio
 
 #if __has_include(<Open_eVision.h>)
+#include <Open_eVision.h>
+namespace Deepstudio {
+inline dvs_bw8::Image Bw8View(Euresys::Open_eVision::EROIBW8 &roi) {
+    if (roi.GetBitsPerPixel() != 8 || roi.GetColPitch() != 1)
+        throw std::invalid_argument("Expected a BW8 camera ROI");
+    const int width = roi.GetWidth(), height = roi.GetHeight();
+    if (width <= 0 || height <= 0) throw std::invalid_argument("Empty camera ROI");
+    return {roi.GetImagePtr(0, 0), width, height, static_cast<size_t>(roi.GetRowPitch())};
+}
+}
 #if __has_include("segmentation/evision_inspection.h")
 #include "segmentation/evision_inspection.h"
 #elif __has_include("evision_inspection.h")
 #include "evision_inspection.h"
 #endif
 #endif
+
+namespace Deepstudio {
+inline dvs_seg::View PixelView(dvs_bw8::Image image) {
+    dvs_bw8::Validate(image);
+    if (image.stride > INT32_MAX) throw std::invalid_argument("BW8 row pitch exceeds the supported range");
+    return {static_cast<const uint8_t*>(image.data), {image.width, image.height}, 1, static_cast<int>(image.stride)};
+}
+}
 
 #include "inspection_tasks.h"
 #include "inspection_models.h"

@@ -54,32 +54,12 @@ void StartInspection(Deepstudio::Models& vision, const std::filesystem::path& bi
 모델을 읽는 동안 검사는 계속됩니다. 변경한 행들이 모두 복호화·장치 로드·워밍업을 마치면 모델 묶음을 한 번에 교체합니다. 실패한 경우 직전 모델 묶음으로 계속 검사하고 다음 주기에 재시도합니다. 실행 중에는 시작할 때 등록한 슬롯 번호·카메라·태스크 구성을 유지합니다.
 
 ```cpp
-#include "deepstudio.h"
-#include <Open_eVision.h>
-#include <exception>
+#include "ex.h"
+#include <iostream>
 
-struct ChipResult {
-    dvs_bw8::Result classification;
-    Deepstudio::seg::Result segmentation;
-};
-
-std::vector<ChipResult> InspectTray(Deepstudio::Models& vision,
-    const std::vector<Euresys::Open_eVision::EROIBW8*>& rois) {
-    auto tray = vision.Snapshot();
-    std::vector<ChipResult> results(rois.size());
-    std::vector<std::exception_ptr> errors(rois.size());
-    #pragma omp parallel for
-    for (int i = 0; i < static_cast<int>(rois.size()); ++i) {
-        try {
-            if (!rois[i]) throw std::invalid_argument("Missing ROI");
-            results[i].classification = tray->Infer(*rois[i], 0);
-            results[i].segmentation = tray->InferSeg(*rois[i], 1);
-        } catch (...) {
-            errors[i] = std::current_exception();
-        }
-    }
-    for (const auto& e : errors) if (e) std::rethrow_exception(e);
-    return results;
+void InspectAndReport(CSeVision& vision, const std::vector<Euresys::Open_eVision::EROIBW8*>& rois) {
+    const auto results = vision.InspectTray(rois);
+    vision.PrintDefects(results, std::cout);
 }
 ```
 
@@ -87,12 +67,13 @@ std::vector<ChipResult> InspectTray(Deepstudio::Models& vision,
 
 ## 분할 판정 읽기
 
+[ex.cpp의 PrintDefects](ex.cpp)에서 바깥 루프는 칩을 순회하고, 안쪽 루프는 같은 칩에서 검출된 모든 결함을 순회합니다. 양품은 출력 줄이 없고 한 칩에 결함이 세 개면 같은 칩 번호로 세 줄이 출력됩니다. 칩 번호는 1부터 시작합니다. 좌표는 해당 ROI의 왼쪽 위가 원점입니다.
+
 ```cpp
-auto seg = vision.InferSeg(roi);
-if (seg->has_defect) {
-    const auto& first = seg->defects.front();
-    // first.class_name, first.confidence (0~1), first.area (원본 픽셀 수)
-    // first.x, first.y, first.width, first.height (원본 ROI 기준 사각형)
+const auto seg = vision.InferSeg(roi);
+for (const auto& defect : seg->defects) {
+    std::cout << defect.class_name << " " << defect.confidence
+              << " " << defect.area << " (" << defect.x << ", " << defect.y << ")\n";
 }
 ```
 

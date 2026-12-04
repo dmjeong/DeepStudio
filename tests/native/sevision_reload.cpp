@@ -8,6 +8,7 @@ static_assert(GRAY == 73, "The flat SDK headers must preserve the inspection app
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 
 #ifndef _OPENMP
 #error This test requires OpenMP
@@ -27,6 +28,7 @@ struct CameraRoi {
     int GetColPitch() const { return 1; }
     int GetBitsPerPixel() const { return 8; }
     const uint8_t* GetImagePtr(int x, int y) const { return pixels.data() + y * GetRowPitch() + x; }
+    operator dvs_bw8::Image() const { return {pixels.data(), GetWidth(), GetHeight(), size_t(GetRowPitch())}; }
 };
 
 void Require(bool value, const std::string& message) {
@@ -206,6 +208,7 @@ void TestAllTasks() {
         int GetWidth() const { return 64; }
         int GetRowPitch() const { return 64; }
         const uint8_t* GetImagePtr(int x, int y) const { return wide.data()+64*y+x; }
+        operator dvs_bw8::Image() const { return {wide.data(), GetWidth(), GetHeight(), size_t(GetRowPitch())}; }
     } wide;
     wide.wide.back()=255;
     const auto pooled=tray->Infer(wide);
@@ -251,6 +254,33 @@ void TestAllTasks() {
     Require(!failures, "Four-task concurrent inference failed");
 }
 
+#ifdef DEEPSTUDIO_TEST_EVISION_ADAPTER
+void TestDefectLoop() {
+    WriteCsv("report.csv", 16, 16);
+    std::string error;
+    CSeVision vision;
+    if (!vision.InitializeModel("report.csv", "models", "example-only.key", error)) throw std::runtime_error(error);
+
+    std::array<uint8_t, 37 * 32> normal{}, damaged{};
+    damaged[1 * 37 + 5] = 255;
+    damaged[8 * 37 + 10] = damaged[8 * 37 + 11] = 255;
+    Euresys::Open_eVision::EROIBW8 ok(normal.data(), 32, 32, 37), ng(damaged.data(), 32, 32, 37);
+    const auto results = vision.InspectTray({&ok, &ng, &ng});
+    Require(results.size() == 3 && !results.front().segmentation->has_defect, "Wrong OK chip");
+    std::ostringstream report;
+    vision.PrintDefects(results, report);
+    std::istringstream lines(report.str());
+    std::string line;
+    for (int chip : {2, 3}) {
+        for (const char* location : {"area=2px x=10 y=8 width=2 height=1", "area=1px x=5 y=1 width=1 height=1"}) {
+            Require(bool(std::getline(lines, line)) && line.find("chip=" + std::to_string(chip) + " class=Class 1 score=") == 0 &&
+                    line.find(location) != std::string::npos, "Missing, misordered or misattributed defect");
+        }
+    }
+    Require(!std::getline(lines, line), "Unexpected defect line");
+}
+#endif
+
 void TestSegmentationOnly() {
     CSeVision vision;
     std::string error;
@@ -275,6 +305,9 @@ int main() {
         TestSegmentationOnly();
         TestWatchedDeployment();
         TestAllTasks();
+#ifdef DEEPSTUDIO_TEST_EVISION_ADAPTER
+        TestDefectLoop();
+#endif
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;
