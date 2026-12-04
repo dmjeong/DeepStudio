@@ -248,7 +248,7 @@ def builtin_model_specs() -> tuple[ModelSpec, ...]:
         ModelSpec("dinov3_vitb16_seg", "DINOv3", "ViT-B/16", "segment", ("windows_native", "onnx"),
                   common, (448, 448), (1, 3), "export_verified", metadata=desktop,
                   pretrained_asset="Meta DINOv3 ViT-B/16 LVD-1689M (사용자 제공)",
-                  notes="공식 Hugging Face model.safetensors를 로컬 가중치로 선택. Meta DINOv3 License 적용."),
+                  notes="Meta 공식 ViT-B/16 .pth 또는 Hugging Face model.safetensors를 로컬 가중치로 선택. Meta DINOv3 License 적용."),
         ModelSpec("dinov2_vitl14_cls", "DINOv2", "ViT-L/14", "classify", ("windows_native", "onnx"),
                   common, (224, 224), (1, 3), "export_verified", metadata=desktop,
                   pretrained_asset="Meta DINOv2 ViT-L/14 LVD-142M (Apache-2.0)",

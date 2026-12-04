@@ -64,3 +64,42 @@ def test_export_dynamic_batch_and_rectangular_patches(tmp_path, small_backbone):
         for batch in (image[:1], image):
             np.testing.assert_allclose(session.run(None, {"input_image": batch.numpy()})[0],
                                        model(batch).numpy(), atol=1e-4, rtol=1e-4)
+
+
+def test_meta_pth_restores_all_parameters_and_enforces_structure(tmp_path, small_backbone):
+    from models.dinov3_segmentation import DinoV3Backbone
+
+    net = DinoV3Backbone(3).net.eval()
+    state = {
+        "cls_token": net.embeddings.cls_token,
+        "mask_token": net.embeddings.mask_token.squeeze(1),
+        "storage_tokens": net.embeddings.register_tokens,
+        "rope_embed.periods": net.rope_embeddings.inv_freq.reciprocal(),
+    }
+    for name, module in (("patch_embed.proj", net.embeddings.patch_embeddings), ("norm", net.norm)):
+        state.update({name + "." + key: val for key, val in module.state_dict().items()})
+    for index, block in enumerate(net.layer):
+        prefix = f"blocks.{index}."
+        for name, module in (("attn.proj", block.attention.o_proj), ("norm1", block.norm1),
+                             ("norm2", block.norm2), ("mlp.fc1", block.mlp.up_proj), ("mlp.fc2", block.mlp.down_proj)):
+            state.update({prefix + name + "." + key: val for key, val in module.state_dict().items()})
+        state[prefix + "ls1.gamma"] = block.layer_scale1.lambda1
+        state[prefix + "ls2.gamma"] = block.layer_scale2.lambda1
+        q, k, v = block.attention.q_proj, block.attention.k_proj, block.attention.v_proj
+        state[prefix + "attn.qkv.weight"] = torch.cat([q.weight, k.weight, v.weight])
+        with torch.no_grad():
+            q.bias.normal_()
+            v.bias.normal_()
+        state[prefix + "attn.qkv.bias"] = torch.cat([q.bias, torch.full_like(q.bias, 9), v.bias])
+        width = q.out_features
+        state[prefix + "attn.qkv.bias_mask"] = torch.cat([torch.ones(width), torch.zeros(width), torch.ones(width)])
+    path = tmp_path / "공식 백본.pth"
+    torch.save(state, path)
+    loaded = build_builtin_model(MODEL, 2, 3, backbone_weights=path).backbone.net
+    for name, tensor in net.state_dict().items():
+        torch.testing.assert_close(loaded.state_dict()[name], tensor, rtol=0, atol=0)
+
+    state.pop("storage_tokens")
+    torch.save(state, path)
+    with pytest.raises(ValueError, match="storage_tokens"):
+        build_builtin_model(MODEL, 2, 3, backbone_weights=path)

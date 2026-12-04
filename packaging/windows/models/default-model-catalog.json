@@ -781,7 +781,7 @@
       ],
       "release_status": "export_verified",
       "pretrained_asset": "Meta DINOv3 ViT-B/16 LVD-1689M (사용자 제공)",
-      "notes": "공식 Hugging Face model.safetensors를 로컬 가중치로 선택. Meta DINOv3 License 적용.",
+      "notes": "Meta 공식 ViT-B/16 .pth 또는 Hugging Face model.safetensors를 로컬 가중치로 선택. Meta DINOv3 License 적용.",
       "metadata": {
         "surfaces": [
           "desktop"

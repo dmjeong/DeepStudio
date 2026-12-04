@@ -149,7 +149,7 @@ def validate_training_options(project, *, require_runnable=True):
         source = getattr(project.model, "pretrained_weights", "")
         if not source or not Path(source).is_file():
             if model_id == "dinov3_vitb16_seg" and cfg.training_mode == "builtin_transfer":
-                raise ValueError("공식 DINOv3 model.safetensors 또는 이 모델의 Studio 체크포인트(.pt)를 선택하세요.")
+                raise ValueError("공식 DINOv3 ViT-B/16 .pth, model.safetensors 또는 이 모델의 Studio 체크포인트(.pt)를 선택하세요.")
             raise ValueError("선택 모델의 로컬 가중치 파일(.pt/.pth)이 필요합니다.")
     if project.task == "anomaly" and cfg.anomaly_method == "patchcore" and model_id:
         expected_backbones = {

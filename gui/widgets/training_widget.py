@@ -90,12 +90,12 @@ class TrainingWidget(TrainingForm, QWidget):
                                   "Python 실행은 gui/prepare_model_weights.bat을 먼저 실행하세요.")
         dino3_transfer = self.model_id_combo.currentData() == "dinov3_vitb16_seg" and mode == "builtin_transfer"
         if dino3_transfer:
-            help_text = "공식 model.safetensors 또는 이 분할 모델의 기존 학습 결과(.pt)를 선택하세요."
+            help_text = "공식 ViT-B/16 .pth, model.safetensors 또는 이 분할 모델의 기존 학습 결과(.pt)를 선택하세요."
         self.mode_help.setText(help_text)
         self.hp_group.setEnabled(True)
         self.aug_group.setEnabled(mode not in {"efficientnet_resume"})
         placeholder = "중단 시 last.pt" if str(mode).endswith("_resume") else "추가 학습할 best.pt"
-        self.resume_edit.setPlaceholderText("model.safetensors 또는 best.pt" if dino3_transfer else placeholder)
+        self.resume_edit.setPlaceholderText(".pth, model.safetensors 또는 best.pt" if dino3_transfer else placeholder)
         # 커스텀 트랜스퍼 러닝: 커스텀에서만
         self.tl_group.setVisible(mode == "custom")
         # EfficientNet 학습 전략 (freeze 등): 파인튜닝·이어학습에서만
@@ -122,9 +122,11 @@ class TrainingWidget(TrainingForm, QWidget):
                        ("builtin_scratch", f"{name} 처음부터 학습"),
                        ("builtin_resume", f"{name} 중단한 학습 재개")]
             self.mode_desc.setOpenExternalLinks(True)
-            self.mode_desc.setText('Meta DINOv3 License 적용. <a href="https://huggingface.co/facebook/'
-                                   'dinov3-vitb16-pretrain-lvd1689m">공식 백본 받기</a>에서 승인받은 '
-                                   'model.safetensors를 로컬 가중치로 선택하세요.')
+            self.mode_desc.setText('Meta DINOv3 License 적용. 승인받은 '
+                                   '<a href="https://github.com/facebookresearch/dinov3#pretrained-models">'
+                                   'Meta ViT-B/16 백본(.pth)</a> 또는 '
+                                   '<a href="https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m">'
+                                   'Hugging Face model.safetensors</a>를 선택하세요.')
         elif model_id in LOCAL_TRANSFORMER_TEACHERS:
             choices = [("builtin_scratch", f"{name} 처음부터 학습"),
                        ("builtin_transfer", f"{name} 로컬 가중치로 추가 학습"),
@@ -724,6 +726,8 @@ class TrainingWidget(TrainingForm, QWidget):
         local_backbone = supports_safe_tensors and self.mode_combo.currentData() == "builtin_transfer"
         formats = ("모델 가중치 (*.pt *.pth *.bin *.safetensors)" if local_backbone
                    else "PyTorch 체크포인트 (*.pt *.pth *.tar)")
+        if local_backbone and self.model_id_combo.currentData() == "dinov3_vitb16_seg":
+            formats = "DINOv3 백본 또는 Studio 체크포인트 (*.pth *.safetensors *.pt)"
         filepath, _ = QFileDialog.getOpenFileName(self, "이전 학습 모델 선택", "", formats)
         if filepath:
             self.resume_edit.setText(filepath)
