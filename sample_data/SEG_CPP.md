@@ -95,3 +95,18 @@
    분류도 루프 앞에서 `auto cls = vision.ClassifierSnapshot(0);`를 받아 각 슬롯에서 `cls->InferEvision(roi)`를 호출합니다. 이 방식으로 바꾸면 기존 `contexts` 할당과 `contexts.size()` 기반 작업자 수 제한을 제거할 수 있습니다. 기존 호출부의 `Infer(context, roi)`도 지원하며 내부에서 현재 분류기의 작업 버퍼를 사용합니다.
 
    트레이와 관계없는 **단일 ROI**는 `auto result = vision.InferSeg(roi);` 한 줄로 검사할 수 있습니다. 종료할 때는 감시·검사 스레드를 먼저 종료하고 `vision`을 해제하세요.
+
+## 분할 판정 읽기
+
+기존 OpenMP 루프에서 ROI 하나를 검사하는 코드입니다. 각 결과는 해당 호출이 소유합니다.
+
+```cpp
+auto seg = vision.InferSeg(roi);
+bool ng = seg->has_defect;
+std::string name = seg->class_name;
+float scorePercent = 100.0f * seg->confidence;
+```
+
+검사 기준을 통과한 결함이 하나라도 있으면 NG입니다. 점수는 서로 붙은 결함 픽셀들이 해당 클래스로 예측된 확률의 평균입니다. 여러 결함이 있으면 가장 높은 점수의 클래스가 대표로 나옵니다. 동점이면 면적이 큰 결함, 면적도 같으면 마스크에서 먼저 만난 결함을 선택합니다. OK이면 클래스 번호는 0, 이름은 모델의 배경 이름, 결함 점수는 0입니다.
+
+`seg->defects`에는 통과한 결함마다 `class_id`, `class_name`, `confidence`, `area`(원본 ROI 픽셀 수)가 들어 있습니다. 구형 모델에 클래스 이름이 없으면 `background`, `Class 1` 같은 이름으로 표시됩니다. 검사 프로그램은 `onnx/include/segmentation/`의 `segmenter.h`와 `seg_pixels.h`를 함께 교체하고 다시 빌드하세요.

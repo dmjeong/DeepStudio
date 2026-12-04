@@ -41,7 +41,7 @@ def demo(tmp_path):
                                      interpolation="INTER_LINEAR_EXACT", color_order="RGB"))
     (root / "device.txt").write_text("CPU\n")
 
-    def run(ids, *, expect_error=None, config_override=None, encrypted=False):
+    def run(ids, *, expect_error=None, config_override=None, encrypted=False, rgb=None, expected_lines=()):
         (models / "model.json").write_text(json.dumps(config_override or config), encoding="utf-8")
         if encrypted:
             from export.model_crypto import create_key, encrypt_config
@@ -49,13 +49,16 @@ def demo(tmp_path):
             encrypt_config(models / "model.json", models / "model.dvsenc", key)
             (models / "model.json").unlink()
             (models / "분할.onnx").unlink()
-        rgb = np.eye(3, dtype=np.uint8)[ids] * 255
+        if rgb is None:
+            rgb = np.eye(3, dtype=np.uint8)[ids] * 255
         Image.fromarray(rgb).save(root / "image.png")
         proc = subprocess.run([str(exe)], cwd=tmp_path, capture_output=True, timeout=90)
         if expect_error:
             assert proc.returncode and expect_error.encode() in proc.stderr, proc.stderr
             return
         assert proc.returncode == 0, proc.stderr
+        for line in expected_lines:
+            assert line.encode() in proc.stdout.splitlines(), proc.stdout
         assert (root / "overlay.png").exists()
         return np.asarray(Image.open(root / "mask_ids.png"))
 
@@ -67,7 +70,9 @@ def test_native_mask_and_input_name(demo):
     ids = np.zeros((32, 32), np.uint8)
     ids[1:5] = 1
     ids[7:10, 9:12] = 2
-    np.testing.assert_array_equal(run(ids), ids)
+    np.testing.assert_array_equal(run(ids, expected_lines=[
+        "decision=NG class_id=1 class_name=Class 1 confidence=0.5761 defects=2",
+    ]), ids)
     config["preprocessing"]["original_size_region"] = [32, 32]
     run(ids[:-1], expect_error="ROI dimensions")
     config["input_name"] = "not_in_graph"
@@ -88,7 +93,37 @@ def test_overlapping_tiles_restore_crop_and_apply_rules(demo, encrypted):
     ids[:, 0:2] = 1
     expected = np.zeros_like(ids)
     expected[7:12, 21:46] = 1
-    np.testing.assert_array_equal(run(ids, encrypted=encrypted), expected)
+    np.testing.assert_array_equal(run(ids, encrypted=encrypted, expected_lines=[
+        "decision=NG class_id=1 class_name=Class 1 confidence=0.5761 defects=1",
+        "defect class_id=1 class_name=Class 1 area=125 confidence=0.5761",
+    ]), expected)
+
+
+def test_roi_verdict_uses_strongest_accepted_component(demo):
+    config, run = demo
+    config["class_names"] = ["clean", "surface crack", "tray damage"]
+    ids = np.zeros((32, 32), np.uint8)
+    ids[1:3, 2:4] = 1
+    ids[3, 4] = 1  # Diagonally connected to the first four pixels.
+    ids[15, 9:11] = 2
+    ids[30, 25] = 1  # A second component of class 1.
+    rgb = np.eye(3, dtype=np.uint8)[ids] * 255
+    rgb[3, 4, 1] = 128
+    rgb[30, 25, 1] = 64
+    def softmax(v):
+        return np.exp(v / 255.) / (np.exp(v / 255.) + 2)
+
+    mean = (4 * softmax(255) + softmax(128)) / 5
+    np.testing.assert_array_equal(run(ids, rgb=rgb, expected_lines=[
+        "decision=NG class_id=2 class_name=tray damage confidence=0.5761 defects=3",
+        f"defect class_id=1 class_name=surface crack area=5 confidence={mean:.4f}",
+        "defect class_id=2 class_name=tray damage area=2 confidence=0.5761",
+        f"defect class_id=1 class_name=surface crack area=1 confidence={softmax(64):.4f}",
+    ]), ids)
+    config["postprocessing"] = {"defect_rules": {"min_area": 6}}
+    ok = ["decision=OK class_id=0 class_name=clean confidence=0 defects=0"]
+    np.testing.assert_array_equal(run(ids, rgb=rgb, expected_lines=ok), np.zeros_like(ids))
+    np.testing.assert_array_equal(run(np.zeros_like(ids), expected_lines=ok), np.zeros_like(ids))
 
 
 def test_whole_padded_area(demo):

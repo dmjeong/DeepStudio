@@ -6,6 +6,7 @@
 #endif
 #include <algorithm>
 #include <limits>
+#include <string>
 
 namespace dvs_seg {
 struct Size {
@@ -124,38 +125,62 @@ struct Rule {
     int min_area = 1;
     float min_score = 0;
 };
+struct Defect {
+    int class_id;
+    size_t area;
+    float confidence;
+    std::string class_name;
+};
 // Filtering after nearest expansion gives each component its original-image area.
 inline void Filter(std::vector<uint8_t> &ids, Size size, const std::vector<float> &scores,
-                   const std::vector<Rule> &rules) {
+                   const std::vector<Rule> &rules, std::vector<Defect> *kept = nullptr) {
     std::vector<uint8_t> seen(ids.size());
-    std::vector<size_t> members;
+    struct Span { int y, left, right; };
+    std::vector<Span> spans;
     for (size_t start = 0; start < ids.size(); ++start) {
         const auto label = ids[start];
         if (!label || seen[start])
             continue;
         const Rule rule = rules[label];
-        if (rule.min_area == 1 && rule.min_score == 0)
+        if (!kept && rule.min_area == 1 && rule.min_score == 0)
             continue;
-        members.assign(1, start);
-        seen[start] = 1;
+        spans.clear();
+        size_t area = 0;
         double sum = 0;
-        for (size_t i = 0; i < members.size(); ++i) {
-            const auto p = members[i];
-            sum += scores[p];
-            const int x = static_cast<int>(p % size.w), y = static_cast<int>(p / size.w);
-            for (int yy = std::max(0, y - 1); yy <= std::min(size.h - 1, y + 1); ++yy)
-                for (int xx = std::max(0, x - 1); xx <= std::min(size.w - 1, x + 1); ++xx) {
-                    const size_t q = static_cast<size_t>(yy) * size.w + xx;
-                    if (!seen[q] && ids[q] == label) {
-                        seen[q] = 1;
-                        members.push_back(q);
-                    }
+        // Mark a whole run at discovery. On adjacent rows one pixel beyond either
+        // end also touches the run (8-connectivity).
+        auto add_run = [&](int y, int x) {
+            const size_t row = static_cast<size_t>(y) * size.w;
+            int left = x, right = x;
+            while (left > 0 && ids[row + left - 1] == label) --left;
+            while (right + 1 < size.w && ids[row + right + 1] == label) ++right;
+            for (int col = left; col <= right; ++col) {
+                seen[row + col] = 1;
+                sum += scores[row + col];
+            }
+            area += right - left + 1;
+            spans.push_back({y, left, right});
+            return right;
+        };
+        add_run(static_cast<int>(start / size.w), static_cast<int>(start % size.w));
+        for (size_t i = 0; i < spans.size(); ++i) {
+            const Span span = spans[i];
+            for (int y : {span.y - 1, span.y + 1}) {
+                if (y < 0 || y >= size.h) continue;
+                const size_t row = static_cast<size_t>(y) * size.w;
+                for (int x = std::max(0, span.left - 1); x <= std::min(size.w - 1, span.right + 1); ++x) {
+                    if (ids[row + x] == label && !seen[row + x]) x = add_run(y, x);
                 }
+            }
         }
-        const float score = static_cast<float>(std::round(sum / members.size() * 1e4) / 1e4);
-        if (members.size() < static_cast<size_t>(rule.min_area) || score < rule.min_score)
-            for (auto p : members)
-                ids[p] = 0;
+        const float score = static_cast<float>(std::round(sum / area * 1e4) / 1e4);
+        if (area < static_cast<size_t>(rule.min_area) || score < rule.min_score) {
+            for (const auto &span : spans)
+                std::fill_n(ids.data() + static_cast<size_t>(span.y) * size.w + span.left,
+                            span.right - span.left + 1, uint8_t{0});
+        } else if (kept) {
+            kept->push_back({label, area, score, {}});
+        }
     }
 }
 } // namespace dvs_seg

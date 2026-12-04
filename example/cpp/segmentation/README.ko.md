@@ -36,7 +36,7 @@ public:
 };
 ```
 
-- `results[i].classification.class_name`과 `confidence`가 i번째 ROI의 분류 결과입니다. `results[i].segmentation->mask[y * mask_stride_bytes + x]`는 같은 ROI의 (x, y) 클래스 번호입니다. 0은 배경입니다. 마스크는 해당 결과 객체가 소유합니다.
+- i번째 ROI의 분류는 `results[i].classification.class_name`과 `confidence`로 읽습니다. 분할은 `results[i].segmentation->has_defect`, `class_name`, `confidence`로 판정과 대표 결함을 읽습니다. `defects`는 결함별 목록이고 `mask`는 위치 표시용입니다. [CSeVision에서 결과 읽기](../../../sample_data/SEG_CPP.md#분할-판정-읽기)
 - 분할 생성자의 `4`는 OpenVINO 모델 하나에 허용할 CPU 계산 스레드 수, `2`는 서로 다른 ROI를 동시에 처리할 추론 요청 수입니다. 요청이 모두 사용 중이면 다음 호출이 반환을 기다립니다. 각 호출의 `request_wait_ms`에서 그 시간을 확인할 수 있습니다. 한 ROI의 타일은 순서대로 합칩니다.
 - 분류는 호출마다 작업 버퍼를 자동으로 빌립니다. 이미 OpenMP 루프가 있다면 루프 안에서 `classifier_.InferEvision(roi)` 또는 `segmenter_.InferEvision(roi)`를 직접 부르세요. 기존 `shared_ptr` 모델 교체를 쓸 때는 검사 시작 시 `std::atomic_load`로 받은 포인터를 검사 종료까지 보관하세요. 카메라의 ROI와 부모 영상은 호출 도중 덮어쓰지 않아야 합니다.
 - 컬러 분할은 `segmenter_.Infer(data, width, height, 3, pitchBytes)`로 BGR8 버퍼를 전달합니다. 분할만 사용하는 프로젝트는 `segmenter.h`로 시작할 수 있습니다.

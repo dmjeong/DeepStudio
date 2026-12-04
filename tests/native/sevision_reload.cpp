@@ -5,6 +5,7 @@ static_assert(GRAY == 73, "The flat SDK headers must preserve the inspection app
 #undef GRAY
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 
@@ -47,6 +48,10 @@ int MaskId(const Deepstudio::seg::Result& result) {
     const int id = result->storage.front();
     Require((id == 0 || id == 1) && std::all_of(result->storage.begin(), result->storage.end(),
             [id](uint8_t value) { return value == id; }), "Mixed mask pixels for a white ROI");
+    Require(result->has_defect == (id == 1) && result->class_id == id &&
+            result->class_name == (id ? "Class 1" : "background") &&
+            std::abs(result->confidence - (id ? 0.7311f : 0.f)) < 0.00001f &&
+            result->defects.size() == static_cast<size_t>(id), "Incorrect verdict after InferSeg");
     return id;
 }
 

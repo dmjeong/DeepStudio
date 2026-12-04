@@ -71,6 +71,10 @@ int main(int argc, char **argv) {
                     a.classification.probabilities != b.classification.probabilities ||
                     a.segmentation->mask_width != b.segmentation->mask_width ||
                     a.segmentation->mask_height != b.segmentation->mask_height ||
+                    a.segmentation->has_defect != b.segmentation->has_defect ||
+                    a.segmentation->class_name != b.segmentation->class_name ||
+                    a.segmentation->confidence != b.segmentation->confidence ||
+                    a.segmentation->defects.size() != b.segmentation->defects.size() ||
                     a.segmentation->storage != b.segmentation->storage)
                     throw std::runtime_error("Parallel output differs from serial output");
             }

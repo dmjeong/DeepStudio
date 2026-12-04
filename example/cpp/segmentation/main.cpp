@@ -42,6 +42,12 @@ int main() {
         const auto finished = Clock::now();
         if (result->mask_width != image.width || result->mask_height != image.height)
             throw std::runtime_error("Mask and original image size differ.");
+        std::cout << "decision=" << (result->has_defect ? "NG" : "OK") << " class_id=" << result->class_id
+                  << " class_name=" << result->class_name << " confidence=" << result->confidence
+                  << " defects=" << result->defects.size() << '\n';
+        for (const auto &defect : result->defects)
+            std::cout << "defect class_id=" << defect.class_id << " class_name=" << defect.class_name
+                      << " area=" << defect.area << " confidence=" << defect.confidence << '\n';
         png.Write(dir / "mask_ids.png", image.width, image.height, 1, result->mask);
         auto overlay = image.bgr;
         const uint8_t palette[][3] = {{0, 120, 255}, {255, 170, 0}, {100, 255, 70}, {180, 60, 240}};

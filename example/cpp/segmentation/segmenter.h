@@ -55,11 +55,18 @@ class Segmenter {
     double scale_ = 1;
     dvs_seg::Lookup lut_{};
     std::vector<dvs_seg::Rule> rules_;
+    std::vector<std::string> class_names_;
     std::unique_ptr<dvs_seg::Vino> net_;
 
   public:
     enum class Device { CPU, GPU };
+    using Defect = dvs_seg::Defect;
     struct Output {
+        bool has_defect = false;
+        int class_id = 0;
+        std::string class_name;
+        float confidence = 0; // Strongest accepted defect's mean pixel score; zero for OK.
+        std::vector<Defect> defects;
         int mask_width, mask_height, mask_stride_bytes, mask_classes;
         std::vector<uint8_t> storage;
         uint8_t *const mask;
@@ -102,6 +109,15 @@ class Segmenter {
             throw std::invalid_argument("Expected a DeepStudio semantic segmentation export");
         input_ = {Integer(doc.at("input_width"), 1, 65536), Integer(doc.at("input_height"), 1, 65536)};
         classes_ = Integer(doc.at("num_classes"), 1, 256);
+        const auto names = doc.find("class_names");
+        for (int id = 0; id < classes_; ++id) {
+            std::string name;
+            if (names != doc.end() && names->is_array() && id < static_cast<int>(names->size())
+                && (*names)[id].is_string())
+                name = (*names)[id].get<std::string>();
+            if (name.empty()) name = id == 0 ? "background" : "Class " + std::to_string(id);
+            class_names_.push_back(std::move(name));
+        }
         channels_ = Integer(doc.at("input_channels"), 1, 3);
         const auto &prep = doc.at("preprocessing");
         if (channels_ == 2 || prep.at("resize_implementation") != "opencv_linear_exact_v1" ||
@@ -149,6 +165,7 @@ class Segmenter {
             if (!(Pair(prep.at("original_size_region")) == input_) || tile_ || (crop_.w && !(crop_ == input_)))
                 throw std::invalid_argument("Invalid native region");
         }
+        rules_.resize(classes_);
         if (doc.contains("postprocessing") && doc.at("postprocessing").contains("defect_rules")) {
             const auto &rules = doc.at("postprocessing").at("defect_rules");
             auto defaults = ReadRule(rules, {});
@@ -203,6 +220,7 @@ class Segmenter {
             throw std::invalid_argument("Camera ROI dimensions disagree with the export");
         const int left = (width - roi.w) / 2, top = (height - roi.h) / 2;
         auto result = std::make_unique<Output>(source, classes_);
+        result->class_name = class_names_.front();
         Size scaled = whole_.w ? scaled_ : input_;
         if (tile_)
             scaled = {std::max(1, static_cast<int>(std::nearbyint(roi.w * scale_))),
@@ -211,7 +229,7 @@ class Segmenter {
         const Size grid = tile_ ? scaled : Size{net_->out_w, net_->out_h};
         Size valid = whole_.w ? Size{std::min(scaled.w, grid.w), std::min(scaled.h, grid.h)} : grid;
         std::vector<uint8_t> ids(valid.Area());
-        std::vector<float> scores(rules_.empty() ? 0 : valid.Area());
+        std::vector<float> scores;
         {
             const auto queued = Clock::now();
             auto lease = net_->Acquire();
@@ -246,7 +264,8 @@ class Segmenter {
                             best = c;
                     }
                     ids[i] = static_cast<uint8_t>(best);
-                    if (!scores.empty()) {
+                    if (best != 0) {
+                        if (scores.empty()) scores.resize(valid.Area());
                         if (tile_)
                             scores[i] = p[best * grid.Area()];
                         else {
@@ -258,28 +277,48 @@ class Segmenter {
                     }
                 }
         }
-        const auto xs = dvs_seg::Nearest(valid.w, roi.w), ys = dvs_seg::Nearest(valid.h, roi.h);
-        std::vector<uint8_t> mapped(roi.Area());
-        std::vector<float> confidence(scores.empty() ? 0 : roi.Area());
-        for (int y = 0; y < roi.h; ++y)
-            for (int x = 0; x < roi.w; ++x) {
-                const auto i = static_cast<size_t>(y) * roi.w + x,
-                           j = static_cast<size_t>(ys[y]) * valid.w + xs[x];
-                mapped[i] = ids[j];
-                if (!scores.empty())
-                    confidence[i] = scores[j];
-            }
-        if (!rules_.empty())
-            dvs_seg::Filter(mapped, roi, confidence, rules_);
-        for (int y = 0; y < roi.h; ++y)
-            std::copy_n(mapped.data() + static_cast<size_t>(y) * roi.w, roi.w,
-                        result->mask + static_cast<size_t>(top + y) * width + left);
+        if (!scores.empty()) FinishMask(*result, roi, left, top, valid, std::move(ids), std::move(scores));
         result->total_ms = Ms(started);
         result->postprocess_ms = result->total_ms - result->request_wait_ms - result->preprocess_ms - result->model_ms;
         return result;
     }
 
   private:
+    void FinishMask(Output &result, Size roi, int left, int top, Size valid,
+                    std::vector<uint8_t> ids, std::vector<float> scores) const {
+        if (!(roi == valid)) {
+            const auto xs = dvs_seg::Nearest(valid.w, roi.w), ys = dvs_seg::Nearest(valid.h, roi.h);
+            std::vector<uint8_t> mapped(roi.Area());
+            std::vector<float> confidence(roi.Area());
+            for (int y = 0; y < roi.h; ++y)
+                for (int x = 0; x < roi.w; ++x) {
+                    const auto i = static_cast<size_t>(y) * roi.w + x,
+                               j = static_cast<size_t>(ys[y]) * valid.w + xs[x];
+                    mapped[i] = ids[j];
+                    confidence[i] = scores[j];
+                }
+            ids.swap(mapped);
+            scores.swap(confidence);
+        }
+        dvs_seg::Filter(ids, roi, scores, rules_, &result.defects);
+        if (result.defects.empty()) return;
+
+        const Defect *best = &result.defects.front();
+        for (auto &defect : result.defects) {
+            defect.class_name = class_names_[defect.class_id];
+            if (defect.confidence > best->confidence ||
+                (defect.confidence == best->confidence && defect.area > best->area))
+                best = &defect;
+        }
+        result.has_defect = true;
+        result.class_id = best->class_id;
+        result.class_name = best->class_name;
+        result.confidence = best->confidence;
+        for (int y = 0; y < roi.h; ++y)
+            std::copy_n(ids.data() + static_cast<size_t>(y) * roi.w, roi.w,
+                        result.mask + static_cast<size_t>(top + y) * result.mask_stride_bytes + left);
+    }
+
     std::vector<int> Origins(int length) const {
         std::vector<int> out{0};
         while (out.back() < length - tile_)
