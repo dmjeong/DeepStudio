@@ -1,5 +1,7 @@
 // Exercises the same OpenMP helper and public headers that ship to VS2017 consumers.
+enum InspectionColor { GRAY = 37 };
 #include "inspect_rois.h"
+static_assert(GRAY == 37, "The public headers must preserve the inspection application's color enum");
 #include <iostream>
 
 #ifndef _OPENMP

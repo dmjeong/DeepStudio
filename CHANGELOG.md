@@ -1,3 +1,7 @@
+# 35.73 — C++ 분할 헤더의 GRAY 이름 충돌 수정 (+0.01)
+
+- 검사 프로그램이 `GRAY`를 선언한 상태에서도 `deepstudio.h`를 포함할 수 있습니다. [VS2017 적용 방법](docs/RELEASE_35.73.md)
+
 # 35.72 — C++ 분할 예제의 파일명과 배포 경로 통일 (+0.01)
 
 - 분할 헤더는 `onnx/include/segmentation/`, 테스트 실행 파일은 `seg_infer.exe`를 사용합니다. [기존 OpenMP 검사에 적용](sample_data/SEG_CPP.md)

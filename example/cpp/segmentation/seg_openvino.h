@@ -5,8 +5,12 @@
 #endif
 #include <windows.h>
 #endif
+// Match the element-type spelling used by Intel's umbrella header without importing
+// its preprocessing color enum (GRAY can already belong to the host application).
 #pragma push_macro("BOOLEAN")
-#include <openvino/c/openvino.h>
+#undef BOOLEAN
+#define BOOLEAN OV_BOOLEAN
+#include <openvino/c/ov_core.h>
 #pragma pop_macro("BOOLEAN")
 #include <algorithm>
 #include <array>

@@ -1,5 +1,8 @@
 // Compile the same ex.h/ex.cpp consumed by the inspection application.
+#define GRAY 73
 #include "ex.h"
+static_assert(GRAY == 73, "The flat SDK headers must preserve the inspection application's GRAY macro");
+#undef GRAY
 #include <algorithm>
 #include <array>
 #include <fstream>
