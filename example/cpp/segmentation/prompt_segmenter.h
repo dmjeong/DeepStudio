@@ -2,6 +2,7 @@
 #include "seg_pixels.h"
 #include "seg_openvino.h"
 #include <nlohmann/json.hpp>
+#include <chrono>
 #include <map>
 
 namespace dvs_seg {
@@ -93,18 +94,36 @@ class PromptSegmenter {
     }
     const std::string &DeviceName() const { return encoder_->device_name; }
     Size MaskSize() const { return grid_map_; }
-    void Predict(const std::vector<float> &image, std::vector<uint8_t> &ids, std::vector<float> &scores,
-                 int grid = 16, float min_quality = .5f, float max_area_percent = 10.f) const {
+    std::string RuntimeDetails() const {
+        return "encoder[" + encoder_->RuntimeDetails() + "] decoder[" + decoder_->RuntimeDetails() + "]";
+    }
+    struct Timing {
+        size_t model_calls = 0;
+        double model_ms = 0;
+        double request_wait_ms = 0;
+    };
+    Timing Predict(const std::vector<float> &image, std::vector<uint8_t> &ids, std::vector<float> &scores,
+                   int grid = 16, float min_quality = .5f, float max_area_percent = 10.f) const {
+        using Clock = std::chrono::steady_clock;
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        Timing timing;
         ids.assign(grid_map_.Area(), 0);
         scores.assign(ids.size(), 0);
         std::vector<uint8_t> covered(ids.size());
+        const auto decoder_queued = Clock::now();
         auto decode = decoder_->Acquire();
+        timing.request_wait_ms = Milliseconds(Clock::now() - decoder_queued).count();
         auto &d = decode.Get();
         {
+            const auto encoder_queued = Clock::now();
             auto encode = encoder_->Acquire();
+            timing.request_wait_ms += Milliseconds(Clock::now() - encoder_queued).count();
             auto &e = encode.Get();
             std::copy(image.begin(), image.end(), e.Input());
+            const auto started = Clock::now();
             e.Run();
+            timing.model_ms = Milliseconds(Clock::now() - started).count();
+            ++timing.model_calls;
             for (const auto &link : links_)
                 std::copy_n(e.Output(link.first), Count(encoder_->output_shapes[link.first]),
                             d.Input(link.second));
@@ -123,7 +142,10 @@ class PromptSegmenter {
                     continue;
                 point[0] = float(relative_x * input_.w);
                 point[1] = float(relative_y * input_.h);
+                const auto started = Clock::now();
                 const auto *masks = d.Run();
+                timing.model_ms += Milliseconds(Clock::now() - started).count();
+                ++timing.model_calls;
                 const float *quality = d.Output(1);
                 if (!std::all_of(quality, quality + mask_count_, [](float v) { return std::isfinite(v); }))
                     throw std::runtime_error("Nonfinite prompt quality");
@@ -148,6 +170,7 @@ class PromptSegmenter {
                             covered[i] = 1;
                     }
             }
+        return timing;
     }
 };
 } // namespace dvs_seg

@@ -62,9 +62,13 @@ int main() {
         }
         png.Write(dir / "overlay.png", image.width, image.height, 3, overlay.data());
         using Ms = std::chrono::duration<double, std::milli>;
+        std::cout << "runtime " << model->RuntimeDetails() << '\n';
         std::cout << "load_ms=" << Ms(loaded - start).count() << " warmup_ms=" << Ms(ready - loaded).count()
                   << " frame_ms=" << Ms(finished - ready).count() << " preprocess_ms=" << result->preprocess_ms
-                  << " model_ms=" << result->model_ms << " postprocess_ms=" << result->postprocess_ms << '\n';
+                  << " model_ms=" << result->model_ms << " postprocess_ms=" << result->postprocess_ms
+                  << " wait_ms=" << result->request_wait_ms << " model_calls=" << result->model_calls
+                  << " roi=" << result->roi_size.w << 'x' << result->roi_size.h
+                  << " input=" << result->model_input_size.w << 'x' << result->model_input_size.h << '\n';
         for (size_t id = 0; id < pixels.size(); ++id)
             std::cout << "class_id=" << id << " pixels=" << pixels[id] << '\n';
         return 0;

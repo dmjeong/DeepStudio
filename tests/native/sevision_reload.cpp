@@ -1,6 +1,6 @@
 // Compile the same ex.h/ex.cpp consumed by the inspection application.
 #define GRAY 73
-#include "ex.h"
+#include "../../sample_data/ex.h"
 static_assert(GRAY == 73, "The flat SDK headers must preserve the inspection application's GRAY macro");
 #undef GRAY
 #include <algorithm>
@@ -242,6 +242,11 @@ void TestAllTasks() {
             roi.pixels.fill(0);
             if (slot%2==0) roi.pixels[10*37+15]=255;
             auto prompt=tray->InferSeg(roi,4);
+            Require(seg->model_calls == 1 && seg->roi_size.w == 32 && seg->model_input_size.w == 32,
+                    "Dense segmentation workload metadata");
+            Require(prompt->model_calls >= 2 && prompt->model_calls <= 257 &&
+                    prompt->model_ms + prompt->request_wait_ms <= prompt->total_ms,
+                    "SAM2 encoder and decoder run timing");
             Require(prompt->has_defect==(slot%2==0),"Prompt segmentation leaked data between ROIs");
             if (prompt->has_defect) {
                 const auto& defect=prompt->defects.front();

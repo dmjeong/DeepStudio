@@ -72,6 +72,8 @@ class Segmenter {
         int mask_width, mask_height, mask_stride_bytes, mask_classes;
         std::vector<uint8_t> storage;
         uint8_t *const mask;
+        Size roi_size, model_input_size;
+        size_t model_calls = 0;
         double request_wait_ms = 0, preprocess_ms = 0, model_ms = 0, postprocess_ms = 0, total_ms = 0;
         Output(Size size, int classes)
             : mask_width(size.w), mask_height(size.h), mask_stride_bytes(size.w), mask_classes(classes),
@@ -215,6 +217,7 @@ class Segmenter {
     // Run one model-sized BW8-equivalent mid-gray input before a shadow model goes live.
     // This also works for exports that expect a specific camera crop or full-size tray.
     const std::string& DeviceName() const { return prompt_ ? prompt_->DeviceName() : net_->device_name; }
+    std::string RuntimeDetails() const { return prompt_ ? prompt_->RuntimeDetails() : net_->RuntimeDetails(); }
     void Warmup() const {
         if (prompt_) {
             std::vector<float> input(3*input_.Area());
@@ -258,18 +261,21 @@ class Segmenter {
         const int left = (width - roi.w) / 2, top = (height - roi.h) / 2;
         auto result = std::make_unique<Output>(source, classes_);
         result->class_name = class_names_.front();
+        result->roi_size = roi;
+        result->model_input_size = input_;
         if (prompt_) {
             auto input = dvs_seg::Prepare({pixels + size_t(top)*row_pitch + size_t(left)*channels, roi, channels, row_pitch},
                                           channels_, input_,input_, false,lut_);
             result->preprocess_ms=Ms(started);
-            const auto begin=Clock::now();
             std::vector<uint8_t> ids;
             std::vector<float> scores;
-            prompt_->Predict(input,ids,scores);
-            result->model_ms=Ms(begin);
-            FinishMask(*result,roi,left,top,prompt_->MaskSize(),std::move(ids),std::move(scores));
-            result->total_ms=Ms(started);
-            result->postprocess_ms=result->total_ms-result->model_ms-result->preprocess_ms;
+            const auto timing = prompt_->Predict(input, ids, scores);
+            result->model_calls = timing.model_calls;
+            result->model_ms = timing.model_ms;
+            result->request_wait_ms = timing.request_wait_ms;
+            FinishMask(*result, roi, left, top, prompt_->MaskSize(), std::move(ids), std::move(scores));
+            result->total_ms = Ms(started);
+            result->postprocess_ms = result->total_ms - result->request_wait_ms - result->model_ms - result->preprocess_ms;
             return result;
         }
         Size scaled = whole_.w ? scaled_ : input_;
@@ -297,10 +303,13 @@ class Segmenter {
                 merged = Tiles(request, image, scaled, padded, *result);
                 data = merged.data();
             } else {
-                auto begin = Clock::now();
+                const auto copy_begin = Clock::now();
                 std::copy(image.begin(), image.end(), request.Input());
+                result->preprocess_ms += Ms(copy_begin);
+                const auto begin = Clock::now();
                 data = request.Run();
                 result->model_ms = Ms(begin);
+                result->model_calls = 1;
             }
             for (int y = 0; y < valid.h; ++y)
                 for (int x = 0; x < valid.w; ++x) {
@@ -382,6 +391,7 @@ class Segmenter {
         std::vector<float> sum(classes_ * scaled.Area()), weight(scaled.Area()), prob(classes_);
         const int margin = overlap_ / 2;
         const auto origins_x = Origins(padded.w), origins_y = Origins(padded.h);
+        timing.model_calls = origins_x.size() * origins_y.size();
         for (int y : origins_y)
             for (int x : origins_x) {
                 auto begin = Clock::now();

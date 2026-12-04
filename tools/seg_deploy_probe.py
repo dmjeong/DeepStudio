@@ -77,7 +77,17 @@ def measure_cpp_example(executable, package, key, image):
         needed = ("model_ms", "frame_ms", "preprocess_ms", "postprocess_ms")
         if any(name not in values for name in needed):
             raise ValueError("The C++ example did not report separate inference timings")
-        return {name: float(values[name]) for name in needed}
+        result = {name: float(values[name]) for name in needed}
+        result.update({name: values[name] for name in ("roi", "input") if name in values})
+        if "model_calls" in values:
+            result["model_calls"] = int(values["model_calls"])
+        if "wait_ms" in values:
+            result["wait_ms"] = float(values["wait_ms"])
+        for line in process.stdout.splitlines():
+            if line.startswith("runtime "):
+                result["runtime"] = line.removeprefix("runtime ")
+                break
+        return result
 
 
 def main():

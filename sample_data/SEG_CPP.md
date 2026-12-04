@@ -101,3 +101,23 @@ python tools\seg_deploy_probe.py --package "D:\inspection\model.dvsenc" --key "D
 HVision과 별도로 미리 빌드된 C++ 예제까지 비교하려면, [Windows 예제 빌드](https://github.com/dmjeong/DeepStudio/actions/workflows/segmentation-openvino.yml)의 성공한 실행에 있는 `Segmentation-OpenVINO-Windows-x64`를 받으세요. 압축을 푼 폴더의 `bin\seg_infer.exe`가 사용할 파일입니다. 배치의 `DVS_PROBE_CPP`에 그 전체 경로를 넣으면 `standalone_cpp.model_ms`도 표시됩니다. 명령어에서 지정하려면 `--cpp-exe "D:\kit\bin\seg_infer.exe"`를 뒤에 붙이세요.
 
 두 실행 경로는 CPU 스레드 4개와 스트림 1개를 사용합니다. Windows C++ 예제는 같은 Python 환경의 OpenVINO DLL로 실행합니다. 모델·키·영상은 해당 PC에서 읽고, 복호화한 ONNX는 메모리에 올립니다. SAM2의 Export와 C++는 실행하는 프롬프트 수가 달라 이 비교는 의미 분할 모델에 적용합니다.
+
+## C++에서 실제 실행 조건 읽기
+
+`example/cpp/segmentation`의 `seg_openvino.h`, `segmenter.h`, `prompt_segmenter.h`를 솔루션의 `onnx/include/segmentation`에 반영합니다. 다음 예시는 하나의 스냅샷으로 실행 정보와 실제 결과를 함께 읽습니다. `RuntimeDetails()`는 진단할 때 호출하며, CSV의 요청값 대신 컴파일된 OpenVINO 모델에서 스레드와 스트림을 읽습니다.
+
+```cpp
+const auto active = vision.Snapshot();
+const int slot = 1;
+const auto seg = active->InferSeg(roi, slot);
+std::cout << active->segmenters.at(slot)->RuntimeDetails()
+          << " roi=" << seg->roi_size.w << 'x' << seg->roi_size.h
+          << " input=" << seg->model_input_size.w << 'x' << seg->model_input_size.h
+          << " model_calls=" << seg->model_calls
+          << " model_ms=" << seg->model_ms
+          << " pre_ms=" << seg->preprocess_ms
+          << " wait_ms=" << seg->request_wait_ms
+          << " post_ms=" << seg->postprocess_ms << '\n';
+```
+
+패치 모델에서는 `model_calls`가 한 판정 영역에서 호출된 타일 수입니다. 단일 입력은 1이고, SAM2는 인코더와 실제 실행한 디코더 호출을 합합니다. 새 C++ 예제를 비교 도구에 지정하면 같은 값이 `standalone_cpp`에 기록됩니다.

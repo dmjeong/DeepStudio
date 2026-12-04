@@ -208,6 +208,32 @@ class Vino {
         return Lease(*this, std::move(request));
     }
 
+    // Query the compiled model on demand. Keep diagnostic queries off the ROI path.
+    std::string RuntimeDetails() const {
+#ifdef _WIN32
+        auto get_version = module_.Resolve<decltype(&::ov_get_openvino_version)>("ov_get_openvino_version");
+        auto free_version = module_.Resolve<decltype(&::ov_version_free)>("ov_version_free");
+        auto get_property = module_.Resolve<decltype(&::ov_compiled_model_get_property)>(
+            "ov_compiled_model_get_property");
+#else
+        auto get_version = &::ov_get_openvino_version;
+        auto free_version = &::ov_version_free;
+        auto get_property = &::ov_compiled_model_get_property;
+#endif
+        ov_version_t version{};
+        const std::unique_ptr<ov_version_t, decltype(free_version)> release_version(&version, free_version);
+        const auto status = get_version(&version);
+        const char *build = status == OK && version.buildNumber ? version.buildNumber : "unavailable";
+        const auto property = [&](const char *key) -> std::string {
+            char *value = nullptr;
+            const auto code = get_property(compiled_.p, key, &value);
+            const std::unique_ptr<const char, decltype(ov_free)> release_value(value, ov_free);
+            return code == OK && value ? value : "unavailable";
+        };
+        return std::string("ov_build=") + build + " threads=" + property("INFERENCE_NUM_THREADS") +
+            " streams=" + property("NUM_STREAMS") + " cpu_pinning=" + property("ENABLE_CPU_PINNING");
+    }
+
     Vino(const Vino &) = delete;
     Vino &operator=(const Vino &) = delete;
     int out_w = 0, out_h = 0;
