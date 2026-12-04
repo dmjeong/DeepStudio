@@ -35,6 +35,8 @@ def measure_export_path(package, config, graphs, image):
 
     return {
         "runtime": runner.detail,
+        "effective_threads": int(runner.session.compiled_model.get_property("INFERENCE_NUM_THREADS")),
+        "effective_streams": int(runner.session.compiled_model.get_property("NUM_STREAMS")),
         "model_calls_per_image": runs[0] if min(runs) == max(runs) else runs,
         "model_p50_ms": round(median(models), 2),
         "total_p50_ms": round(median(totals), 2),
@@ -86,6 +88,10 @@ def measure_cpp_example(executable, package, key, image):
         for line in process.stdout.splitlines():
             if line.startswith("runtime "):
                 result["runtime"] = line.removeprefix("runtime ")
+                for part in result["runtime"].split():
+                    name, _, value = part.partition("=")
+                    if name in ("threads", "streams") and value.isdecimal():
+                        result[f"effective_{name}"] = int(value)
                 break
         return result
 

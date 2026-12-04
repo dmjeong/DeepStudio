@@ -181,6 +181,7 @@ class Vino {
     std::mutex mutex_;
     std::condition_variable available_;
     std::vector<std::unique_ptr<Request>> idle_;
+    int requested_threads_ = 0, request_count_ = 0;
 
   public:
     class Lease {
@@ -231,7 +232,8 @@ class Vino {
             return code == OK && value ? value : "unavailable";
         };
         return std::string("ov_build=") + build + " threads=" + property("INFERENCE_NUM_THREADS") +
-            " streams=" + property("NUM_STREAMS") + " cpu_pinning=" + property("ENABLE_CPU_PINNING");
+            " streams=" + property("NUM_STREAMS") + " requested_threads=" + std::to_string(requested_threads_) +
+            " requests=" + std::to_string(request_count_) + " cpu_pinning=" + property("ENABLE_CPU_PINNING");
     }
 
     Vino(const Vino &) = delete;
@@ -270,6 +272,8 @@ class Vino {
         output_names_ = output_names;
         if (parallel_requests < 1)
             throw std::invalid_argument("parallel_requests must be at least 1");
+        requested_threads_ = threads;
+        request_count_ = parallel_requests;
         Check(ov_core_create(&core_.p));
         Owned<ov_model_t> model{ov_model_free};
         if (const auto *file = std::get_if<std::filesystem::path>(&source)) {

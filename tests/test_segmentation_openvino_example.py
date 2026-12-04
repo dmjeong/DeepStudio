@@ -163,7 +163,10 @@ def test_compare_exact_encrypted_package(demo, tmp_path):
     assert result["standalone_cpp"]["model_calls"] == result["export_path"]["model_calls_per_image"]
     assert result["standalone_cpp"]["roi"] == "64x64"
     assert result["standalone_cpp"]["input"] == "32x32"
-    assert "threads=4 streams=1" in result["standalone_cpp"]["runtime"]
+    assert 1 <= result["export_path"]["effective_threads"] <= 4
+    assert result["standalone_cpp"]["effective_threads"] == result["export_path"]["effective_threads"]
+    assert result["standalone_cpp"]["effective_streams"] == result["export_path"]["effective_streams"] == 1
+    assert "requested_threads=4 requests=1" in result["standalone_cpp"]["runtime"]
     assert "ov_build=unavailable" not in result["standalone_cpp"]["runtime"]
     assert not (root / "model/model.json").exists()
     assert not any((root / "model").glob("*.onnx"))
