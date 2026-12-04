@@ -88,6 +88,8 @@ for (const auto& defect : seg->defects) {
 
 ## 배포 모델의 추론 시간 비교
 
+DeepStudio 폴더의 [sample_data/run_seg_deploy_probe.bat](run_seg_deploy_probe.bat)을 메모장으로 열어 상단의 Python, 암호화 모델, 키, ROI 이미지, C++ 예제 EXE 경로를 맞춘 뒤 실행하세요. 배치 파일은 같은 저장소의 `tools/seg_deploy_probe.py`를 실행합니다.
+
 검사 PC에서 Export를 실행하는 Python 환경과 암호화 배포 파일을 사용합니다. `--image`에는 C++이 받는 ROI와 픽셀이 같은 8비트 회색 영상을 지정하세요. 아래는 DeepStudio 저장소 폴더에서 실행하는 예입니다.
 
 ```bat
