@@ -125,9 +125,9 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
                  "with_evision/csv_model_manager.h", "with_evision/sevision_csv_example.cpp",
                  "with_evision/sevision_csv_example.h",
                  "with_evision/models.csv", "with_evision/FILENAME_CSV_MODELS.md",
-                 "deepstudio.h", "inspect_rois.h", "segmentation/main.cpp", "segmentation/build.bat", "segmentation/segmenter.h",
+                 "deepstudio.h", "inspection_models.h", "inspection_tasks.h", "inspect_rois.h", "segmentation/main.cpp", "segmentation/build.bat", "segmentation/segmenter.h",
                  "segmentation/README.ko.md", "segmentation/CMakeLists.txt", "segmentation/run.bat",
-                 "segmentation/seg_pixels.h", "segmentation/seg_openvino.h", "segmentation/demo_png.h",
+                 "segmentation/seg_pixels.h", "segmentation/prompt_segmenter.h", "segmentation/seg_openvino.h", "segmentation/demo_png.h",
                  "segmentation/paths.example.bat", "segmentation/device.txt",
                  "segmentation/deepstudio.h", "segmentation/evision_inspection.h",
                  "segmentation_eval/README.ko.md", "segmentation_eval/CMakeLists.txt",
@@ -180,7 +180,8 @@ def test_simple_installer_only_stages_the_app_and_public_examples(tmp_path):
     assert (payload / "Examples/assets/reload/model.dvsenc").read_bytes() == b"reload example"
     assert (payload / "Examples/onnx/README.md").read_text() == "task guide"
     assert (payload / "Examples/cpp/segmentation_eval/main.cpp").is_file()
-    assert (payload / "Examples/cpp/deepstudio.h").is_file()
+    for name in ("deepstudio.h", "inspection_models.h", "inspection_tasks.h", "segmentation/prompt_segmenter.h"):
+        assert (payload / "Examples/cpp" / name).is_file()
     assert (payload / "Examples/cpp/segmentation/segmenter.h").is_file()
     assert (payload / "Examples/cpp/segmentation/deepstudio.h").is_file()
     assert not (payload / "Examples/cpp/segmentation/image.png").exists()

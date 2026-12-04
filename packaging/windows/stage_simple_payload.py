@@ -32,7 +32,7 @@ _TOP_LEVEL = frozenset({"app", "Examples", "THIRD_PARTY_NOTICES.md"})
 _SEG_EXAMPLE = "cpp/segmentation"
 _SEG_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
                "device.txt", "main.cpp", "segmenter.h", "deepstudio.h", "evision_inspection.h",
-               "seg_openvino.h", "seg_pixels.h", "demo_png.h")
+               "seg_openvino.h", "seg_pixels.h", "prompt_segmenter.h", "demo_png.h")
 _SEG_EVAL_EXAMPLE = "cpp/segmentation_eval"
 _SEG_EVAL_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
                    "main.cpp", "metrics.h", "metrics_test.cpp", "evaluation.json")
@@ -58,6 +58,8 @@ _REQUIRED_FILES = frozenset({
     "Examples/cpp/main.cpp",
     "Examples/cpp/classifier.h",
     "Examples/cpp/deepstudio.h",
+    "Examples/cpp/inspection_models.h",
+    "Examples/cpp/inspection_tasks.h",
     "Examples/cpp/inspect_rois.h",
     "Examples/cpp/example_paths.h",
     "Examples/cpp/self_test.cpp",
@@ -153,6 +155,7 @@ def stage_simple_payload(
             ("Examples/assets", examples / "assets"),
             ("Examples/cpp/CMakeLists.txt", examples / "cpp" / "CMakeLists.txt"),
             ("Examples/cpp/main.cpp", examples / "cpp" / "main.cpp"),
+            *((f"Examples/cpp/{name}", examples / "cpp" / name) for name in ("inspection_models.h", "inspection_tasks.h")),
             ("Examples/cpp/inspect_rois.h", examples / "cpp" / "inspect_rois.h"),
             ("Examples/cpp/deepstudio.h", examples / "cpp" / "deepstudio.h"),
             ("Examples/cpp/classifier.h", examples / "cpp" / "classifier.h"),
