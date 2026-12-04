@@ -5,6 +5,7 @@
 #undef max
 #include "seg_openvino.h"
 #include "seg_pixels.h"
+#include "prompt_segmenter.h"
 #if __has_include("model_package.h")
 #include "model_package.h"
 #else
@@ -57,6 +58,7 @@ class Segmenter {
     std::vector<dvs_seg::Rule> rules_;
     std::vector<std::string> class_names_;
     std::unique_ptr<dvs_seg::Vino> net_;
+    std::unique_ptr<dvs_seg::PromptSegmenter> prompt_;
 
   public:
     enum class Device { CPU, GPU };
@@ -88,34 +90,49 @@ class Segmenter {
             throw std::runtime_error("Cannot open " + path.u8string());
         const auto doc = Json::parse(stream);
         Initialize(doc, path.parent_path() / std::filesystem::u8path(doc.at("model_path").get<std::string>()),
-                   device, cpu_threads, parallel_requests);
+                   device == Device::GPU ? "GPU" : "CPU", cpu_threads, parallel_requests);
     }
 
     Segmenter(const std::filesystem::path &package_path, const dvs_crypto::Key &key, Device device,
               int cpu_threads = 4, int parallel_requests = 2) {
+        LoadPackage(package_path, key, device == Device::GPU ? "GPU" : "CPU", cpu_threads, parallel_requests);
+    }
+    Segmenter(const std::filesystem::path &package_path, const dvs_crypto::Key &key, const std::string &device,
+              int cpu_threads, int parallel_requests) {
+        LoadPackage(package_path, key, device, cpu_threads, parallel_requests);
+    }
+  private:
+    void LoadPackage(const std::filesystem::path &package_path, const dvs_crypto::Key &key, const std::string &device,
+                     int cpu_threads, int parallel_requests) {
         const dvs_crypto::ModelPackage package(package_path, key);
         const auto &doc = package.Config();
-        Initialize(doc, package.Graph(doc.at("model_path").get<std::string>()), device, cpu_threads, parallel_requests);
+        Initialize(doc, package.Graph(doc.at("model_path").get<std::string>()), device, cpu_threads, parallel_requests, &package);
     }
 
   private:
-    void Initialize(const Json &doc, const dvs_seg::Vino::Source &source, Device device,
-                    int cpu_threads, int parallel_requests) {
+    void Initialize(const Json &doc, const dvs_seg::Vino::Source &source, const std::string &device,
+                    int cpu_threads, int parallel_requests, const dvs_crypto::ModelPackage *package = nullptr) {
+        const bool prompted = doc.value("backend", std::string()) == "sam2";
         if (cpu_threads < -1)
             throw std::invalid_argument("Invalid segmentation thread count");
         const int version = Integer(doc.at("schema_version"), 5, 8);
         if (doc.at("task") != "segment" || !doc.value("cpp_supported", false) ||
-            (doc.at("backend") != "builtin" && doc.at("backend") != "custom") || doc.contains("patches"))
+            (!prompted && doc.at("backend") != "builtin" && doc.at("backend") != "custom") || doc.contains("patches"))
             throw std::invalid_argument("Expected a DeepStudio semantic segmentation export");
         input_ = {Integer(doc.at("input_width"), 1, 65536), Integer(doc.at("input_height"), 1, 65536)};
         classes_ = Integer(doc.at("num_classes"), 1, 256);
+        if (prompted) {
+            if (version != 5 || classes_ != 1 || doc.at("input_channels") != 3)
+                throw std::invalid_argument("Invalid binary prompt model");
+            classes_ = 2;
+        }
         const auto names = doc.find("class_names");
         for (int id = 0; id < classes_; ++id) {
             std::string name;
             if (names != doc.end() && names->is_array() && id < static_cast<int>(names->size())
                 && (*names)[id].is_string())
                 name = (*names)[id].get<std::string>();
-            if (name.empty()) name = id == 0 ? "background" : "Class " + std::to_string(id);
+            if (name.empty()) name = id == 0 ? "background" : prompted ? "foreground" : "Class " + std::to_string(id);
             class_names_.push_back(std::move(name));
         }
         channels_ = Integer(doc.at("input_channels"), 1, 3);
@@ -174,10 +191,21 @@ class Segmenter {
                 for (const auto &r : rules.at("classes"))
                     rules_[Integer(r.at("class_id"), 1, classes_ - 1)] = ReadRule(r, defaults);
         }
+        if (prompted) {
+            if (tile_ || whole_.w) throw std::invalid_argument("Unsupported prompt model resize policy");
+            auto graph = [&](const std::string& name) -> dvs_seg::Vino::Source {
+                if (package) return package->Graph(name);
+                const auto leaf = std::filesystem::u8path(dvs_crypto::SafeName(name));
+                return std::get<std::filesystem::path>(source).parent_path() / leaf;
+            };
+            prompt_ = std::make_unique<dvs_seg::PromptSegmenter>(doc.at("contracts"), graph, input_, device,
+                                                                  cpu_threads, parallel_requests);
+            return;
+        }
         net_ = std::make_unique<dvs_seg::Vino>(
             source,
             doc.at("input_name").get<std::string>(), doc.at("output_name").get<std::string>(), channels_, input_.h,
-            input_.w, classes_, device == Device::GPU,
+            input_.w, classes_, device,
             cpu_threads == -1 ? doc.value("num_threads", 0) : cpu_threads, parallel_requests);
         if (tile_ && (net_->out_w != tile_ || net_->out_h != tile_))
             throw std::invalid_argument("Tile model must output full-resolution logits");
@@ -186,7 +214,16 @@ class Segmenter {
   public:
     // Run one model-sized BW8-equivalent mid-gray input before a shadow model goes live.
     // This also works for exports that expect a specific camera crop or full-size tray.
+    const std::string& DeviceName() const { return prompt_ ? prompt_->DeviceName() : net_->device_name; }
     void Warmup() const {
+        if (prompt_) {
+            std::vector<float> input(3*input_.Area());
+            for (int c=0;c<3;++c) std::fill_n(input.data()+c*input_.Area(),input_.Area(),lut_[c][128]);
+            std::vector<uint8_t> ids;
+            std::vector<float> scores;
+            prompt_->Predict(input,ids,scores,1);
+            return;
+        }
         auto lease = net_->Acquire();
         auto &request = lease.Get();
         float *input = request.Input();
@@ -221,6 +258,20 @@ class Segmenter {
         const int left = (width - roi.w) / 2, top = (height - roi.h) / 2;
         auto result = std::make_unique<Output>(source, classes_);
         result->class_name = class_names_.front();
+        if (prompt_) {
+            auto input = dvs_seg::Prepare({pixels + size_t(top)*row_pitch + size_t(left)*channels, roi, channels, row_pitch},
+                                          channels_, input_,input_, false,lut_);
+            result->preprocess_ms=Ms(started);
+            const auto begin=Clock::now();
+            std::vector<uint8_t> ids;
+            std::vector<float> scores;
+            prompt_->Predict(input,ids,scores);
+            result->model_ms=Ms(begin);
+            FinishMask(*result,roi,left,top,prompt_->MaskSize(),std::move(ids),std::move(scores));
+            result->total_ms=Ms(started);
+            result->postprocess_ms=result->total_ms-result->model_ms-result->preprocess_ms;
+            return result;
+        }
         Size scaled = whole_.w ? scaled_ : input_;
         if (tile_)
             scaled = {std::max(1, static_cast<int>(std::nearbyint(roi.w * scale_))),
@@ -303,17 +354,19 @@ class Segmenter {
         dvs_seg::Filter(ids, roi, scores, rules_, &result.defects);
         if (result.defects.empty()) return;
 
-        const Defect *best = &result.defects.front();
         for (auto &defect : result.defects) {
             defect.class_name = class_names_[defect.class_id];
-            if (defect.confidence > best->confidence ||
-                (defect.confidence == best->confidence && defect.area > best->area))
-                best = &defect;
+            defect.x += left; defect.y += top;
         }
+        std::stable_sort(result.defects.begin(), result.defects.end(), [](const Defect &a, const Defect &b) {
+            if (a.confidence != b.confidence) return a.confidence > b.confidence;
+            return a.area > b.area;
+        });
+        const auto &best = result.defects.front();
         result.has_defect = true;
-        result.class_id = best->class_id;
-        result.class_name = best->class_name;
-        result.confidence = best->confidence;
+        result.class_id = best.class_id;
+        result.class_name = best.class_name;
+        result.confidence = best.confidence;
         for (int y = 0; y < roi.h; ++y)
             std::copy_n(ids.data() + static_cast<size_t>(y) * roi.w, roi.w,
                         result.mask + static_cast<size_t>(top + y) * result.mask_stride_bytes + left);

@@ -130,6 +130,7 @@ struct Defect {
     size_t area;
     float confidence;
     std::string class_name;
+    int x, y, width, height; // Bounds in original ROI pixels.
 };
 // Filtering after nearest expansion gives each component its original-image area.
 inline void Filter(std::vector<uint8_t> &ids, Size size, const std::vector<float> &scores,
@@ -146,6 +147,7 @@ inline void Filter(std::vector<uint8_t> &ids, Size size, const std::vector<float
             continue;
         spans.clear();
         size_t area = 0;
+        int x0=size.w, x1=0, y0=size.h, y1=0;
         double sum = 0;
         // Mark a whole run at discovery. On adjacent rows one pixel beyond either
         // end also touches the run (8-connectivity).
@@ -158,6 +160,8 @@ inline void Filter(std::vector<uint8_t> &ids, Size size, const std::vector<float
                 seen[row + col] = 1;
                 sum += scores[row + col];
             }
+            x0=std::min(x0,left); x1=std::max(x1,right);
+            y0=std::min(y0,y); y1=std::max(y1,y);
             area += right - left + 1;
             spans.push_back({y, left, right});
             return right;
@@ -179,7 +183,7 @@ inline void Filter(std::vector<uint8_t> &ids, Size size, const std::vector<float
                 std::fill_n(ids.data() + static_cast<size_t>(span.y) * size.w + span.left,
                             span.right - span.left + 1, uint8_t{0});
         } else if (kept) {
-            kept->push_back({label, area, score, {}});
+            kept->push_back({label, area, score, {}, x0,y0,x1-x0+1,y1-y0+1});
         }
     }
 }

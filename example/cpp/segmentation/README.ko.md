@@ -1,4 +1,8 @@
-# C++에서 분류와 분할 함께 실행하기
+# C++ 검사 프로그램 배포
+
+암호화한 모델을 CSV로 교체하고 태스크별로 OpenVINO CPU 또는 GPU를 선택하는 [검사 프로그램 사용법](https://github.com/dmjeong/DeepStudio/blob/main/sample_data/SEG_CPP.md)을 참고하세요. 배포 키트에는 같은 설명이 `검사-사용법.md`에도 들어 있습니다.
+
+## 기존 개별 생성자 사용법
 
 `#include "deepstudio.h"` 하나로 두 모델을 사용합니다. `Deepstudio::cls`는 기존 BW8 분류기(ONNX Runtime), `Deepstudio::seg`는 OpenVINO 분할기입니다. 두 모델 모두 eVision의 `EROIBW8`에 대해 `InferEvision(roi)`를 제공합니다.
 

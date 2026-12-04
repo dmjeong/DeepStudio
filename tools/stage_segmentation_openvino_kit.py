@@ -1,4 +1,4 @@
-"""Stage the Windows x64 classification and segmentation SDK for VS2017."""
+"""Stage the Windows x64 inspection SDK for VS2017."""
 import argparse
 from pathlib import Path
 import runpy
@@ -38,15 +38,15 @@ def stage(wheel, dest, ort_sdk, exe=None):
                 shutil.copyfileobj(src, out)
     include = dest / "include"
     # Keep the source include tree, including explicit paths to the BW8 classifier.
-    for rel in ("deepstudio.h", "inspect_rois.h", "model_crypto.h", "model_package.h", "with_evision/classifier.h", "with_evision/bw8_preprocess.h",
+    for rel in ("deepstudio.h", "inspection_models.h", "inspection_tasks.h", "inspect_rois.h", "model_crypto.h", "model_package.h", "with_evision/classifier.h", "with_evision/bw8_preprocess.h",
                 "with_evision/csv_model_manager.h", "with_evision/csv_model_watcher.h",
-                *("segmentation/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h",
+                *("segmentation/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h", "prompt_segmenter.h",
                                                    "evision_inspection.h", "deepstudio.h"))):
         output = include / rel
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CPP / rel, output)
     # Preserve the flat public names from the original segmentation kit.
-    for rel in ("segmentation/segmenter.h", "segmentation/seg_openvino.h", "segmentation/seg_pixels.h",
+    for rel in ("segmentation/segmenter.h", "segmentation/seg_openvino.h", "segmentation/seg_pixels.h", "segmentation/prompt_segmenter.h",
                 "segmentation/evision_inspection.h", "with_evision/bw8_preprocess.h"):
         (include / Path(rel).name).write_text(f'#pragma once\n#include "{rel}"\n', encoding="ascii")
     prepare = runpy.run_path(str(CPP / "setup_vs2017.py"))["prepare_headers"]
@@ -62,6 +62,8 @@ def stage(wheel, dest, ort_sdk, exe=None):
     shutil.copy2(CPP / "nlohmann/json.hpp", dest / "include/nlohmann")
     shutil.copy2(CPP / "nlohmann/LICENSE.MIT", dest / "licenses/nlohmann.MIT")
     shutil.copy2(DEMO / "README.ko.md", dest / "README.ko.md")
+    shutil.copy2(ROOT / "sample_data/SEG_CPP.md", dest / "검사-사용법.md")
+    shutil.copy2(ROOT / "sample_data/models.csv", dest / "models.csv")
     shutil.copy2(DEMO / "device.txt", dest / "bin")
     (dest / "bin/model").mkdir()
     if exe:

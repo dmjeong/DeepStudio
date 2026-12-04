@@ -6,8 +6,13 @@ namespace filename_csv_detail {
 struct Spec {
     int index = 0;
     std::string camtype, task, name, family, version;
+    std::string device = "CPU", key;
+    int threads = 4, requests = 2;
+    bool SameOptions(const Spec& other) const {
+        return device == other.device && key == other.key && threads == other.threads && requests == other.requests;
+    }
     bool operator==(const Spec& other) const {
-        return index == other.index && camtype == other.camtype && task == other.task && name == other.name;
+        return index == other.index && camtype == other.camtype && task == other.task && name == other.name && SameOptions(other);
     }
 };
 using Specs = std::map<int, Spec>;
@@ -23,8 +28,8 @@ inline void ParseFilename(Spec& spec) {
     // Filename only, not a path. Dates are 2000..2099 in one agreed timezone.
     const auto& name = spec.name;
     const auto extension = std::filesystem::u8path(name).extension().u8string();
-    if (extension != ".dvsenc" && !(spec.task == "segment" && extension == ".json"))
-        throw std::invalid_argument("Expected .dvsenc for an encrypted model or .json for plain segmentation");
+    if (extension != ".dvsenc")
+        throw std::invalid_argument("Expected an encrypted .dvsenc filename");
     if (name.size() <= extension.size() || name.find_first_of("/\\:*?\"<>|") != std::string::npos
             || ControlCharacter(name))
         throw std::invalid_argument("Expected a model filename ending in " + extension + " with no path components");
@@ -45,7 +50,7 @@ inline void ParseFilename(Spec& spec) {
     spec.family = stem.substr(0, date_start);
 }
 
-inline Specs Read(const std::filesystem::path& csv, bool allow_segmentation = false) {
+inline Specs Read(const std::filesystem::path& csv, bool inspection = false) {
     std::ifstream stream(csv, std::ios::binary | std::ios::ate);
     if (!stream) throw std::runtime_error("Cannot open model CSV: " + csv.u8string());
     const auto length = stream.tellg();
@@ -61,13 +66,18 @@ inline Specs Read(const std::filesystem::path& csv, bool allow_segmentation = fa
     for (size_t i = 0; i < rows[0].size(); ++i)
         if (rows[0][i].empty() || !columns.emplace(rows[0][i], i).second)
             throw std::invalid_argument("Empty or duplicate CSV header");
-    if (columns.size() != 4) throw std::invalid_argument("Expected CSV columns: index,camtype,task,name");
+    const std::set<std::string> optional{"device", "threads", "requests", "key"};
+    for (const auto& column : columns) {
+        if (column.first == "index" || column.first == "camtype" || column.first == "task" || column.first == "name") continue;
+        if (!inspection || !optional.count(column.first))
+            throw std::invalid_argument("Unknown model CSV column: " + column.first);
+    }
     for (const auto* name : {"index", "camtype", "task", "name"})
         if (!columns.count(name)) throw std::invalid_argument(std::string("Missing CSV column: ") + name);
     Specs result;
     for (size_t i = 1; i < rows.size(); ++i) {
         const auto& row = rows[i];
-        if (row.size() != 4) throw std::invalid_argument("Wrong CSV column count");
+        if (row.size() != columns.size()) throw std::invalid_argument("Wrong CSV column count");
         const auto& index = row[columns.at("index")];
         if (!Digits(index) || index.size() > 10 || std::stoull(index) > INT32_MAX)
             throw std::invalid_argument("index must be a nonnegative 32-bit integer");
@@ -76,10 +86,30 @@ inline Specs Read(const std::filesystem::path& csv, bool allow_segmentation = fa
         spec.camtype = row[columns.at("camtype")];
         spec.task = row[columns.at("task")];
         spec.name = row[columns.at("name")];
+        auto field = [&](const char* name, const std::string& fallback) {
+            const auto it = columns.find(name);
+            return it == columns.end() || row[it->second].empty() ? fallback : row[it->second];
+        };
+        spec.device = field("device", "CPU");
+        if (spec.device != "CPU" && spec.device != "GPU" &&
+            !(spec.device.compare(0, 4, "GPU.") == 0 && Digits(spec.device.substr(4))))
+            throw std::invalid_argument("device must be CPU, GPU, or GPU.N");
+        auto number = [&](const char* name, int fallback, int min, int max) {
+            const auto value = field(name, std::to_string(fallback));
+            if (!Digits(value) || value.size() > 4 || std::stoi(value) < min || std::stoi(value) > max)
+                throw std::invalid_argument(std::string("Invalid ") + name + ": " + value);
+            return std::stoi(value);
+        };
+        spec.threads = number("threads", 4, 0, 1024);
+        spec.requests = number("requests", 2, 1, 256);
+        spec.key = field("key", "");
+        if (!spec.key.empty() && (ControlCharacter(spec.key) || spec.key.find_first_of("/\\:*?\"<>|") != std::string::npos ||
+            std::filesystem::u8path(spec.key).extension() != ".key"))
+            throw std::invalid_argument("key must be a .key filename beside the CSV");
         if (spec.camtype.empty() || ControlCharacter(spec.camtype))
             throw std::invalid_argument("Invalid camtype");
-        if (spec.task != "classify" && !(allow_segmentation && spec.task == "segment"))
-            throw std::invalid_argument(allow_segmentation ? "Expected task=classify or task=segment"
+        if (spec.task != "classify" && !(inspection && (spec.task == "segment" || spec.task == "detect" || spec.task == "anomaly")))
+            throw std::invalid_argument(inspection ? "Expected classify, segment, detect, or anomaly"
                                                            : "This BW8 manager supports task=classify only");
         ParseFilename(spec);
         if (!result.emplace(spec.index, spec).second) throw std::invalid_argument("Duplicate CSV index");

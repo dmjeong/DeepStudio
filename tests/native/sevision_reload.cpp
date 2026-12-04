@@ -55,7 +55,7 @@ int MaskId(const Deepstudio::seg::Result& result) {
     return id;
 }
 
-void CheckUpdate(CSeVision& vision) {
+void CheckUpdate(Deepstudio::Models& vision) {
     std::string error;
     if (!vision.ChangeModel(error)) throw std::runtime_error(error);
 }
@@ -133,6 +133,124 @@ void TestMixedModels() {
             "Segmentation-only repair failed or reloaded classification");
 }
 
+void TestWatchedDeployment() {
+    const fs::path csv = "watch.csv";
+    auto write = [&](int hour, const std::string &key) {
+        const fs::path staged = "watch.next";
+        {
+            std::ofstream out(staged);
+            out.exceptions(std::ios::failbit | std::ios::badbit);
+            out << "index,camtype,task,name,device,threads,requests,key\n"
+                << "0,TOP,classify,sevision_ai_261126_" << hour << "H.dvsenc,CPU,1,2,example-only.key\n"
+                << "1,TOP,segment,sevision_seg_261126_" << hour << "H.dvsenc,CPU,2,2," << key << "\n";
+        }
+        // The watcher runs throughout this update, including temporary file absence.
+        fs::remove(csv);
+        fs::rename(staged, csv);
+    };
+    write(16, "example-only.key");
+    Deepstudio::Models vision;
+    std::string error;
+    if (!vision.InitializeModel(csv, "models", {}, error)) throw std::runtime_error(error);
+    auto tray = vision.Snapshot();
+    CameraRoi frame;
+    write(17, "wrong.key");
+    Require(!vision.ChangeModel(error) && vision.Snapshot() == tray, "Invalid second slot published a partial table");
+    vision.StartWatching(std::chrono::milliseconds(20));
+    write(17, "example-only.key");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (vision.Snapshot() == tray && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    vision.StopWatching();
+    Require(vision.Infer(frame).class_name == "white_v2" && MaskId(vision.InferSeg(frame)) == 0,
+            "CSV watcher failed to publish complete replacements");
+    Require(tray->Infer(frame).class_name == "white_v1" && MaskId(tray->InferSeg(frame)) == 1,
+            "Old tray used mixed generations");
+    {
+        std::ofstream out(csv);
+        out << "index,camtype,task,name,device,requests,key\n"
+            << "0,TOP,classify,sevision_ai_261126_17H.dvsenc,GPU.999,1,example-only.key\n"
+            << "1,TOP,segment,sevision_seg_261126_17H.dvsenc,CPU,1,example-only.key\n";
+    }
+    Require(tray->ModelName(0)=="sevision_ai_261126_16H.dvsenc" && vision.Snapshot()->ModelName(0)=="sevision_ai_261126_17H.dvsenc","Incorrect tray model identity");
+    tray.reset();
+    const auto live=vision.Snapshot();
+    Require(!vision.ChangeModel(error) && vision.Snapshot()==live && error.find("GPU.999")!=std::string::npos,
+            "A GPU reload failure displaced live models");
+    write(17,"example-only.key");
+    CheckUpdate(vision);
+    Require(vision.Snapshot()==live,"Reverting to the applied CSV reloaded models");
+
+}
+
+void TestAllTasks() {
+    {
+        std::ofstream out("all.csv");
+        out << "index,camtype,task,name,device,requests\n"
+            << "0,TOP,classify,patchcls_261126_16H.dvsenc,CPU,2\n"
+            << "1,TOP,segment,sevision_seg_261126_16H.dvsenc,CPU,2\n"
+            << "2,TOP,detect,objects_261126_16H.dvsenc,CPU,2\n"
+            << "3,TOP,anomaly,distance_261126_16H.dvsenc,CPU,2\n"
+            << "4,TOP,segment,prompt_261126_16H.dvsenc,CPU,2\n"
+            << "5,TOP,detect,queries_261126_16H.dvsenc,CPU,2\n"
+            << "6,TOP,anomaly,tiled_261126_16H.dvsenc,CPU,2\n"
+            << "7,TOP,detect,pixels_261126_16H.dvsenc,CPU,2\n";
+    }
+    Deepstudio::Models models;
+    std::string error;
+    if (!models.InitializeModel("all.csv","models","example-only.key",error)) throw std::runtime_error(error);
+    auto tray = models.Snapshot();
+    for (int i=0;i<5;++i) Require(!tray->DeviceName(i).empty(),"Missing OpenVINO device name");
+    struct WideRoi : CameraRoi {
+        std::array<uint8_t,64*32> wide{};
+        int GetWidth() const { return 64; }
+        int GetRowPitch() const { return 64; }
+        const uint8_t* GetImagePtr(int x, int y) const { return wide.data()+64*y+x; }
+    } wide;
+    wide.wide.back()=255;
+    const auto pooled=tray->Infer(wide);
+    Require(pooled.class_name=="bright" && std::abs(pooled.confidence-.731059f)<.00001f,"Patch classifier missed the last tile");
+    auto tiles=tray->InferAnomaly(wide,6);
+    Require(tiles.has_defect && tiles.map.back()==1.f && tiles.map.front()==0.f && tiles.score==1.f,"Anomaly tile restoration");
+    auto b=tray->InferDetect(wide,7);
+    Require(b.detections.size()==1 && b.class_name=="crack" && std::abs(b.detections[0].x2-28.f)<.001f &&
+            std::abs(b.detections[0].y2-32.f)<.001f,"Letterbox boxes were not restored to original ROI pixels");
+    int failures = 0;
+#pragma omp parallel for num_threads(4) reduction(+:failures)
+    for (int slot=0;slot<16;++slot) {
+        try {
+            CameraRoi roi;
+            if (slot%2) roi.pixels.fill(0);
+            auto boxes = tray->InferDetect(roi,2);
+            auto native=tray->InferDetect(roi,5);
+            Require(native.class_name==boxes.class_name && native.detections.size()==3,"Native DETR output order");
+            auto anomaly = tray->InferAnomaly(roi,3);
+            auto cls = tray->Infer(roi);
+            auto seg = tray->InferSeg(roi);
+            Require(boxes.has_defect && boxes.class_name=="crack" && boxes.confidence==boxes.detections.front().confidence,
+                    "Wrong representative detection");
+            Require(boxes.detections.size()==3 && boxes.detections[0].class_name=="crack" &&
+                    boxes.detections[1].class_name=="FM" && boxes.detections[1].Area()>boxes.detections[2].Area(),
+                    "Detection score/area order");
+            Require(anomaly.has_defect==(slot%2==0) && anomaly.score==(slot%2 ? 0.f : 1.f) &&
+                    anomaly.map.front()==anomaly.score && anomaly.map.size()==32*32, "Anomaly raw score/map");
+            Require(cls.ranked_classes.front().class_id==cls.class_id && cls.ranked_classes.back().confidence<=cls.confidence,
+                    "Classification ranking disagrees with probabilities");
+            roi.pixels.fill(0);
+            if (slot%2==0) roi.pixels[10*37+15]=255;
+            auto prompt=tray->InferSeg(roi,4);
+            Require(prompt->has_defect==(slot%2==0),"Prompt segmentation leaked data between ROIs");
+            if (prompt->has_defect) {
+                const auto& defect=prompt->defects.front();
+                Require(defect.x==15 && defect.y==10 && defect.width==1 && defect.height==1 && defect.area==1 &&
+                        defect.class_name=="foreground" && std::abs(defect.confidence-.6225f)<.0001f,"Prompt defect coordinates");
+            }
+            Require(cls.class_name==(slot%2 ? "dark" : "bright") && seg->has_defect==(slot%2==0), "CLS/SEG routing");
+        } catch (const std::exception&) { ++failures; }
+    }
+    Require(!failures, "Four-task concurrent inference failed");
+}
+
 void TestSegmentationOnly() {
     CSeVision vision;
     std::string error;
@@ -141,9 +259,11 @@ void TestSegmentationOnly() {
     Require(!vision.InitializeModel("seg-only.csv", "models", {}, error), "Encrypted seg opened without a key");
     Require(!vision.InitializeModel("seg-only.csv", "models", "wrong.key", error), "Encrypted seg opened with wrong key");
     WriteCsv("seg-only.csv", 0, 16, false);
-    if (!vision.InitializeModel("seg-only.csv", "plain", {}, error)) throw std::runtime_error(error);
+    Require(!vision.InitializeModel("seg-only.csv", "plain", {}, error), "Production accepted a plaintext model");
+    WriteCsv("seg-only.csv", 0, 16);
+    if (!vision.InitializeModel("seg-only.csv", "models", "example-only.key", error)) throw std::runtime_error(error);
     Require(MaskId(vision.InferSeg(frame)) == 1, "Segmentation-only startup failed");
-    WriteCsv("seg-only.csv", 0, 17, false);
+    WriteCsv("seg-only.csv", 0, 17);
     CheckUpdate(vision);
     Require(MaskId(vision.InferSeg(frame)) == 0, "Segmentation-only reload failed");
 }
@@ -153,6 +273,8 @@ int main() {
     try {
         TestMixedModels();
         TestSegmentationOnly();
+        TestWatchedDeployment();
+        TestAllTasks();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

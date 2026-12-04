@@ -71,13 +71,13 @@ class Vino {
     DVS_OV_BIND(ov_output_const_port_free);
     DVS_OV_BIND(ov_port_get_partial_shape);
     DVS_OV_BIND(ov_partial_shape_free);
-    DVS_OV_BIND(ov_model_reshape_single_input);
+    DVS_OV_BIND(ov_model_reshape);
+    DVS_OV_BIND(ov_core_get_property);
     DVS_OV_BIND(ov_core_compile_model);
     DVS_OV_BIND(ov_compiled_model_free);
     DVS_OV_BIND(ov_compiled_model_create_infer_request);
     DVS_OV_BIND(ov_infer_request_free);
-    DVS_OV_BIND(ov_infer_request_get_input_tensor);
-    DVS_OV_BIND(ov_infer_request_get_output_tensor);
+    DVS_OV_BIND(ov_infer_request_get_tensor);
     DVS_OV_BIND(ov_infer_request_infer);
     DVS_OV_BIND(ov_tensor_data);
     DVS_OV_BIND(ov_tensor_get_shape);
@@ -106,17 +106,27 @@ class Vino {
         std::unique_ptr<const char, decltype(ov_free)> detail(ov_get_last_err_msg(), ov_free);
         throw std::runtime_error(std::string("OpenVINO: ") + (detail && *detail ? detail.get() : ov_get_error_info(s)));
     }
-    std::array<int64_t, 4> Shape(ov_tensor_t *tensor) const {
+    std::vector<int64_t> Shape(ov_tensor_t *tensor, ov_element_type_e expected = F32) const {
         ov_element_type_e type{};
         Check(ov_tensor_get_element_type(tensor, &type));
+        if (type != expected) throw std::invalid_argument("Unexpected OpenVINO tensor element type");
         ov_shape_t shape{};
         Check(ov_tensor_get_shape(tensor, &shape));
-        std::array<int64_t, 4> result{};
-        if (type == F32 && shape.rank == 4)
-            std::copy_n(shape.dims, 4, result.begin());
+        std::vector<int64_t> dims(shape.dims, shape.dims + shape.rank);
         Check(ov_shape_free(&shape));
-        return result;
+        return dims;
     }
+  public:
+    struct InputSpec {
+        std::string name;
+        std::vector<int64_t> dimensions;
+        ov_element_type_e type = F32;
+        int dynamic_axis = -1;
+    };
+    std::string device_name;
+  private:
+    std::vector<InputSpec> inputs_;
+    std::vector<std::string> output_names_;
 
   public:
     // A request owns both tensors. Keep it checked out until its logits have been consumed.
@@ -124,25 +134,45 @@ class Vino {
         friend class Vino;
         Vino &owner_;
         Owned<ov_infer_request_t> request_;
-        Owned<ov_tensor_t> input_, output_;
+        std::vector<std::unique_ptr<Owned<ov_tensor_t>>> inputs_;
+        std::vector<std::unique_ptr<Owned<ov_tensor_t>>> outputs_;
       public:
-        explicit Request(Vino &owner) : owner_(owner), request_{owner.ov_infer_request_free},
-            input_{owner.ov_tensor_free}, output_{owner.ov_tensor_free} {
+        explicit Request(Vino &owner) : owner_(owner), request_{owner.ov_infer_request_free} {
             owner.Check(owner.ov_compiled_model_create_infer_request(owner.compiled_.p, &request_.p));
-            owner.Check(owner.ov_infer_request_get_input_tensor(request_.p, &input_.p));
-            owner.Check(owner.ov_infer_request_get_output_tensor(request_.p, &output_.p));
+            for (const auto &spec : owner.inputs_) {
+                auto input = std::make_unique<Owned<ov_tensor_t>>();
+                input->release = owner.ov_tensor_free;
+                owner.Check(owner.ov_infer_request_get_tensor(request_.p, spec.name.c_str(), &input->p));
+                inputs_.push_back(std::move(input));
+            }
+            for (const auto &name : owner.output_names_) {
+                auto out = std::make_unique<Owned<ov_tensor_t>>();
+                out->release = owner.ov_tensor_free;
+                owner.Check(owner.ov_infer_request_get_tensor(request_.p, name.c_str(), &out->p));
+                outputs_.push_back(std::move(out));
+            }
         }
         Request(const Request &) = delete;
         Request &operator=(const Request &) = delete;
-        float *Input() {
+        int64_t *IntegerInput(size_t index) {
+            if (owner_.inputs_.at(index).type != I64) throw std::logic_error("Expected int64 input");
             void *ptr = nullptr;
-            owner_.Check(owner_.ov_tensor_data(input_.p, &ptr));
+            owner_.Check(owner_.ov_tensor_data(inputs_.at(index)->p, &ptr));
+            return static_cast<int64_t *>(ptr);
+        }
+        float *Input(size_t index = 0) {
+            if (owner_.inputs_.at(index).type != F32) throw std::logic_error("Expected float input");
+            void *ptr = nullptr;
+            owner_.Check(owner_.ov_tensor_data(inputs_.at(index)->p, &ptr));
             return static_cast<float *>(ptr);
         }
         const float *Run() {
             owner_.Check(owner_.ov_infer_request_infer(request_.p));
+            return Output(0);
+        }
+        const float *Output(size_t index) const {
             void *ptr = nullptr;
-            owner_.Check(owner_.ov_tensor_data(output_.p, &ptr));
+            owner_.Check(owner_.ov_tensor_data(outputs_.at(index)->p, &ptr));
             return static_cast<const float *>(ptr);
         }
     };
@@ -180,10 +210,38 @@ class Vino {
 
     Vino(const Vino &) = delete;
     Vino &operator=(const Vino &) = delete;
-    int out_w, out_h;
+    int out_w = 0, out_h = 0;
+    std::vector<std::vector<int64_t>> output_shapes;
     using Source = std::variant<std::filesystem::path, std::string_view>;
     Vino(const Source &source, const std::string &input_name, const std::string &output_name, int c,
-         int h, int w, int classes, bool gpu, int threads, int parallel_requests) {
+         int h, int w, int classes, bool gpu, int threads, int parallel_requests)
+        : Vino(source, input_name, output_name, c, h, w, classes, std::string(gpu ? "GPU" : "CPU"),
+               threads, parallel_requests) {}
+    Vino(const Source &source, const std::string &input_name, const std::string &output_name, int c,
+         int h, int w, int classes, const std::string &device, int threads, int parallel_requests) {
+        Initialize(source, {{input_name, {1,c,h,w}, F32, 0}}, {output_name}, device, threads, parallel_requests);
+        const auto &output = output_shapes.front();
+        if (output.size() != 4 || output[0] != 1 || output[1] != classes || output[2] < 1 ||
+            output[2] > 65536 || output[3] < 1 || output[3] > 65536)
+            throw std::runtime_error("Expected FP32 NCHW segmentation logits matching JSON");
+        out_h = static_cast<int>(output[2]);
+        out_w = static_cast<int>(output[3]);
+    }
+
+    Vino(const Source &source, const std::string &input_name, const std::vector<std::string> &output_names,
+         int c, int h, int w, const std::string &device, int threads, int parallel_requests) {
+        Initialize(source, {{input_name, {1,c,h,w}, F32, 0}}, output_names, device, threads, parallel_requests);
+    }
+
+    Vino(const Source &source, const std::vector<InputSpec> &inputs, const std::vector<std::string> &outputs,
+         const std::string &device, int threads, int requests) {
+        Initialize(source, inputs, outputs, device, threads, requests);
+    }
+  private:
+    void Initialize(const Source &source, const std::vector<InputSpec> &specs, const std::vector<std::string> &output_names,
+                    const std::string &device, int threads, int parallel_requests) {
+        inputs_ = specs;
+        output_names_ = output_names;
         if (parallel_requests < 1)
             throw std::invalid_argument("parallel_requests must be at least 1");
         Check(ov_core_create(&core_.p));
@@ -209,50 +267,61 @@ class Vino {
         size_t inputs = 0, outputs = 0;
         Check(ov_model_inputs_size(model.p, &inputs));
         Check(ov_model_outputs_size(model.p, &outputs));
-        if (inputs != 1 || outputs != 1)
-            throw std::runtime_error("Expected a single-input single-output segmentation model");
-        Owned<ov_output_const_port_t> in{ov_output_const_port_free}, out{ov_output_const_port_free};
-        Check(ov_model_const_input_by_name(model.p, input_name.c_str(), &in.p));
-        Check(ov_model_const_output_by_name(model.p, output_name.c_str(), &out.p));
-        ov_partial_shape_t shape{};
-        Check(ov_port_get_partial_shape(in.p, &shape));
-        const std::array<int64_t, 4> wanted{1, c, h, w};
-        bool valid = shape.rank.min == 4 && shape.rank.max == 4;
-        bool reshape = false;
-        if (valid) {
-            const auto batch = shape.dims[0];
-            valid = batch.min <= 1 && (batch.max < 0 || batch.max >= 1);
-            reshape = batch.min != 1 || batch.max != 1;
-            for (int i = 1; i < 4; ++i)
-                valid = valid && shape.dims[i].min == wanted[i] && shape.dims[i].max == wanted[i];
+        if (inputs != specs.size() || inputs == 0 || outputs != output_names.size() || outputs == 0)
+            throw std::runtime_error("Input/output count does not match the export");
+        for (const auto &name : output_names) {
+            Owned<ov_output_const_port_t> out{ov_output_const_port_free};
+            Check(ov_model_const_output_by_name(model.p, name.c_str(), &out.p));
         }
-        ov_partial_shape_free(&shape);
-        if (!valid)
-            throw std::runtime_error("Model input dimensions disagree with JSON");
-        if (reshape) {
-            ov_dimension_t dims[4] = {{1, 1}, {c, c}, {h, h}, {w, w}};
-            ov_partial_shape_t fixed{{4, 4}, dims};
-            Check(ov_model_reshape_single_input(model.p, fixed));
+        std::vector<const char*> names;
+        std::vector<std::vector<ov_dimension_t>> dimensions;
+        std::vector<ov_partial_shape_t> fixed;
+        for (const auto &spec : specs) {
+            Owned<ov_output_const_port_t> in{ov_output_const_port_free};
+            Check(ov_model_const_input_by_name(model.p, spec.name.c_str(), &in.p));
+            ov_partial_shape_t shape{};
+            Check(ov_port_get_partial_shape(in.p, &shape));
+            const auto rank = static_cast<int64_t>(spec.dimensions.size());
+            bool valid = shape.rank.min == rank && shape.rank.max == rank;
+            bool reshape = false;
+            for (int64_t i = 0; valid && i < rank; ++i) {
+                auto d = shape.dims[i];
+                const auto n = spec.dimensions[i];
+                if (d.min == n && d.max == n) continue;
+                valid = i == spec.dynamic_axis && d.min <= n && (d.max < 0 || d.max >= n);
+                reshape = true;
+            }
+            ov_partial_shape_free(&shape);
+            if (!valid) throw std::invalid_argument("Input dimensions disagree with export: " + spec.name);
+            if (reshape) {
+                names.push_back(spec.name.c_str());
+                dimensions.emplace_back();
+                for (auto n : spec.dimensions) dimensions.back().push_back({n,n});
+                fixed.push_back({{rank,rank},dimensions.back().data()});
+            }
         }
+        if (!fixed.empty()) Check(ov_model_reshape(model.p, names.data(), fixed.data(), fixed.size()));
         const std::string count = std::to_string(threads);
         const std::string streams = std::to_string(parallel_requests);
-        if (!gpu && threads > 0)
+        if (device == "CPU" && threads > 0)
             Check(ov_core_compile_model(core_.p, model.p, "CPU", 8, &compiled_.p, "PERFORMANCE_HINT", "LATENCY",
                                         "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", streams.c_str(),
                                         "INFERENCE_NUM_THREADS", count.c_str()));
         else
-            Check(ov_core_compile_model(core_.p, model.p, gpu ? "GPU" : "CPU", 6, &compiled_.p, "PERFORMANCE_HINT",
+            Check(ov_core_compile_model(core_.p, model.p, device.c_str(), 6, &compiled_.p, "PERFORMANCE_HINT",
                                         "LATENCY", "INFERENCE_PRECISION_HINT", "f32", "NUM_STREAMS", streams.c_str()));
         idle_.reserve(parallel_requests);
         for (int i = 0; i < parallel_requests; ++i)
             idle_.push_back(std::make_unique<Request>(*this));
         const auto &request = *idle_.front();
-        auto output = Shape(request.output_.p);
-        if (Shape(request.input_.p) != wanted || output[0] != 1 || output[1] != classes || output[2] < 1 ||
-            output[2] > 65536 || output[3] < 1 || output[3] > 65536)
-            throw std::runtime_error("Expected FP32 NCHW segmentation logits matching JSON");
-        out_h = static_cast<int>(output[2]);
-        out_w = static_cast<int>(output[3]);
+        for (size_t i = 0; i < specs.size(); ++i)
+            if (Shape(request.inputs_[i]->p, specs[i].type) != specs[i].dimensions)
+                throw std::invalid_argument("Compiled input dimensions disagree with export");
+        char *full_name = nullptr;
+        Check(ov_core_get_property(core_.p, device.c_str(), "FULL_DEVICE_NAME", &full_name));
+        const std::unique_ptr<char, decltype(ov_free)> name(full_name, ov_free);
+        device_name = full_name ? full_name : device;
+        for (const auto &out : request.outputs_) output_shapes.push_back(Shape(out->p));
     }
 };
 } // namespace dvs_seg
