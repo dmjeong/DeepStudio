@@ -117,17 +117,17 @@ int main() {
         std::filesystem::create_directory(directory);
         Text(csv, "name,task,index,camtype\r\n\"검사, 모델_261126_16H.dvsenc\",classify,0,TOP\r\n");
         Require(Read(csv).at(0).name == u8"검사, 모델_261126_16H.dvsenc", "CSV UTF-8/quoting/column order failed");
-        Text(csv, Rows() + "8,TOP,segment,mask_240229_163025.json\n");
+        Text(csv, Rows() + "8,TOP,segment,mask_240229_163025.dvsenc\n");
         const auto models = Read(csv, true);
         Require(models.size() == 3 && models.at(8).family == "mask" &&
                 models.at(8).version == "20240229_163025_000000", "Mixed model CSV parsing failed");
         Reject([&] { Read(csv); }, "Classification-only manager accepted segmentation");
         for (const auto* row : {"8,TOP,classify,mask_261126_16H.json",
-                                "8,TOP,segment,mask_261126_16H.dvsenc",
-                                "8,TOP,segment,../mask_261126_16H.json",
-                                "8,TOP,segment,mask_261131_16H.json",
+                                "8,TOP,segment,mask_261126_16H.json",
+                                "8,TOP,segment,../mask_261126_16H.dvsenc",
+                                "8,TOP,segment,mask_261131_16H.dvsenc",
                                 "8,TOP,detect,mask_261126_16H.json",
-                                "0,TOP,segment,mask_261126_16H.json"}) {
+                                "0,TOP,segment,mask_261126_16H.dvsenc"}) {
             Text(csv, Rows() + row);
             Reject([&] { Read(csv, true); }, "Invalid mixed model row accepted");
         }
