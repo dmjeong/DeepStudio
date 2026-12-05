@@ -8,6 +8,7 @@ static_assert(GRAY == 73, "The flat SDK headers must preserve the inspection app
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <omp.h>
 #include <sstream>
 
 #ifndef _OPENMP
@@ -270,6 +271,16 @@ void TestDefectLoop() {
     damaged[1 * 37 + 5] = 255;
     damaged[8 * 37 + 10] = damaged[8 * 37 + 11] = 255;
     Euresys::Open_eVision::EROIBW8 ok(normal.data(), 32, 32, 37), ng(damaged.data(), 32, 32, 37);
+
+    omp_set_dynamic(0);
+    omp_set_num_threads(2);
+    Euresys::Open_eVision::EROIBW8 single(damaged.data(), 32, 32, 37, [] {
+        Require(!omp_in_parallel(), "A single ROI started OpenMP workers");
+    });
+    const auto single_result = vision.InspectTray({&single});
+    Require(single_result.size() == 1 && single_result.front().segmentation->defects.size() == 2,
+            "Single ROI lost defects");
+
     const auto results = vision.InspectTray({&ok, &ng, &ng});
     Require(results.size() == 3 && !results.front().segmentation->has_defect, "Wrong OK chip");
     std::ostringstream report;

@@ -11,7 +11,8 @@ CSeVision::InspectTray(const std::vector<Euresys::Open_eVision::EROIBW8*>& rois)
     std::vector<std::exception_ptr> errors(rois.size());
     const auto count = static_cast<std::ptrdiff_t>(rois.size());
 #ifdef _OPENMP
-#pragma omp parallel for
+    // A single ROI lets OpenVINO use the CPU without idle OpenMP workers competing.
+#pragma omp parallel for if(count > 1)
 #endif
     for (std::ptrdiff_t i = 0; i < count; ++i) {
         try {

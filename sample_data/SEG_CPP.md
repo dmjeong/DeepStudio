@@ -65,6 +65,21 @@ void InspectAndReport(CSeVision& vision, const std::vector<Euresys::Open_eVision
 
 검사 중 CSV가 바뀌어도 이 트레이의 모든 ROI에 같은 모델 버전 묶음이 적용됩니다. 검사 이력에는 같은 `tray`에서 `ModelName(1)`과 `DeviceName(1)`을 읽어 실제 사용한 파일과 장치를 남길 수 있습니다. 각 호출이 사용할 버퍼와 추론 요청은 내부에서 빌립니다. ROI와 그 부모 영상은 루프가 끝날 때까지 유지하세요. 기존 트레이가 옛 버전을 계속 참조하면 세 번째 버전의 적용은 그 참조를 놓은 다음 주기로 미룹니다.
 
+### 분할은 한 장, 분류는 여러 칩인 경우
+
+원본 한 장의 `InferSeg`는 바깥쪽 `#pragma omp parallel` 블록까지 끝난 다음 호출하세요. 분류 칩 루프에는 기존 OpenMP를 사용합니다. 분류와 분할에서 같은 모델 버전 묶음을 유지하려면 이 예시처럼 루프 전에 `Snapshot()`을 한 번 잡습니다.
+
+```cpp
+const auto active = vision.Snapshot();
+#pragma omp parallel for if(chip_count > 1)
+for (int i = 0; i < chip_count; ++i) {
+    classification[i] = active->Infer(*chip_rois[i], 0);
+}
+const auto segmentation = active->InferSeg(full_frame, 1);
+```
+
+OpenVINO는 `InferSeg` 한 번 안에서 CSV의 CPU 스레드를 사용합니다. OpenMP 작업자가 대기하며 CPU 시간을 쓰면 이 호출이 느려질 수 있습니다. `InspectTray` 예제도 ROI가 한 개일 때 OpenMP 작업자 생성을 건너뜁니다.
+
 ## 분할 판정 읽기
 
 [ex.cpp의 PrintDefects](ex.cpp)에서 바깥 루프는 칩을 순회하고, 안쪽 루프는 같은 칩에서 검출된 모든 결함을 순회합니다. 양품은 출력 줄이 없고 한 칩에 결함이 세 개면 같은 칩 번호로 세 줄이 출력됩니다. 칩 번호는 1부터 시작합니다. 좌표는 해당 ROI의 왼쪽 위가 원점입니다.
