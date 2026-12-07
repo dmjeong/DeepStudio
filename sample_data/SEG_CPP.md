@@ -24,15 +24,15 @@ VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌
 ```csv
 index,camtype,task,name,device,threads,requests,key
 0,TOP,classify,inspect_cls_261204_10H.dvsenc,CPU,4,2,inspection.key
-1,TOP,segment,inspect_seg_261204_10H.dvsenc,GPU.0,0,2,inspection.key
+1,TOP,segment,inspect_seg_261204_10H.dvsenc,GPU.0,0,1,inspection.key
 2,TOP,detect,inspect_det_261204_10H.dvsenc,CPU,4,2,inspection.key
 3,TOP,anomaly,inspect_ad_261204_10H.dvsenc,CPU,4,2,inspection.key
 ```
 
 - `device`는 `CPU`, `GPU`, `GPU.0` 등입니다. 실제로 열린 장치 이름은 `vision.Snapshot()->DeviceName(1)`에서 읽습니다. UHD 630은 현장 드라이버가 해당 GPU를 노출하고 그 모델이 컴파일돼야 합니다. 장치나 연산이 맞지 않으면 슬롯과 장치명을 포함한 오류를 반환합니다. [Intel GPU 설정](https://docs.openvino.ai/2024/get-started/configurations/configurations-intel-gpu.html)
-- `threads`는 해당 모델의 CPU 계산 스레드 수입니다. 0은 런타임 기본값입니다. `requests`는 모델 하나에서 동시에 처리할 ROI 수입니다. 이 값이 2이면 세 번째 호출은 앞선 요청 하나가 끝날 때까지 기다립니다.
+- `threads`는 해당 모델의 CPU 계산 스레드 수입니다. 0은 런타임 기본값입니다. `requests`는 동시에 처리할 ROI 수이자 OpenVINO에 요청하는 스트림 수입니다. 분할을 한 장씩 실행하면 `CPU,4,1`을 사용합니다. 이 값이 2이면 세 번째 호출은 앞선 요청 하나가 끝날 때까지 기다립니다.
 - `name`은 모델 폴더 안의 파일명입니다. 접미사는 연월일과 시각(예: `261204_10H`) 또는 초까지 있는 `261204_101530`을 씁니다. 더 최신 파일로 교체하거나 같은 파일의 장치·요청 수를 바꿀 수 있습니다. 파일 내용을 교체할 때는 새 버전 이름을 사용하세요.
-- `key`는 CSV 옆의 키 파일명입니다. 공통 키도, 모델별 키도 가능합니다. 비우면 초기화 때 지정한 키를 사용합니다. 기존 네 열만 있는 CSV의 기본값은 `CPU,4,2`입니다.
+- `key`는 CSV 옆의 키 파일명입니다. 공통 키도, 모델별 키도 가능합니다. 비우면 초기화 때 지정한 키를 사용합니다. `requests`를 생략하면 분할은 1, 다른 태스크는 2를 사용합니다. 장치와 스레드 수를 생략한 기본값은 `CPU,4`입니다.
 
 ## 기존 코드에서 호출할 위치
 
@@ -52,6 +52,30 @@ void StartInspection(Deepstudio::Models& vision, const std::filesystem::path& bi
 위 배치에서는 모델은 `bin/models/`, 키는 `bin/`에 둡니다. 기본 감시 간격은 1초입니다. 기존 CSV 감시 스레드를 유지하는 앱은 그 스레드에서 `vision.ChangeModel(error)`만 주기적으로 호출하세요. 내장 감시 스레드의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
 
 모델을 읽는 동안 검사는 계속됩니다. 변경한 행들이 모두 복호화·장치 로드·워밍업을 마치면 모델 묶음을 한 번에 교체합니다. 실패한 경우 직전 모델 묶음으로 계속 검사하고 다음 주기에 재시도합니다. 실행 중에는 시작할 때 등록한 슬롯 번호·카메라·태스크 구성을 유지합니다.
+
+### 직접 작성한 LoadShadow에서 분할 모델 열기
+
+`Deepstudio::Models`는 시작할 때와 교체할 때 모두 CSV의 장치, 스레드, 요청 수를 전달합니다. 자체 `LoadShadow`에서 분할 생성자를 직접 호출한다면 읽어 둔 CSV 값도 생성자에 넘겨야 합니다. 생성자의 끝에 `4, 2`를 쓰면 CSV에 `4,1`을 넣어도 두 스트림으로 열립니다.
+
+```cpp
+#include "deepstudio.h"
+
+std::shared_ptr<Deepstudio::seg> LoadSegShadow(
+    const std::filesystem::path& model_file,
+    const std::filesystem::path& key_file,
+    const std::string& device,
+    int threads,
+    int requests) {
+    const dvs_crypto::ScopedKey key(key_file);
+    auto shadow = std::make_shared<Deepstudio::seg>(model_file, key.value, device, threads, requests);
+    shadow->Warmup();
+    return shadow;
+}
+```
+
+CSV의 `device,threads,requests`가 `CPU,4,1`이면 함수에 `"CPU", 4, 1`을 넘깁니다. 워밍업이 성공한 뒤 기존 `std::atomic_store`에서 반환된 포인터를 교체에 사용하세요.
+
+### 트레이 검사 호출
 
 ```cpp
 #include "ex.h"

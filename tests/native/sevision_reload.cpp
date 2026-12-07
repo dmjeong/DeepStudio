@@ -63,6 +63,13 @@ void CheckUpdate(Deepstudio::Models& vision) {
     if (!vision.ChangeModel(error)) throw std::runtime_error(error);
 }
 
+void CheckSegStreams(const Deepstudio::seg& model, int expected) {
+    const auto count = std::to_string(expected);
+    const auto runtime = model.RuntimeDetails();
+    Require(runtime.find(" streams=" + count + " requested_threads=4 requests=" + count + " ") !=
+            std::string::npos, "Segmentation did not apply the requested runtime settings: " + runtime);
+}
+
 void TestMixedModels() {
     const fs::path csv = "models.csv", directory = "models", key = "example-only.key";
     std::string error;
@@ -138,33 +145,36 @@ void TestMixedModels() {
 
 void TestWatchedDeployment() {
     const fs::path csv = "watch.csv";
-    auto write = [&](int hour, const std::string &key) {
+    auto write = [&](int hour, const std::string &key, int requests) {
         const fs::path staged = "watch.next";
         {
             std::ofstream out(staged);
             out.exceptions(std::ios::failbit | std::ios::badbit);
             out << "index,camtype,task,name,device,threads,requests,key\n"
                 << "0,TOP,classify,sevision_ai_261126_" << hour << "H.dvsenc,CPU,1,2,example-only.key\n"
-                << "1,TOP,segment,sevision_seg_261126_" << hour << "H.dvsenc,CPU,2,2," << key << "\n";
+                << "1,TOP,segment,sevision_seg_261126_" << hour << "H.dvsenc,CPU,4," << requests << "," << key << "\n";
         }
         // The watcher runs throughout this update, including temporary file absence.
         fs::remove(csv);
         fs::rename(staged, csv);
     };
-    write(16, "example-only.key");
+    write(16, "example-only.key", 2);
     Deepstudio::Models vision;
     std::string error;
     if (!vision.InitializeModel(csv, "models", {}, error)) throw std::runtime_error(error);
     auto tray = vision.Snapshot();
+    CheckSegStreams(*tray->segmenters.at(1), 2);
     CameraRoi frame;
-    write(17, "wrong.key");
+    write(17, "wrong.key", 1);
     Require(!vision.ChangeModel(error) && vision.Snapshot() == tray, "Invalid second slot published a partial table");
     vision.StartWatching(std::chrono::milliseconds(20));
-    write(17, "example-only.key");
+    write(17, "example-only.key", 1);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (vision.Snapshot() == tray && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     vision.StopWatching();
+    CheckSegStreams(*vision.SegmenterSnapshot(1), 1);
+    CheckSegStreams(*tray->segmenters.at(1), 2);
     Require(vision.Infer(frame).class_name == "white_v2" && MaskId(vision.InferSeg(frame)) == 0,
             "CSV watcher failed to publish complete replacements");
     Require(tray->Infer(frame).class_name == "white_v1" && MaskId(tray->InferSeg(frame)) == 1,
@@ -180,10 +190,16 @@ void TestWatchedDeployment() {
     const auto live=vision.Snapshot();
     Require(!vision.ChangeModel(error) && vision.Snapshot()==live && error.find("GPU.999")!=std::string::npos,
             "A GPU reload failure displaced live models");
-    write(17,"example-only.key");
+    write(17, "example-only.key", 1);
     CheckUpdate(vision);
     Require(vision.Snapshot()==live,"Reverting to the applied CSV reloaded models");
 
+    write(17, "example-only.key", 2);
+    CheckUpdate(vision);
+    Require(vision.Snapshot() != live && vision.Snapshot()->ModelName(1) == live->ModelName(1) &&
+            vision.ClassifierSnapshot(0) == live->classifiers.at(0), "Stream-only update reloaded the wrong models");
+    CheckSegStreams(*vision.SegmenterSnapshot(1), 2);
+    CheckSegStreams(*live->segmenters.at(1), 1);
 }
 
 void TestAllTasks() {
@@ -308,6 +324,10 @@ void TestSegmentationOnly() {
     Require(!vision.InitializeModel("seg-only.csv", "plain", {}, error), "Production accepted a plaintext model");
     WriteCsv("seg-only.csv", 0, 16);
     if (!vision.InitializeModel("seg-only.csv", "models", "example-only.key", error)) throw std::runtime_error(error);
+    CheckSegStreams(*vision.SegmenterSnapshot(1), 1);
+    const dvs_crypto::ScopedKey key("example-only.key");
+    const Deepstudio::seg direct("models/sevision_seg_261126_16H.dvsenc", key.value, Deepstudio::seg::Device::CPU);
+    CheckSegStreams(direct, 1);
     Require(MaskId(vision.InferSeg(frame)) == 1, "Segmentation-only startup failed");
     WriteCsv("seg-only.csv", 0, 17);
     CheckUpdate(vision);

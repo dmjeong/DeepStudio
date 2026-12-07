@@ -101,7 +101,7 @@ inline Specs Read(const std::filesystem::path& csv, bool inspection = false) {
             return std::stoi(value);
         };
         spec.threads = number("threads", 4, 0, 1024);
-        spec.requests = number("requests", 2, 1, 256);
+        spec.requests = number("requests", spec.task == "segment" ? 1 : 2, 1, 256);
         spec.key = field("key", "");
         if (!spec.key.empty() && (ControlCharacter(spec.key) || spec.key.find_first_of("/\\:*?\"<>|") != std::string::npos ||
             std::filesystem::u8path(spec.key).extension() != ".key"))

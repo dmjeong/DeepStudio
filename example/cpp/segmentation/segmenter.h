@@ -83,7 +83,7 @@ class Segmenter {
     };
     using Result = std::unique_ptr<Output>;
 
-    Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4, int parallel_requests = 2) {
+    Segmenter(const char *json_path_utf8, Device device, int cpu_threads = 4, int parallel_requests = 1) {
         if (!json_path_utf8)
             throw std::invalid_argument("Invalid segmentation JSON path");
         const auto path = std::filesystem::u8path(json_path_utf8);
@@ -96,7 +96,7 @@ class Segmenter {
     }
 
     Segmenter(const std::filesystem::path &package_path, const dvs_crypto::Key &key, Device device,
-              int cpu_threads = 4, int parallel_requests = 2) {
+              int cpu_threads = 4, int parallel_requests = 1) {
         LoadPackage(package_path, key, device == Device::GPU ? "GPU" : "CPU", cpu_threads, parallel_requests);
     }
     Segmenter(const std::filesystem::path &package_path, const dvs_crypto::Key &key, const std::string &device,

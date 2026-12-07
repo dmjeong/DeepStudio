@@ -11,9 +11,9 @@
 1. Windows 예제 ZIP의 `include` 폴더를 **C/C++ → 일반 → 추가 포함 디렉터리**, `lib` 폴더를 **링커 → 일반 → 추가 라이브러리 디렉터리**에 추가하세요. 이미 분류를 쓰고 있다면 이 ZIP의 ONNX Runtime 1.29.0 헤더·LIB·DLL 버전을 맞추세요.
 2. **x64, C++17, VS2017 15.9(v141)**에서 `/Zc:noexceptTypes`, `/utf-8`을 켜세요. 아래 여러 ROI 예제에는 **C/C++ → 언어 → OpenMP 지원 → 예 (/openmp)**도 켭니다.
 3. `bin`의 DLL을 검사 EXE 옆에 복사하세요. 분류는 `onnxruntime.dll`, 분할은 Intel OpenVINO C 런타임, CPU/GPU 플러그인, ONNX 프런트엔드 및 TBB를 사용합니다. 분할은 Intel DLL을 직접 로드합니다. 사용자 프로젝트에 필요한 eVision SDK는 기존 설정을 사용하세요.
-4. 분류와 분할을 암호화해서 내보낼 때 각각 **기존 키 선택**에서 같은 키를 지정합니다. `Deepstudio::cls(cls_path, key)`와 `Deepstudio::seg(seg_path, key, Deepstudio::seg::Device::CPU, 4, 2)`가 각 패키지를 엽니다. CSV 교체와 파일별 배치 경로는 [CSeVision 예제](../../../sample_data/SEG_CPP.md)에 있습니다. 아래 JSON 생성자는 평문으로 내보낸 모델에 사용합니다.
+4. 분류와 분할을 암호화해서 내보낼 때 각각 **기존 키 선택**에서 같은 키를 지정합니다. 분류는 `Deepstudio::cls(cls_path, key)`, 한 장씩 실행하는 분할은 `Deepstudio::seg(seg_path, key, Deepstudio::seg::Device::CPU, 4, 1)`로 엽니다. CSV 교체와 파일별 배치 경로는 [CSeVision 예제](../../../sample_data/SEG_CPP.md)에 있습니다. 아래 JSON 생성자는 평문으로 내보낸 모델에 사용합니다.
 
-## 모델 로드와 병렬 검사
+## 여러 ROI를 동시에 분할하는 예제
 
 아래 클래스를 기존 검사 프로그램에 넣고, 시작할 때 모델 경로 두 개와 대표 ROI로 한 번 생성하세요. 검사 루프에서는 같은 객체의 `Inspect`만 호출합니다. 여러 ROI를 분류·분할에 배분하는 [InspectRois 전체 코드](../inspect_rois.h)도 ZIP의 `include`에 들어 있습니다.
 
@@ -41,7 +41,7 @@ public:
 ```
 
 - i번째 ROI의 분류는 `results[i].classification.class_name`과 `confidence`로 읽습니다. 분할은 `results[i].segmentation->has_defect`, `class_name`, `confidence`로 판정과 대표 결함을 읽습니다. `defects`는 결함별 목록이고 `mask`는 위치 표시용입니다. [CSeVision에서 결과 읽기](../../../sample_data/SEG_CPP.md#분할-판정-읽기)
-- 분할 생성자의 `4`는 OpenVINO 모델 하나에 허용할 CPU 계산 스레드 수, `2`는 서로 다른 ROI를 동시에 처리할 추론 요청 수입니다. 요청이 모두 사용 중이면 다음 호출이 반환을 기다립니다. 각 호출의 `request_wait_ms`에서 그 시간을 확인할 수 있습니다. 한 ROI의 타일은 순서대로 합칩니다.
+- 이 예제의 `4`는 OpenVINO CPU 계산 스레드 수, `2`는 동시 추론 요청 수이자 OpenVINO 스트림 요청값입니다. 한 장씩 분할하는 코드에서는 마지막 인자에 `1`을 넘기거나 기본값을 사용합니다. 요청이 모두 사용 중이면 다음 호출은 반환을 기다립니다. 이 시간은 `request_wait_ms`에 표시됩니다. 한 ROI의 타일은 순서대로 합칩니다.
 - 분류는 호출마다 작업 버퍼를 자동으로 빌립니다. 이미 OpenMP 루프가 있다면 루프 안에서 `classifier_.InferEvision(roi)` 또는 `segmenter_.InferEvision(roi)`를 직접 부르세요. 기존 `shared_ptr` 모델 교체를 쓸 때는 검사 시작 시 `std::atomic_load`로 받은 포인터를 검사 종료까지 보관하세요. 카메라의 ROI와 부모 영상은 호출 도중 덮어쓰지 않아야 합니다.
 - 컬러 분할은 `segmenter_.Infer(data, width, height, 3, pitchBytes)`로 BGR8 버퍼를 전달합니다. 분할만 사용하는 프로젝트는 `segmenter.h`로 시작할 수 있습니다.
 
