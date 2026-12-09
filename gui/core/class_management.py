@@ -116,7 +116,7 @@ def _remap_labels(path, deleted, count, task):
         if task == "obb":
             from core.paths import ensure_python_path
             ensure_python_path()
-            from obb import validate_corners
+            from dataset.obb import validate_corners
             validate_corners(coordinates)
         if class_id == deleted:
             removed += 1

@@ -7,10 +7,10 @@ from pathlib import Path
 
 def train_project(context, project, device):
     import torch
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     from core.project import ProjectManager, RunRecord
     from core.training_artifacts import publish_best, training_hyperparameters
-    from train_dinomaly import train_dinomaly
+    from train.train_dinomaly import train_dinomaly
 
     cfg = project.training
     run_id = ProjectManager.new_run_id(

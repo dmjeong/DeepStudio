@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from core.paths import ensure_python_path
 
 ensure_python_path()
-from builtin_assets import (  # noqa: E402
+from models.builtin_assets import (  # noqa: E402
     ASSET_FILES, SOURCE_URLS, asset_status, import_asset, missing_asset_help, user_asset_root,
 )
 
@@ -41,6 +41,7 @@ USED_BY = {
     "dinov2_vits14": "DINOv2 ViT-S/14 분류·분할",
     "dinov2_vitl14": "DINOv2 ViT-L/14 분류",
     "siglip2_so400m_cls": "SigLIP 2 So400m/16 분류",
+    "dinov2_vitb14_reg": "DINOv2 ViT-B/14 + Registers 분할",
     "dinov2_vitb14": "DINOv2 ViT-B/14 분류·분할",
     "libreyolo_classify_mobilenetv4_small": "MobileNetV4 분류",
     "libreyolo_classify_mobilenetv4_medium": "MobileNetV4 Medium 분류",

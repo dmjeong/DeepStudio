@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "python"))
 def test_patchcore_wrapper_exports_and_verifies_fixed_bank(tmp_path, input_size):
     import torch
     import torch.nn as nn
-    from export_patchcore_onnx import export_patchcore_model
-    from patchcore import STANDARD_SCORE_DEFINITION
+    from export.export_patchcore_onnx import export_patchcore_model
+    from models.patchcore import STANDARD_SCORE_DEFINITION
 
     class TinyBackbone(nn.Module):
         def forward(self, images):
@@ -43,6 +43,8 @@ def test_patchcore_wrapper_exports_and_verifies_fixed_bank(tmp_path, input_size)
     config = (tmp_path / "patchcore.json")
     assert config.is_file()
     manifest = json.loads(config.read_text())
+    assert manifest["model_version"] == result["model_version"]
+    assert manifest["model_exported_at"] == result["model_exported_at"]
     import onnxruntime as ort
     session = ort.InferenceSession(result["output_path"], providers=["CPUExecutionProvider"])
     assert manifest["input_name"] == session.get_inputs()[0].name
@@ -65,8 +67,8 @@ def test_patchcore_wrapper_exports_and_verifies_fixed_bank(tmp_path, input_size)
 def test_patchcore_export_rejects_uncalibrated_model_and_clamps_neighbors(tmp_path):
     import torch
     import torch.nn as nn
-    from export_patchcore_onnx import export_patchcore_model
-    from patchcore import STANDARD_SCORE_DEFINITION
+    from export.export_patchcore_onnx import export_patchcore_model
+    from models.patchcore import STANDARD_SCORE_DEFINITION
 
     class TinyBackbone(nn.Module):
         def forward(self, images):

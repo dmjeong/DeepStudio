@@ -37,13 +37,20 @@ class WebBootstrapTests(unittest.TestCase):
             requirements.write_text("studio-bootstrap-fixture==1.0\n", encoding="utf-8")
             wheels = root / "wheels"
             wheels.mkdir()
+            # PyCharm and plugin tools can add packages unrelated to the managed venv.
+            host = root / "ide-packages"
+            metadata = host / "unrelated-1.0.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "METADATA").write_text(
+                "Metadata-Version: 2.1\nName: unrelated\nVersion: 1.0\nRequires-Dist: never-installed\n",
+                encoding="utf-8")
             fixture_wheel(wheels, "1.0")
             fixture_wheel(wheels, "2.0")
             environment = root / ".venv"
             state = root / "state"
             marker = environment / ".deep-studio-web.json"
             with patch("webapp.bootstrap.environment_path", return_value=environment), patch.dict(os.environ, {
-                "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": wheels.as_uri(), "PIP_CONFIG_FILE": os.devnull,
+                "PYTHONPATH": str(host), "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": wheels.as_uri(), "PIP_CONFIG_FILE": os.devnull,
             }):
                 def setup():
                     return ensure_environment(root, state, runtime_modules=("studio_bootstrap_fixture",))

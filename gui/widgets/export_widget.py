@@ -29,7 +29,7 @@ from PySide6.QtGui import QFont
 from core.paths import ensure_python_path
 ensure_python_path()
 
-from export_onnx import deployment_preview, export_checkpoint
+from export.export_onnx import deployment_preview, export_checkpoint
 from core.project import ProjectData
 from widgets.common import NoWheelComboBox, NoWheelSpinBox
 
@@ -61,7 +61,7 @@ class ExportWorker(QThread):
             if self.merge_with:
                 if self.options["precision"] != "float32":
                     raise ValueError("두 분할 모델을 합칠 때는 FP32 정밀도를 선택하세요.")
-                from merge_segmenters import export_merged
+                from export.merge_segmenters import export_merged
                 region = (self.options.get("overrides") or {}).get("region_size")
                 result = export_merged(self.checkpoint_path, self.merge_with, self.output_path, region=region,
                                        opset_version=self.options["opset_version"], verify=self.options["verify"],
@@ -252,7 +252,8 @@ class ExportWidget(QWidget):
         validation_hint.setWordWrap(True)
         validation_hint.setStyleSheet("color: #8A92A4;")
         opt_layout.addRow("", validation_hint)
-        self.precision_check = QCheckBox("고정밀 호환 내보내기 허용 (느려질 수 있음, 실제 이미지 검증 모드에서는 미사용)")
+        self.precision_check = QCheckBox("FP32 검증 실패 시 고정밀 계산 허용 (추론이 느려질 수 있음)")
+        self.precision_check.setToolTip("EfficientNet 실제 이미지 검증에서는 공간 평균의 누적 정밀도를 높여 같은 폴더 전체를 재검사합니다.")
         opt_layout.addRow("", self.precision_check)
         self._previous_precision = "float32"
         self.export_precision.currentIndexChanged.connect(self._precision_changed)
@@ -271,7 +272,7 @@ class ExportWidget(QWidget):
         key_create.clicked.connect(self._create_key)
         key_row.addWidget(key_create)
         opt_layout.addRow("암호키:", key_row)
-        key_hint = QLabel("모든 태스크 지원. 복호화는 프로그램 시작 때 한 번만 수행합니다. 키를 잃으면 모델을 열 수 없으므로 별도로 보관하세요.")
+        key_hint = QLabel("여러 모델에 같은 키를 쓰려면 각 모델을 내보낼 때 ‘기존 키 선택’에서 같은 .key를 고르세요. 복호화는 모델을 불러올 때 한 번 수행합니다. 키는 별도로 보관하세요.")
         key_hint.setWordWrap(True)
         opt_layout.addRow("", key_hint)
 
@@ -282,7 +283,7 @@ class ExportWidget(QWidget):
         btn_row.addStretch()
 
         self.benchmark_btn = QPushButton("CPU 실행기·정밀도 비교…")
-        self.benchmark_btn.setToolTip("ONNX Runtime과 OpenVINO의 정밀도와 CPU 스레드 수를 비교합니다.")
+        self.benchmark_btn.setToolTip("ONNX Runtime과 OpenVINO의 FP32·FP16·INT8을 비교합니다. 의미 분할은 RAMP도 선택할 수 있습니다.")
         self.benchmark_btn.clicked.connect(self._open_precision_benchmark)
         btn_row.addWidget(self.benchmark_btn)
 
@@ -326,7 +327,7 @@ class ExportWidget(QWidget):
         self.dataset_verify_check.setChecked(efficientnet)
         self.dataset_verify_check.setEnabled(efficientnet)
         if efficientnet:
-            from classification_export_validation import collect_images
+            from export.classification_export_validation import collect_images
             for folder in (project.data.val_dir, project.data.test_dir, project.data.train_dir):
                 try:
                     collect_images(folder, project.data.class_names)
@@ -355,7 +356,7 @@ class ExportWidget(QWidget):
         if (project.task == "segment" and
                 str(getattr(project.model, "model_id", "")).startswith("sam2_hiera_") and
                 not self.ckpt_edit.text().strip()):
-            from builtin_assets import builtin_asset_path
+            from models.builtin_assets import builtin_asset_path
             self.ckpt_edit.setText(str(builtin_asset_path(project.model.model_id)))
             self._auto_checkpoint = self.ckpt_edit.text()
 
@@ -384,19 +385,22 @@ class ExportWidget(QWidget):
         )), image_dirs[0] if image_dirs else "")
         fp32_path = self._benchmark_reference if os.path.isfile(self._benchmark_reference) else ""
         output = self.output_edit.text().strip()
-        fp16_path = int8_path = ""
+        fp16_path = int8_path = ramp_path = ""
         if output and Path(output).suffix.lower() == ".onnx":
             config = Path(output).with_suffix(".json")
             if config.is_file():
                 try:
                     manifest = json.loads(config.read_text(encoding="utf-8"))
-                    precision = manifest.get("export", {}).get("precision", "float32")
+                    from export.benchmark_ramp import precision_kind
+                    precision = precision_kind(manifest.get("export", {}))
                     if manifest.get("model_path") and precision == "float32":
                         fp32_path = str(config)
                     elif manifest.get("model_path") and precision == "float16":
                         fp16_path = str(config)
                     elif manifest.get("model_path") and precision == "int8":
                         int8_path = str(config)
+                    elif manifest.get("model_path") and precision == "ramp":
+                        ramp_path = str(config)
                 except (OSError, ValueError, AttributeError, TypeError):
                     pass  # The chooser remains available for exported manifests in other locations.
         checkpoint = self.ckpt_edit.text().strip()
@@ -411,8 +415,13 @@ class ExportWidget(QWidget):
             model_id = getattr(getattr(self.project, "model", None), "model_id", "")
             if model_id.startswith("sam2_hiera_"):
                 temporary_export["sam2_model_id"] = model_id
+        semantic = None
+        if self.project:
+            model_id = getattr(self.project.model, "model_id", "") or ""
+            semantic = self.project.task == "segment" and not model_id.startswith("sam2_")
         self._benchmark_dialog = PrecisionBenchmarkDialog(
-            self, fp32_path=fp32_path, fp16_path=fp16_path, int8_path=int8_path,
+            self, fp32_path=fp32_path, fp16_path=fp16_path, int8_path=int8_path, ramp_path=ramp_path,
+            semantic_project=semantic, project_task=getattr(self.project, "task", None),
             checkpoint_export=temporary_export, image_dir=image_dir,
             calibration_dir=self.calibration_edit.text().strip(),
             browse_dir=str(Path(output).parent) if output else "",
@@ -501,7 +510,7 @@ class ExportWidget(QWidget):
         self.verify_check.setText("출력 검증 (PyTorch → FP32 ONNX → FP16 ONNX)" if fp16 else
                                   "출력 검증 (PyTorch vs ONNX)")
         self.verify_check.setEnabled(not fp16)
-        self.precision_check.setEnabled(not fp16)
+        self.precision_check.setEnabled(precision == "float32")
         self.calibration_edit.setEnabled(not fp16)
         self.calibration_browse.setEnabled(not fp16)
         if self.project is not None:
@@ -536,7 +545,7 @@ class ExportWidget(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "새 암호키를 별도로 보관할 위치", "", "암호키 (*.key)")
         if path:
             try:
-                from model_crypto import create_key
+                from export.model_crypto import create_key
                 create_key(path)
                 self.key_edit.setText(path)
                 self.encrypt_check.setChecked(True)
@@ -569,7 +578,7 @@ class ExportWidget(QWidget):
         # bundled official checkpoint; a selected SAM2 fine-tune result stays
         # selected so its learned prompt/mask-decoder weights are exported.
         if sam2 and not ckpt_path:
-            from builtin_assets import builtin_asset_path
+            from models.builtin_assets import builtin_asset_path
             ckpt_path = str(builtin_asset_path(self.project.model.model_id))
             self.ckpt_edit.setText(ckpt_path)
 
@@ -585,7 +594,7 @@ class ExportWidget(QWidget):
         if self.encrypt_check.isChecked():
             encryption_key_path = self.key_edit.text().strip()
             try:
-                from model_crypto import read_key
+                from export.model_crypto import read_key
                 read_key(encryption_key_path)
             except Exception as exc:
                 QMessageBox.warning(self, "암호키 확인", str(exc))
@@ -633,7 +642,7 @@ class ExportWidget(QWidget):
             verify=self.verify_check.isChecked(), parent=self,
             validation_dir=validation_dir,
             precision=precision, calibration_dir=(self.calibration_edit.text().strip() or None) if precision == "int8" else None,
-            allow_precision_fallback=precision != "float16" and self.precision_check.isChecked(),
+            allow_precision_fallback=precision == "float32" and self.precision_check.isChecked(),
             encryption_key_path=encryption_key_path,
             merge_with=merge_with,
             overrides=({"region_size": [self.region_w.value(), self.region_h.value()]}
@@ -754,10 +763,14 @@ class ExportWidget(QWidget):
         if validation:
             measured = validation["selected"]
             if validation["policy"] == "classification_dataset_v1":
-                text += (f"\n실제 이미지 {validation['image_count']}장: 분류 일치·확률 검증 통과 (FP32)"
+                precision = "공간 평균 혼합 정밀도" if optimization.get("spatial_average") == "block_sum_fp64" else "FP32"
+                text += (f"\n실제 이미지 {validation['image_count']}장: 분류 일치·확률 검증 통과 ({precision})"
                          f"\n전처리+추론+후처리: 중앙값 {measured['pipeline_median_ms']:.2f} / "
                          f"p95 {measured['pipeline_p95_ms']:.2f} / 최대 {measured['pipeline_max_ms']:.2f} ms"
                          f"\n8ms 목표: {'측정 이미지 모두 충족' if validation['target_met'] else '미달성 — 내보내기 검증 통과와 별개'}")
+                diagnostic = validation.get("normalized_center_diagnostic", {})
+                if diagnostic.get("passed") is False:
+                    text += f"\n8비트 영상으로 만들 수 없는 정규화 중심 텐서에서만 별도 진단 실패: {diagnostic['reason']}"
             else:
                 text += (f"\n결정론적 합성 입력 {validation['probe_count']}개: top-1·확률·판정 마진 검증 통과 (FP32)"
                          f"\n현재 PC 모델 추론 중앙값: {measured['model_median_ms']:.2f} ms"

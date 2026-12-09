@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, Q
 from core.desktop_jobs import DesktopJob
 from core.job_manager import desktop_manager
 from core.project import ProjectManager
-from core.defect_generator import DefectParams, DefectType, DEFECT_INFO
-from core.defect_workflow import settings_for, validate_settings, validate_output, candidates, candidate_ids
-from core.defect_io import read_image
+from gen.defect_generator import DefectParams, DefectType, DEFECT_INFO
+from gen.defect_workflow import settings_for, validate_settings, validate_output, candidates, candidate_ids
+from gen.defect_io import read_image
 from core.image_display import display_rgb
 from widgets.common import NoWheelSpinBox, NoWheelDoubleSpinBox, NoWheelComboBox
 from webapp.storage import project_view

@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
-from model_crypto import MAGIC, create_key, decode_package, encrypt_config, encrypted_export, load_package, read_key
+from export.model_crypto import MAGIC, create_key, decode_package, encrypt_config, encrypted_export, load_package, read_key
 
 KEY = bytes(range(32))  # Public test vector, never a production key.
 
@@ -174,7 +174,7 @@ def test_external_weight_output_collision_preserves_source(tmp_path):
 
 def test_oversize_external_weights_fail_before_loading_or_publishing(tmp_path, monkeypatch):
     from onnx import helper, numpy_helper, TensorProto
-    import model_crypto
+    from export import model_crypto
     value = helper.make_tensor_value_info("w", TensorProto.FLOAT, [2048])
     weight = numpy_helper.from_array(np.zeros(2048, np.float32), "w")
     model = helper.make_model(helper.make_graph([], "large-external", [], [value], [weight]),
@@ -198,7 +198,7 @@ def test_oversize_external_weights_fail_before_loading_or_publishing(tmp_path, m
 
 def test_zero_length_external_tensor_is_bounded_on_older_onnx(tmp_path, monkeypatch):
     from onnx import helper, numpy_helper, TensorProto, external_data_helper
-    import model_crypto
+    from export import model_crypto
     weight = numpy_helper.from_array(np.zeros(0, np.float32), "w")
     external_data_helper.set_external_data(weight, "weights.bin", offset=0, length=0)
     weight.ClearField("raw_data")
@@ -315,8 +315,8 @@ def test_authenticated_header_requires_utf8_and_finite_json(tmp_path, encoding, 
 
 
 def test_export_option_routes_official_sam2_through_same_encryption(tmp_path, monkeypatch):
-    import export_onnx
-    import export_sam2_onnx
+    from export import export_onnx
+    from export import export_sam2_onnx
     seen = []
     def sam(model_id, checkpoint, output, **kwargs):
         seen.append(model_id)
@@ -339,4 +339,5 @@ def test_export_option_routes_official_sam2_through_same_encryption(tmp_path, mo
 
 
 def test_standalone_header_matches_sdk():
+    assert (ROOT / "example/cpp/model_package.h").read_bytes() == (ROOT / "cpp/include/model_package.h").read_bytes()
     assert (ROOT / "example/cpp/model_crypto.h").read_bytes() == (ROOT / "cpp/include/model_crypto.h").read_bytes()

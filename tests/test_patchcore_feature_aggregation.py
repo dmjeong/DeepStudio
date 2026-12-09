@@ -10,7 +10,7 @@ sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 torch = pytest.importorskip("torch")
 pytest.importorskip("torchvision")
 from torch.nn import functional as F
-from patchcore import (PatchCore, LEGACY_FEATURE_AGGREGATION as OLD,
+from models.patchcore import (PatchCore, LEGACY_FEATURE_AGGREGATION as OLD,
                        STANDARD_FEATURE_AGGREGATION as NEW, STANDARD_SCORE_DEFINITION)
 
 
@@ -119,7 +119,7 @@ def test_worker_rebuild_upgrades_but_append_keeps_old_space(tmp_path, append):
     pytest.importorskip("PySide6")
     from core.patchcore_trainer import PatchCoreWorker
     from core.project import ProjectManager
-    from patchcore import LEGACY_SCORE_DEFINITION
+    from models.patchcore import LEGACY_SCORE_DEFINITION
     pc = model(OLD)
     pc.score_definition = LEGACY_SCORE_DEFINITION
     pc.fit([inputs()])
@@ -144,7 +144,7 @@ def test_worker_rebuild_upgrades_but_append_keeps_old_space(tmp_path, append):
 
 
 def test_calibration_midpoint_keeps_f1_decisions_and_avoids_equality():
-    from patchcore_calibration import stable_threshold
+    from train.patchcore_calibration import stable_threshold
     values = np.array([1., 2., 4., 4., 5.], dtype=np.float32)
     result = stable_threshold(values, 4.)
     assert result["optimal_threshold"] == 3.
@@ -155,7 +155,7 @@ def test_calibration_midpoint_keeps_f1_decisions_and_avoids_equality():
 
 
 def test_calibration_retains_boundary_when_no_float32_gap_exists():
-    from patchcore_calibration import stable_threshold
+    from train.patchcore_calibration import stable_threshold
     a = np.float32(2)
     b = np.nextafter(a, np.float32(3))
     result = stable_threshold([a, b], b)
@@ -164,5 +164,5 @@ def test_calibration_retains_boundary_when_no_float32_gap_exists():
 
 
 def test_calibration_does_not_invent_margin_for_all_positive_partition():
-    from patchcore_calibration import stable_threshold
+    from train.patchcore_calibration import stable_threshold
     assert stable_threshold([2., 3.], 2.)["threshold_margin"] == 0

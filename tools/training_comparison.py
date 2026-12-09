@@ -74,7 +74,7 @@ def prepare(output, dataset_name="cifar10"):
 def official_factory(architecture, num_classes, in_channels, dropout, *, input_adapter="native"):
     import torch
     from torchvision import models
-    from efficientnet_contract import NATIVE_INPUT, IMPLEMENTATION_VERSION
+    from models.efficientnet_contract import NATIVE_INPUT, IMPLEMENTATION_VERSION
     assert in_channels in (1, 3) and input_adapter == NATIVE_INPUT
     model = getattr(models, architecture)(weights=None, num_classes=num_classes, dropout=dropout)
     if in_channels == 1:
@@ -180,9 +180,9 @@ def run_role(output, role, epochs, size, channels=1):
     checkpoint = torch.load(record.checkpoint_path, map_location="cpu", weights_only=False)
     paths = sorted((output / "data" / "val").glob("*/*.png"))
     targets = np.array([saved.data.class_names.index(p.parent.name) for p in paths])
-    from opencv_preprocess import read_image
-    from dataset import get_classification_transforms
-    from efficientnet import EfficientNet
+    from dataset.opencv_preprocess import read_image
+    from dataset.loaders import get_classification_transforms
+    from models.efficientnet import EfficientNet
     assert checkpoint["engine"] == "efficientnet"
     assert checkpoint["model_config"]["architecture"] == cfg.efficientnet_model
     constructor = official_factory if role.startswith("official") else EfficientNet

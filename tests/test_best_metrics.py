@@ -63,7 +63,7 @@ def test_missing_and_nonfinite_values_are_not_zero_or_previous_scores():
 def test_worker_retains_a_metric_present_only_at_the_best_epoch(tmp_path, monkeypatch):
     from types import SimpleNamespace
     import torch
-    import train_builtin
+    from train import train_builtin
     from core.project import ProjectManager
     from webapp.worker import _train_builtin_project
     project = ProjectManager.create_new("metrics", "classify", str(tmp_path / "project"), ["a", "b"])

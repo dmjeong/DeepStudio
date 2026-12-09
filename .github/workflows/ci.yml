@@ -50,7 +50,9 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install ruff
       - name: Lint Python
-        run: ruff check gui/core/ gui/widgets/ webapp/ run_web.py start_web.py tools/bootstrap_smoke.py tools/windows_release_smoke.py tools/package_web.py --select=E,F,W --ignore=E501,E402 --output-format=json --output-file=lint-results.json
+        run: ruff check gui/core/ gui/widgets/ python/gen/ webapp/ run_web.py start_web.py tools/bootstrap_smoke.py tools/windows_release_smoke.py tools/package_web.py --select=E,F,W --ignore=E501,E402 --output-format=json --output-file=lint-results.json
+      - name: Check engine package names
+        run: ruff check python/ --select=F821,F822,F823
       - name: Summarize lint
         if: always()
         id: lint_summary
@@ -276,9 +278,7 @@ jobs:
       - name: Install C++ dependencies
         run: sudo apt-get update && sudo apt-get install -y libopencv-dev nlohmann-json3-dev libssl-dev
       - name: Install ONNX Runtime
-        run: |
-          curl --fail --location --retry 3 https://github.com/microsoft/onnxruntime/releases/download/v1.29.0/onnxruntime-linux-x64-1.29.0.tgz -o "$RUNNER_TEMP/ort.tgz"
-          tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$RUNNER_TEMP"
+        run: python example/cpp/prepare_onnxruntime_sdk.py --platform linux-x64 "$RUNNER_TEMP/onnxruntime-linux-x64-1.29.0"
       - name: Configure C++
         run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(which python)" -DONNXRUNTIME_ROOT="$RUNNER_TEMP/onnxruntime-linux-x64-1.29.0"
       - name: Build C++
@@ -317,6 +317,8 @@ jobs:
       - name: Verify trained segmentation candidates and encrypted models in C++
         env:
           SEGMENT_PROBE: ${{ github.workspace }}/build/segment_probe
+          DVS_ONNX_TENSOR_PROBE: ${{ github.workspace }}/build/onnx_tensor_probe
+          QT_QPA_PLATFORM: offscreen
           DVS_REQUIRE_SEGMENT_PRETRAINED: "1"
           OMP_NUM_THREADS: "2"
           MKL_NUM_THREADS: "2"
@@ -326,6 +328,8 @@ jobs:
           python python/prepare_builtin_assets.py --only mobilenetv4_small_encoder,efficientnet_b1_encoder,shufflenet_v2_x1_0,bisenetv2_backbone,stdc1_backbone --strict
           python -m pytest -q tests/test_segmentation_candidates.py -k training_export_quantization_and_cpp
           python -m pytest -q tests/test_segmentation_pretrained.py
+          python -m pip install PySide6
+          python -m pytest -q tests/test_cracksegnet.py
       - name: Verify modern dense models FP32 INT8 encryption and native parity
         env:
           DVS_RUN_MODERN_INTEGRATION: "1"

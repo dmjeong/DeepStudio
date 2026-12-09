@@ -113,7 +113,7 @@ def reproject_center_crop(activation_map, original_shape, crop):
     """Place the cropped model view back into its exact source-image ROI."""
     from core.paths import ensure_python_path
     ensure_python_path()
-    from center_crop import center_crop_box
+    from dataset.center_crop import center_crop_box
     height, width = original_shape
     left, top, right, bottom = center_crop_box((width, height), crop)
     values = _as_activation_map(activation_map).astype(np.float32)

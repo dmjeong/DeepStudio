@@ -4,11 +4,13 @@ import copy
 import math
 from numbers import Real
 import numpy as np
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QFrame, QTableWidget, QTableWidgetItem, QHeaderView
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QFrame, QTableWidget, QTableWidgetItem, QHeaderView, QPushButton
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QColor
 
-from core.project import ProjectData
+from core.project import ProjectData, ProjectManager
+from widgets.mlflow_viewer import MlflowButton
+from core.training_journal import analysis_history
 from core.metrics import TASK_METRIC_NAMES
 from core.training_progress import record_epoch
 from core.best_metrics import (detection_evaluation_text, display_metrics, metric_label,
@@ -280,7 +282,7 @@ class LRChart(_BaseChart):
         self.ax.plot(epochs, self.lr_values, '-o',
                     color=CHART_COLORS["lr"], markersize=3,
                     linewidth=2.0, label='Learning Rate')
-        self.ax.fill_between(epochs, self.lr_values,
+        self.ax.fill_between(epochs, [float("nan") if value is None else value for value in self.lr_values],
                             alpha=0.15, color=CHART_COLORS["lr"])
 
         self.ax.set_xlabel('Epoch', color=CHART_COLORS["subtext"], fontsize=10)
@@ -580,6 +582,16 @@ class ModelCompareWidget(QWidget):
         title_label.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         title_label.setStyleSheet("color: #E8EAEF;")
         layout.addWidget(title_label)
+        self.project = None
+        self.analysis_runs = []
+        self.archive_paths = {}
+        self.analyze_button = QPushButton("학습 로그 분석…")
+        self.analyze_button.setEnabled(False)
+        self.analyze_button.clicked.connect(self.open_analysis)
+        layout.addWidget(self.analyze_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self.mlflow_button = MlflowButton(self)
+        layout.addWidget(self.mlflow_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.compare_table = QTableWidget(0, 1)
         self.compare_table.setHorizontalHeaderLabels(["Run"])
@@ -588,6 +600,15 @@ class ModelCompareWidget(QWidget):
         self.compare_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.compare_table.setAlternatingRowColors(True)
         layout.addWidget(self.compare_table, stretch=1)
+
+        self.reload_button = QPushButton("저장 기록 다시 읽기")
+        self.reload_button.clicked.connect(self.reload_history)
+        self.reload_button.setEnabled(False)
+        layout.addWidget(self.reload_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.read_warning = QLabel()
+        self.read_warning.setWordWrap(True)
+        self.read_warning.hide()
+        layout.addWidget(self.read_warning)
 
         # 안내
         self.placeholder = QLabel(
@@ -605,12 +626,33 @@ class ModelCompareWidget(QWidget):
 
         self.compare_table.hide()
 
+    def reload_history(self):
+        if self.project is not None:
+            self.update_comparison(self.project)
+
+    def open_analysis(self):
+        if self.project and self.analysis_runs:
+            from widgets.run_analysis import RunAnalysisDialog
+            row = max(0, self.compare_table.currentRow())
+            RunAnalysisDialog(self.project, row, self, runs=self.analysis_runs, archive_paths=self.archive_paths).exec()
+
     def update_comparison(self, project: ProjectData):
         """프로젝트의 모든 학습 기록을 비교 테이블로 표시"""
-        runs = project.runs
+        self.project = project
+        self.mlflow_button.use_project(ProjectManager.get_active_filepath(project))
+        self.reload_button.setEnabled(True)
+        runs, self.archive_paths, issues = analysis_history(project)
+        self.analysis_runs = runs
+        self.read_warning.setText("일부 기록을 읽을 수 없습니다. " + "\n".join(issues) if issues else "")
+        self.read_warning.setVisible(bool(issues))
         if not runs:
-            self.clear()
+            self.compare_table.setRowCount(0)
+            self.compare_table.hide()
+            self.analyze_button.setEnabled(False)
+            self.placeholder.show()
             return
+
+        self.analyze_button.setEnabled(True)
 
         # 테이블 헤더 구성
         headers = ["Run ID", "상태", "주요 지표", "Best Epoch",
@@ -634,7 +676,7 @@ class ModelCompareWidget(QWidget):
             self.compare_table.setItem(row, 0, run_item)
 
             # 상태
-            status_text = run.status
+            status_text = "종료 미확인" if run.status == "unclosed" else run.status
             self.compare_table.setItem(row, 1, QTableWidgetItem(status_text))
 
             # 주요 메트릭
@@ -701,6 +743,13 @@ class ModelCompareWidget(QWidget):
         self.compare_table.show()
 
     def clear(self):
+        self.project = None
+        self.analysis_runs = []
+        self.archive_paths = {}
+        self.read_warning.hide()
+        self.mlflow_button.use_project("")
+        self.reload_button.setEnabled(False)
+        self.analyze_button.setEnabled(False)
         self.compare_table.setRowCount(0)
         self.compare_table.hide()
         self.placeholder.show()

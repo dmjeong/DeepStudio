@@ -34,6 +34,7 @@ from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QIcon, QFont, QAction
 
 # 위젯 임포트
+from widgets.vlm_review_widget import VlmReviewWidget
 from widgets.project_widget import ProjectWidget
 from widgets.dataset_widget import DatasetWidget
 from widgets.training_widget import TrainingWidget
@@ -97,6 +98,7 @@ class MainWindow(QMainWindow):
         self.export_page = ExportWidget()
         self.defect_gen_page = DefectGenWidget()
         self.model_manager_page = ModelManagerWidget()
+        self.vlm_review_page = VlmReviewWidget()
 
         self.content_stack.addWidget(self.project_page)    # index 0
         self.content_stack.addWidget(self.dataset_page)     # index 1
@@ -105,6 +107,7 @@ class MainWindow(QMainWindow):
         self.content_stack.addWidget(self.export_page)      # index 4
         self.content_stack.addWidget(self.defect_gen_page)   # index 5
         self.content_stack.addWidget(self.model_manager_page) # index 6
+        self.content_stack.addWidget(self.vlm_review_page)   # index 7
 
         # ── 상태바 ──
         self._create_statusbar()
@@ -153,6 +156,7 @@ class MainWindow(QMainWindow):
             ("Export", "ONNX 모델 변환"),
             ("Defect Gen", "합성 불량 이미지 생성"),
             ("Settings", "기본 모델과 추가 Docker 모델 관리"),
+            ("VLM Review", "Gemma · Ministral 불량 검토 · 학습 · 시험"),
         ]
 
         for idx, (text, tooltip) in enumerate(nav_items):
@@ -241,7 +245,7 @@ class MainWindow(QMainWindow):
     def _navigate_to(self, index: int):
         """페이지 전환"""
         # 프로젝트 없으면 프로젝트 페이지만 허용
-        if index not in {0, 6} and self.project is None:
+        if index not in {0, 6, 7} and self.project is None:
             QMessageBox.information(
                 self, "프로젝트 필요",
                 "먼저 프로젝트를 생성하거나 열어주세요."
@@ -276,6 +280,7 @@ class MainWindow(QMainWindow):
         self.export_page.set_project(project)
         self.defect_gen_page.set_project(project)
         self.model_manager_page.set_project(project)
+        self.vlm_review_page.set_project(project)
 
         self.status_label.setText(
             f"Project: {project.name}  ·  "
@@ -285,6 +290,9 @@ class MainWindow(QMainWindow):
 
     def has_active_jobs(self):
         """모든 페이지의 실행 중 워커와 종료 결과 반영 대기 상태 확인."""
+        vlm = getattr(self, "vlm_review_page", None)
+        if getattr(vlm, "process", None) is not None or getattr(getattr(vlm, "comparison_dialog", None), "worker", None) is not None:
+            return True
         if getattr(getattr(self, "inference_page", None), "_inference_worker", None) is not None:
             return True
         if getattr(self.dataset_page, "_class_worker", None) is not None:
@@ -384,6 +392,7 @@ class MainWindow(QMainWindow):
     def _connect_signals(self):
         """시그널-슬롯 연결"""
         # ProjectWidget에서 프로젝트 생성 완료 시
+        self.dataset_page.vlm_review_requested.connect(self._open_vlm_review)
         self.project_page.project_created.connect(self._on_project_created)
         if hasattr(self.dataset_page, "about_to_change"):
             self.dataset_page.about_to_change.connect(self.training_page.collect_config)
@@ -396,6 +405,10 @@ class MainWindow(QMainWindow):
         )
         self.model_manager_page.models_changed.connect(self._on_model_catalog_changed)
         self.model_manager_page.project_updated.connect(self._on_model_manager_project_updated)
+
+    def _open_vlm_review(self, path):
+        self.vlm_review_page.show_image(path)
+        self._navigate_to(7)
 
     def _on_model_catalog_changed(self):
         """새 Docker 모델을 설치하면 현재 프로젝트의 선택 목록만 새로 고친다."""

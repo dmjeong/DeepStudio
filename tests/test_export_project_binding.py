@@ -52,6 +52,7 @@ def test_efficientnet_project_binds_local_images_and_never_enables_fp64_by_defau
         widget.set_project(project)
         assert widget.dataset_verify_check.isChecked()
         assert widget.validation_edit.text() == project.data.train_dir
+        assert widget.precision_check.isEnabled()
         assert not widget.precision_check.isChecked()
         other = ProjectManager.create_new("other", "segment", str(tmp_path / "other"), ["background", "part"])
         widget.set_project(other)
@@ -83,7 +84,8 @@ def test_efficientnet_project_accepts_training_folder_with_empty_class(tmp_path)
         app.processEvents()
 
 
-def test_export_worker_passes_explicit_validation_options(monkeypatch):
+@pytest.mark.parametrize("allow", [False, True])
+def test_export_worker_passes_explicit_validation_options(monkeypatch, allow):
     from widgets import export_widget
     captured = {}
     def export(*args, **kwargs):
@@ -91,10 +93,10 @@ def test_export_worker_passes_explicit_validation_options(monkeypatch):
         return {}
     monkeypatch.setattr(export_widget, "export_checkpoint", export)
     worker = export_widget.ExportWorker("source.pt", "output.onnx", 17, False, False, True,
-                                       validation_dir="local-images", allow_precision_fallback=False)
+                                       validation_dir="local-images", allow_precision_fallback=allow)
     worker.run()
     assert captured["validation_dir"] == "local-images"
-    assert captured["allow_precision_fallback"] is False
+    assert captured["allow_precision_fallback"] is allow
 
 
 @pytest.mark.parametrize("with_images", [False, True])
@@ -106,7 +108,7 @@ def test_fp16_export_button_saves_separate_deployment_and_reopens_for_comparison
     import numpy as np
     from PIL import Image
     from PySide6.QtWidgets import QMessageBox
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
     from widgets import export_widget
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
@@ -166,7 +168,7 @@ def test_fp16_export_button_saves_separate_deployment_and_reopens_for_comparison
         assert baseline.read_bytes() == b"fp32"
         manifest = json.loads(destination.with_suffix(".json").read_text(encoding="utf-8"))
         assert manifest["export"]["precision"] == "float16" and manifest["verification"] == "fp16_compared"
-        from onnx_session import cpu_session_options
+        from runtime.onnx_session import cpu_session_options
         session = ort.InferenceSession(str(destination.parent / manifest["model_path"]),
                                        cpu_session_options(num_threads=1), providers=["CPUExecutionProvider"])
         output, = session.run(None, {manifest["input_name"]: np.ones((1, 1, 32, 32), np.float32)})
@@ -198,7 +200,7 @@ def _blocked_native_stage(*, progress):
 
 
 def _benchmark_events(options, workspace, *, log, on_row, cancelled):
-    from precision_benchmark import _run_step
+    from export.precision_benchmark import _run_step
 
     log("비교 실행")
     rows = [
@@ -228,7 +230,7 @@ def _benchmark_events(options, workspace, *, log, on_row, cancelled):
 @pytest.mark.parametrize("stop_early", [False, True])
 def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp_path, monkeypatch, stop_early):
     import time
-    import precision_benchmark
+    from export import precision_benchmark
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
     monkeypatch.setattr(precision_benchmark, "run_desktop_benchmark", _benchmark_events)
@@ -253,6 +255,7 @@ def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp
         assert not dialog.isRunning()
         if stop_early:
             assert dialog.table.rowCount() == 1
+            assert "측정 중단" in Path(dialog.report_path).read_text(encoding="utf-8")
             assert "중단" in dialog.status.text()
             assert not Path((tmp_path / "workspace").read_text(encoding="utf-8")).exists()
             return
@@ -268,6 +271,9 @@ def test_precision_comparison_uses_shared_worker_and_displays_thread_results(tmp
         assert dialog.table.item(1, 7).text() == "판정 100%"
         assert dialog.table.item(2, 8).toolTip() == "지원하지 않는 그래프"
         assert "실패 1개" in dialog.status.text()
+        report = Path(dialog.report_path)
+        assert report.parent == config.parent
+        assert "지원하지 않는 그래프" in report.read_text(encoding="utf-8")
         assert "비교 실행" in dialog.log.toPlainText()
     finally:
         if dialog.worker is not None:
@@ -323,8 +329,8 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
     from PIL import Image
     import torch
 
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import record_original_size_training
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import record_original_size_training
     from widgets.precision_benchmark_dialog import PrecisionBenchmarkDialog
 
     pytest.importorskip("onnxruntime")
@@ -345,6 +351,7 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
     dialog = PrecisionBenchmarkDialog(
         image_dir=str(images), calibration_dir=str(images),
         checkpoint_export={"checkpoint_path": str(checkpoint)},
+        browse_dir=str(tmp_path / "내보내기"),
     )
     try:
         dialog.backend.setCurrentIndex(1)  # ONNX Runtime
@@ -363,6 +370,7 @@ def test_cpu_comparison_builds_missing_fp32_and_measures_matching_original_image
         assert "1장 제외" in log and "63×31 px" in log
         assert dialog.table.rowCount() == 3, log
         assert all(dialog.table.item(i, 8).text() == "완료" for i in range(3)), log
+        assert Path(dialog.report_path).parent == tmp_path / "내보내기"
         assert not list(tmp_path.glob("*.onnx"))
     finally:
         if dialog.worker is not None:

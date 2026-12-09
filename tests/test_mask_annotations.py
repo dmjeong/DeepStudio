@@ -69,7 +69,7 @@ def test_eraser_is_a_noneditable_operation_that_keeps_the_hole_after_reopen():
 
 
 def test_save_train_reopen_move_and_restore_on_failed_project_save(scene):
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
     project, image = scene
     document = load_mask_document(project, image, "train")
     assert not document.persisted

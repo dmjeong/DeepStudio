@@ -116,7 +116,7 @@ class LayerDebugContracts(unittest.TestCase):
     def test_real_backward_does_not_change_weights_or_rng(self):
         import copy
         import torch
-        from layer_debug import LayerInspector
+        from runtime.layer_debug import LayerInspector
         torch.manual_seed(5)
         baseline = torch.nn.Sequential(torch.nn.Linear(4, 6), torch.nn.ReLU(), torch.nn.Dropout(.2), torch.nn.Linear(6, 2))
         observed = copy.deepcopy(baseline)

@@ -18,7 +18,7 @@ PyInstaller EXE와 개발 환경 모두에서
 │  ┌──────────────────────────────────┐                        │
 │  │ sys._MEIPASS = _internal/        │ ← 번들 리소스 폴더     │
 │  │ GUI_DIR   = _internal/           │ ← app/, widgets/ 여기  │
-│  │ PYTHON_DIR= _internal/python/    │ ← model.py 여기       │
+│  │ PYTHON_DIR= _internal/python/    │ ← 학습·추론 패키지       │
 │  └──────────────────────────────────┘                        │
 │                                                              │
 │  사용법:                                                     │
@@ -56,7 +56,7 @@ def _get_gui_dir() -> str:
 
 def _get_python_dir() -> str:
     """
-    python/ 모듈 디렉토리 (model.py, dataset.py 등)
+    python/ 모듈 디렉토리 (models, dataset, train, export 등)
 
     탐색 순서:
     1. 번들 내 python/ (PyInstaller --add-data로 포함)

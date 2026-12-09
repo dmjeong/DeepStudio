@@ -25,7 +25,7 @@ class LibreYOLOGradCAM:
         self.cam = GradCAM(wrapper.model, target_layer="blocks", score_layer="classifier")
 
     def generate_image(self, image_path, input_size, target_class):
-        from libreyolo_classification import POLICY
+        from models.libreyolo_classification import POLICY
         if getattr(self.wrapper, "studio_input_policy", None) != POLICY:
             raise ValueError("LibreYOLO 전체 영상 전처리가 연결되지 않았습니다")
         tensor, image, _, _ = self.wrapper._preprocess(image_path, input_size=input_size)

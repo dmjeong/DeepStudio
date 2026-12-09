@@ -48,8 +48,8 @@ class PatchCoreModelInspectionTests(unittest.TestCase):
         from PySide6.QtWidgets import QApplication, QPushButton
         from torch.utils.data import DataLoader
         from core.inference_loading import load_cpu_engine
-        from patchcore import PatchCore
-        from patchcore_data import PatchCoreDataset
+        from models.patchcore import PatchCore
+        from dataset.patchcore_data import PatchCoreDataset
         from webapp.jobs import JobManager
         from widgets.inference_widget import InferenceWidget
         app = QApplication.instance() or QApplication([])

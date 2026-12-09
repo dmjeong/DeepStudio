@@ -117,7 +117,7 @@ def review_record(record, threshold=None, segment_rules=None):
             (row.get("heatmap") or {}).get("kind") == "PatchCore" and not normalized_patchcore(row)):
         from core.paths import ensure_python_path
         ensure_python_path()
-        from patchcore_scores import score_normalization, normalize_score, normalize_threshold, normalized_details
+        from runtime.patchcore_scores import score_normalization, normalize_score, normalize_threshold, normalized_details
         spec = score_normalization(row.get("threshold"))
         row["details"] = {**(row.get("details") or {}), **normalized_details(row["score"], row.get("threshold"), spec)}
         row["score"] = normalize_score(row["score"], spec)

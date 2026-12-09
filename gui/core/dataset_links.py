@@ -116,7 +116,7 @@ def validate_mask_link(project, image_path, mask_path, split):
     from core.paths import ensure_python_path
 
     ensure_python_path()
-    from spatial_data import load_semantic_mask
+    from dataset.spatial_data import load_semantic_mask
 
     if project.task != "segment":
         raise ValueError("정답 마스크 연결은 segmentation에서만 사용합니다.")

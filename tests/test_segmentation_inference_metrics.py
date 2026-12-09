@@ -230,7 +230,7 @@ def test_qt_batch_and_selected_metrics_survive_saved_result(dataset):
 @pytest.mark.parametrize('model_id', ['unet_resnet18', 'deeplabv3plus_resnet34', 'dinov2_vits14'])
 def test_real_builtin_forward_metrics_and_worker_persistence(dataset, tmp_path, monkeypatch, model_id):
     import torch
-    from builtin_models import build_builtin_model
+    from models.builtin_models import build_builtin_model
     from core.inference_engine import InferenceEngine
     import core.inference_loading as loading
     from core.desktop_jobs import inference_result

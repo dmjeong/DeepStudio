@@ -3,15 +3,27 @@
 **OpenCV 필요 없음.** 기존 eVision 프로그램의 `EImageBW8` 또는 `EROIBW8`를 전달한다.
 이 예제는 Studio에서 내보낸 **분류 모델**용이며 컬러·BW16 버퍼는 받지 않는다.
 
+같은 검사에서 OpenVINO 분할도 실행하려면 [deepstudio.h와 OpenMP 병렬 검사 예제](../segmentation/README.ko.md)를 사용하세요.
+
 암호화 모델은 [암호화 예제](../../ENCRYPTED_MODELS.md)를 따른다. `encrypted.cpp`는
 `.dvsenc` 로드·복호화·준비 추론 후 같은 `InferEvision()` / `InferBW8()`을 사용한다.
+
+**파일명 날짜로 여러 모델을 교체할 때:** [CSeVision 코드와 네 열 CSV](FILENAME_CSV_MODELS.md).
+`index,camtype,task,name`을 사용하며 `sevision_ai_261126_16H.dvsenc`처럼 이름에서 버전을 읽는다.
+[함수 두 개만 옮길 코드](sevision_csv_example.h), [샘플 CSV](models.csv),
+[실행 가능한 예제](sevision_csv_example.cpp)를 제공한다.
+`InitializeModel()`은 시작할 때 한 번, `ChangeModel()`은 사용자의 기존 스레드에서 주기적으로 호출한다.
+추론은 기존처럼 `atomic_load(&thd_classifier.at(index))`로 모델을 받아 실행한다.
+
+고정 파일명과 별도 버전 열을 쓰는 기존 방식은 [CSV 모델 교체 예제](CSV_MODEL_RELOAD.md)를 따른다.
+이 자동 감시 방식은 `Snapshot()`으로 받은 `shared_ptr`에서 기존 추론을 호출한다.
 
 ## 기존 프로그램에 넣기
 
 ### 이미 있는 EROIBW8을 입력하기
 
 `roi_example.h`는 실제 Open eVision의 **EROIBW8 참조를 받는 예제**다.
-기존 eVision 프로젝트에 `classifier.h`, `bw8_preprocess.h`, `roi_example.h`, 상위 폴더의 `model_crypto.h`와
+기존 eVision 프로젝트에 `classifier.h`, `bw8_preprocess.h`, `roi_example.h`, 상위 폴더의 `model_crypto.h` 및 `model_package.h`와
 상위 폴더의 `nlohmann` 폴더를 함께 복사한다. 기존 eVision 헤더·라이브러리 설정은 필요하다.
 
 ```cpp
@@ -44,7 +56,7 @@ API 사용은 [Euresys 공식 예제](https://documentation.euresys.com/products
 
 ### 공통 파일과 링크 설정
 
-1. 이 폴더의 **`classifier.h`, `bw8_preprocess.h`와 상위 폴더의 `model_crypto.h`**를 프로젝트에 복사한다.
+1. 이 폴더의 **`classifier.h`, `bw8_preprocess.h`와 상위 폴더의 `model_crypto.h` 및 `model_package.h`**를 프로젝트에 복사한다.
 2. 상위 폴더의 **`nlohmann` 폴더 전체**를 `classifier.h` 옆에 복사한다. `json.hpp`가 포함돼 있다. VS 추가 포함 디렉터리에 그 프로젝트 폴더와 ONNX Runtime 1.29.0의 `include`를 추가한다.
 3. ONNX Runtime의 `lib`를 라이브러리 경로에 추가하고 `onnxruntime.lib`를 링크한다. Windows 암호화용 `bcrypt.lib`는 헤더에서 자동 지정하며 OS 기본 구성이라 추가 DLL은 없다.
 4. x64 / C++17 / UTF-8 소스(`/utf-8`), 정확한 부동소수점(`/fp:precise`)으로 빌드한다.
@@ -210,7 +222,7 @@ Windows CI는 LibreYOLO 공개 API 형태의 작은 합성 모델을 Studio의 �
 아래 명령을 실행한다. 기존 사용자 예제 빌드에는 이 Python 환경이 필요 없다.
 
 ```bat
-python example/generate_export_test_assets.py example/build-export-assets
+python example/fixtures/generate_export_test_assets.py example/build-export-assets
 cmake -S example/cpp/with_evision -B example/build-export-check -G "Visual Studio 17 2022" -A x64 ^
   "-DONNXRUNTIME_ROOT=C:/libs/onnxruntime-win-x64-1.29.0" ^
   "-DSTUDIO_EXPORT_TEST_ASSETS=%CD%/example/build-export-assets"

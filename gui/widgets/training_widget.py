@@ -77,7 +77,7 @@ class TrainingWidget(TrainingForm, QWidget):
             if not self._selected_container_spec()[1]:
                 help_text = "선택한 추가 모델 팩이 설치되지 않았습니다. Settings에서 .dvmodel을 설치하세요."
         elif self.project is not None:
-            from builtin_assets import builtin_asset_path, required_pretrained_asset
+            from models.builtin_assets import builtin_asset_path, required_pretrained_asset
             asset = required_pretrained_asset(
                 self.project.task, str(mode), self.model_id_combo.currentData() or "",
                 efficientnet_model=self.efficientnet_model_combo.currentData() or "efficientnet_b0")
@@ -88,10 +88,14 @@ class TrainingWidget(TrainingForm, QWidget):
                 except (OSError, ValueError, RuntimeError):
                     help_text += (f"\n기본 가중치 준비 필요: {asset}. "
                                   "Python 실행은 gui/prepare_model_weights.bat을 먼저 실행하세요.")
+        dino3_transfer = self.model_id_combo.currentData() == "dinov3_vitb16_seg" and mode == "builtin_transfer"
+        if dino3_transfer:
+            help_text = "공식 ViT-B/16 .pth, model.safetensors 또는 이 분할 모델의 기존 학습 결과(.pt)를 선택하세요."
         self.mode_help.setText(help_text)
         self.hp_group.setEnabled(True)
         self.aug_group.setEnabled(mode not in {"efficientnet_resume"})
-        self.resume_edit.setPlaceholderText("중단 시 last.pt" if str(mode).endswith("_resume") else "추가 학습할 best.pt")
+        placeholder = "중단 시 last.pt" if str(mode).endswith("_resume") else "추가 학습할 best.pt"
+        self.resume_edit.setPlaceholderText(".pth, model.safetensors 또는 best.pt" if dino3_transfer else placeholder)
         # 커스텀 트랜스퍼 러닝: 커스텀에서만
         self.tl_group.setVisible(mode == "custom")
         # EfficientNet 학습 전략 (freeze 등): 파인튜닝·이어학습에서만
@@ -113,6 +117,16 @@ class TrainingWidget(TrainingForm, QWidget):
                        ("builtin_transfer", "로컬 Dinomaly / DINOv2 가중치로 시작"),
                        ("builtin_resume", "중단한 Dinomaly 학습 재개")]
             self.mode_desc.setText("정상 이미지만 에폭 학습. 인코더는 고정하고 재구성기를 학습합니다.")
+        elif model_id == "dinov3_vitb16_seg":
+            choices = [("builtin_transfer", "DINOv3 공식 백본 또는 Studio 체크포인트로 시작"),
+                       ("builtin_scratch", f"{name} 처음부터 학습"),
+                       ("builtin_resume", f"{name} 중단한 학습 재개")]
+            self.mode_desc.setOpenExternalLinks(True)
+            self.mode_desc.setText('Meta DINOv3 License 적용. 승인받은 '
+                                   '<a href="https://github.com/facebookresearch/dinov3#pretrained-models">'
+                                   'Meta ViT-B/16 백본(.pth)</a> 또는 '
+                                   '<a href="https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m">'
+                                   'Hugging Face model.safetensors</a>를 선택하세요.')
         elif model_id in LOCAL_TRANSFORMER_TEACHERS:
             choices = [("builtin_scratch", f"{name} 처음부터 학습"),
                        ("builtin_transfer", f"{name} 로컬 가중치로 추가 학습"),
@@ -124,7 +138,8 @@ class TrainingWidget(TrainingForm, QWidget):
         elif model_id in BUILTIN_SCRATCH_ONLY_IDS:
             # 사전학습 가중치가 없는 모델: 고를 수 없는 '사전학습으로 시작'은 보여 주지 않는다
             choices = [("builtin_scratch", f"{name} 처음부터 학습"),
-                       ("builtin_transfer", f"{name} 이전 학습 결과(.pt)로 이어서")]
+                       ("builtin_transfer", f"{name} 이전 학습 결과(.pt)로 이어서"),
+                       ("builtin_resume", f"{name} 중단한 학습 재개")]
             self.mode_desc.setText(f"선택 모델: {name}\n기본 사전학습 파일은 제공하지 않습니다. 내 데이터로 학습하거나 이전 학습 결과를 불러옵니다.")
         elif model_id in BUILTIN_ADAPTER_IDS:
             source = ("WebLI" if model_id.startswith("siglip2_") else
@@ -595,7 +610,7 @@ class TrainingWidget(TrainingForm, QWidget):
             self.patch_check.setToolTip("입력 크기만큼 잘라 학습합니다. 추론은 모델에 저장한 영역 처리 방식을 따릅니다.")
 
         if native:
-            from upstream_models import get_upstream_spec
+            from models.upstream_models import get_upstream_spec
             with QSignalBlocker(self.input_size_spin):
                 self.input_size_spin.setValue(get_upstream_spec(self.project.model.model_id).input_size)
         self.input_size_spin.setEnabled(not original and not native and not resume)
@@ -711,6 +726,8 @@ class TrainingWidget(TrainingForm, QWidget):
         local_backbone = supports_safe_tensors and self.mode_combo.currentData() == "builtin_transfer"
         formats = ("모델 가중치 (*.pt *.pth *.bin *.safetensors)" if local_backbone
                    else "PyTorch 체크포인트 (*.pt *.pth *.tar)")
+        if local_backbone and self.model_id_combo.currentData() == "dinov3_vitb16_seg":
+            formats = "DINOv3 백본 또는 Studio 체크포인트 (*.pth *.safetensors *.pt)"
         filepath, _ = QFileDialog.getOpenFileName(self, "이전 학습 모델 선택", "", formats)
         if filepath:
             self.resume_edit.setText(filepath)
@@ -868,10 +885,7 @@ class TrainingWidget(TrainingForm, QWidget):
         self.efficientnet_no_decay_check.setChecked(cfg.efficientnet_no_decay)
 
         # 기존 학습 기록이 있으면 비교 테이블 갱신
-        if project.runs:
-            self.compare_widget.update_comparison(project)
-        else:
-            self.compare_widget.clear()
+        self.compare_widget.update_comparison(project)
         self.loss_chart.clear()
         self.metric_chart.clear()
         self.lr_chart.clear()
@@ -943,7 +957,7 @@ class TrainingWidget(TrainingForm, QWidget):
         if selected_model:
             mcfg.model_id = selected_model
             if str(selected_model).startswith("sam2_hiera_"):
-                from builtin_assets import builtin_asset_path
+                from models.builtin_assets import builtin_asset_path
                 try:
                     mcfg.pretrained_weights = str(builtin_asset_path(selected_model))
                 except (FileNotFoundError, RuntimeError):
@@ -1204,7 +1218,7 @@ class TrainingWidget(TrainingForm, QWidget):
 
         # 사전학습 가중치가 설치본에 없으면 학습을 시작한 뒤가 아니라 지금 알리고 받는 방법을 안내한다
         cfg = self.project.training
-        from builtin_assets import builtin_asset_path, required_pretrained_asset, missing_asset_help
+        from models.builtin_assets import builtin_asset_path, required_pretrained_asset, missing_asset_help
         asset = required_pretrained_asset(
             self.project.task, cfg.training_mode,
             cfg.efficientnet_model if cfg.training_mode.startswith("efficientnet") else getattr(self.project.model, "model_id", ""),

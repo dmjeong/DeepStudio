@@ -1,0 +1,11 @@
+/build/
+/model/
+/paths.bat
+/image.png
+/mask_ids.png
+/overlay.png
+/*.lib
+/*.exe
+/*.dll
+/build-header/
+/model.key

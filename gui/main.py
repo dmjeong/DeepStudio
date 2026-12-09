@@ -85,12 +85,27 @@ configure_console_output()
 from core.paths import GUI_DIR, PYTHON_DIR, ensure_python_path
 from core.version import APP_NAME, APP_VERSION
 
-# python/ 모듈(model.py, dataset.py 등) 경로 등록
+# python/ 엔진 패키지 경로 등록
 ensure_python_path()
 
 if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "--studio-worker":
     from webapp.worker import run_job
     run_job(sys.argv[2])
+    sys.exit(0)
+
+if __name__ == "__main__" and len(sys.argv) in (3, 4) and sys.argv[1] == "--mlflow-ui":
+    status_path = sys.argv[3] if len(sys.argv) == 4 else None
+    try:
+        from core.mlflow_viewer import serve
+        serve(sys.argv[2], status_path)
+    except (Exception, SystemExit) as exc:
+        if status_path:
+            from webapp.storage import write_json
+            issue = {"error": str(exc)}
+            if isinstance(exc, ModuleNotFoundError):
+                issue["missing_module"] = exc.name
+            write_json(status_path, issue)
+        raise
     sys.exit(0)
 
 # 자동 배포 검증의 예외가 windowed 오류 창에 갇히지 않도록 종료 코드를 남긴다.

@@ -240,9 +240,9 @@ def test_published_dataset_trains_and_exports(tmp_path):
     torch = pytest.importorskip("torch")
     ort = pytest.importorskip("onnxruntime")
     ort.disable_telemetry_events()
-    from export_onnx import export_checkpoint
-    from onnx_session import cpu_session_options
-    from train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
+    from runtime.onnx_session import cpu_session_options
+    from train.train_builtin import train_builtin
 
     store = SynthesisStore(make_fixture(tmp_path / "source"))
     profile = store.analyze()

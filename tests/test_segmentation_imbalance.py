@@ -23,7 +23,7 @@ def _components(mask, cls):
 
 def test_thin_defects_survive_a_4x_downscale():
     """Plain nearest reads one pixel per 4x4 block, so ~half of 2px scratches vanished."""
-    from dataset import resize_label_mask
+    from dataset.loaders import resize_label_mask
 
     mask = np.zeros((512, 512), np.uint8)
     for k in range(20):  # 2px horizontal scratches at every sampling phase
@@ -40,7 +40,7 @@ def test_thin_defects_survive_a_4x_downscale():
 @pytest.mark.parametrize("width", [1, 2])
 def test_oblique_thin_scratches_stay_one_connected_line(width):
     """Nearest sampling cut a 1-2px diagonal scratch into dashes (median 5 pieces at 4x)."""
-    from dataset import resize_label_mask
+    from dataset.loaders import resize_label_mask
 
     broken = 0
     for angle in np.linspace(0.1, 3.0, 12):
@@ -59,7 +59,7 @@ def test_oblique_thin_scratches_stay_one_connected_line(width):
 
 
 def test_large_defects_are_unchanged_and_other_labels_are_never_overwritten():
-    from dataset import resize_label_mask
+    from dataset.loaders import resize_label_mask
 
     mask = np.zeros((400, 400), np.uint8)
     mask[50:250, 60:300] = 1                 # large defect: nearest keeps it well
@@ -76,7 +76,7 @@ def test_large_defects_are_unchanged_and_other_labels_are_never_overwritten():
 
 
 def test_upscale_is_plain_pixel_centre_nearest():
-    from dataset import resize_label_mask
+    from dataset.loaders import resize_label_mask
 
     mask = np.random.default_rng(0).integers(0, 3, (17, 23), dtype=np.uint8)
     assert np.array_equal(resize_label_mask(mask, (68, 92)),
@@ -95,7 +95,7 @@ def _pair(root, mask, name="a"):
 
 
 def test_mask_cache_follows_file_changes_and_counts_skip_ignored_pixels(tmp_path):
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
 
     mask = np.zeros((64, 64), np.uint8)
     mask[:8] = 1
@@ -117,7 +117,7 @@ def test_mask_cache_follows_file_changes_and_counts_skip_ignored_pixels(tmp_path
 
 
 def test_pixel_counts_reject_labels_outside_the_class_range(tmp_path):
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
 
     mask = np.zeros((16, 16), np.uint8)
     mask[:4] = 5
@@ -132,7 +132,7 @@ def test_pixel_counts_reject_labels_outside_the_class_range(tmp_path):
 
 def test_ce_mode_matches_plain_cross_entropy_with_ignore():
     from torch.nn import functional as F
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     logits = torch.randn(2, 3, 8, 8)
     targets = torch.randint(0, 3, (2, 8, 8))
@@ -142,7 +142,7 @@ def test_ce_mode_matches_plain_cross_entropy_with_ignore():
 
 
 def test_dice_term_rewards_finding_a_tiny_defect_that_ce_barely_notices():
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     targets = torch.zeros(1, 32, 32, dtype=torch.long)
     targets[0, 10:12, 10:12] = 1  # 4 of 1024 pixels
@@ -157,7 +157,7 @@ def test_dice_term_rewards_finding_a_tiny_defect_that_ce_barely_notices():
 
 
 def test_ignored_pixels_are_excluded_from_the_dice_term():
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     loss = SegmentationLoss(2, loss="ce_dice")
     targets = torch.zeros(1, 8, 8, dtype=torch.long)
@@ -173,7 +173,7 @@ def test_ignored_pixels_are_excluded_from_the_dice_term():
 
 
 def test_a_batch_without_any_trainable_pixel_gives_a_zero_finite_loss():
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     logits = torch.randn(1, 3, 4, 4, requires_grad=True)
     value = SegmentationLoss(3, loss="ce_dice")(logits, torch.full((1, 4, 4), 255))
@@ -186,7 +186,7 @@ def test_a_batch_without_any_trainable_pixel_gives_a_zero_finite_loss():
     {"weights": [1.0, float("nan"), 1.0]},
 ])
 def test_loss_settings_are_validated(kwargs):
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     with pytest.raises(ValueError):
         SegmentationLoss(3, **kwargs)
@@ -213,7 +213,7 @@ def _dataset(root, *, with_dent=True):
 
 
 def _train(data, output, **kwargs):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     return train_builtin(
         "unet_resnet18", data, num_classes=3, input_size=32, epochs=1, batch_size=2,
@@ -302,8 +302,8 @@ def test_custom_csp_segmentation_uses_the_same_loss_and_pixel_weights(tmp_path):
     from types import SimpleNamespace
     from core.project import ProjectManager
     from core.trainer import TrainWorker
-    from dataset import SegmentationDataset
-    from segmentation_loss import SegmentationLoss
+    from dataset.loaders import SegmentationDataset
+    from train.segmentation_loss import SegmentationLoss
 
     data = _dataset(tmp_path / "data")
     project = ProjectManager.create_new("seg", "segment", str(tmp_path / "p"), ["background", "scratch", "dent"])
@@ -326,7 +326,7 @@ def test_custom_csp_segmentation_uses_the_same_loss_and_pixel_weights(tmp_path):
 def test_training_log_suggests_class_weights_for_a_very_rare_defect(tmp_path):
     """First-epoch pixel counts (no extra pass over the data) flag a class under 0.1%."""
     from PIL import Image
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     data = _dataset(tmp_path / "data", with_dent=False)
     for split in ("train", "val"):

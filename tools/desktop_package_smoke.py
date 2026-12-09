@@ -33,13 +33,45 @@ def _check_openvino_cpu(path):
     return ov.get_version()
 
 
+def _check_mlflow_ui(project_file, folder):
+    """Exercise the same subprocess and readiness file used by the windowed EXE."""
+    import json
+    import subprocess
+    from urllib.request import Request, urlopen
+    from core.paths import GUI_DIR
+
+    status_path = folder / "viewer.json"
+    args = [] if getattr(sys, "frozen", False) else [str(Path(GUI_DIR) / "main.py")]
+    process = subprocess.Popen([sys.executable, *args, "--mlflow-ui", str(project_file), str(status_path)])
+    try:
+        deadline = time.monotonic() + 90
+        while not status_path.is_file():
+            if process.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("MLflow 화면의 시작을 확인할 수 없습니다")
+            time.sleep(.1)
+        status = json.loads(status_path.read_text(encoding="utf-8"))
+        if status.get("error") or status.get("issues"):
+            raise RuntimeError(str(status))
+        base = status["url"].split("/#")[0]
+        with urlopen(base, timeout=10) as response:
+            if b"<html" not in response.read().lower():
+                raise RuntimeError("MLflow 화면 파일 누락")
+        request = Request(base + "/api/2.0/mlflow/experiments/get-by-name?experiment_name=DeepStudio")
+        with urlopen(request, timeout=10) as response:
+            if json.load(response)["experiment"]["name"] != "DeepStudio":
+                raise RuntimeError("프로젝트 MLflow 실험을 찾을 수 없습니다")
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+
+
 def run(output, *, require_cuda_runtime=True):
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtCore import QTimer, Qt
     from PIL import Image
     import torch
-    from efficientnet import EfficientNet
-    from checkpoint import make_checkpoint_metadata
+    from models.efficientnet import EfficientNet
+    from train.checkpoint import make_checkpoint_metadata
     from core.project import ProjectManager
     from core.desktop_jobs import desktop_manager, PersistentInferenceCache
     from webapp.storage import read_json, write_json
@@ -53,13 +85,24 @@ def run(output, *, require_cuda_runtime=True):
     QMessageBox.critical = failed_dialog
     stage("imports_ready")
     import importlib
-    runtime_modules = ("timm", "scipy", "safetensors", "model_dependencies", "segmentation_models",
-                       "modern_segmentation", "eomt", "dinomaly", "dense_deployment",
-                       "quantize_dense", "export_fp16_onnx", "benchmark_fp16",
-                       "onnxruntime.transformers.float16", "dinov2_segmentation", "core.project_generation",
-                       "widgets.project_generation_widget")
+    from core.paths import PYTHON_DIR
+    runtime_modules = (
+        "timm", "scipy", "safetensors", "onnxruntime.transformers.float16",
+        "dataset.loaders", "models.model_dependencies", "models.segmentation_models",
+        "models.modern_segmentation", "models.cracksegnet", "models.eomt", "models.dinomaly",
+        "models.dinov2_segmentation", "runtime.dense_deployment", "runtime.onnx_session",
+        "export.quantize_dense", "export.export_fp16_onnx", "export.benchmark_fp16", "export.benchmark_ramp",
+        "export.classification_ramp", "export.ramp_blocks", "export.segmentation_mixed_precision",
+        "export.precision_report", "export.precision_profile", "gen.project_generation",
+        "widgets.project_generation_widget", "vlm.comparison",
+    )
     for module in runtime_modules:
         importlib.import_module(module)
+    # Separate Python processes execute these by path even when the GUI is frozen.
+    for script in ("runner.py", "setup_runtime.py", "intel_probe.py"):
+        path = Path(PYTHON_DIR) / "vlm" / script
+        if not path.is_file():
+            raise FileNotFoundError(path)
     stage("model_and_generation_imports_ready")
     if require_cuda_runtime:
         if not torch.version.cuda:
@@ -102,6 +145,8 @@ def run(output, *, require_cuda_runtime=True):
             stage("openvino_cpu_ready")
         project = ProjectManager.create_new("검증 프로젝트", "classify", str(root / "project"), ["OK", "NG"])
         ProjectManager.save(project)
+        _check_mlflow_ui(ProjectManager.get_active_filepath(project), root)
+        stage("mlflow_tracking_ui_ready")
         window.set_project(project)
         window.show()
         wait(lambda: getattr(window.dataset_page, "_scan_worker", None) is not None)
@@ -184,7 +229,7 @@ def run(output, *, require_cuda_runtime=True):
             "openvino_cpu_version": openvino_version,
             "gui_ticks": len(ticks) - before, "inference_status": result.status,
             "gradcam_status": result.gradcam_status, "persistent_results": True, "defect_review_saved": True,
-            "runtime_modules": list(runtime_modules), "project_class_generation_saved": True})
+            "mlflow_tracking_ui": True, "runtime_modules": list(runtime_modules), "project_class_generation_saved": True})
         desktop_manager().close()
         window.project = None  # 종료 확인 대화상자는 자동 배포 검증에서 생략
         window.close()

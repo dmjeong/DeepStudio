@@ -10,8 +10,8 @@ sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 
 def main():
     import torch
-    from builtin_models import BUILTIN_MODEL_SPECS, build_builtin_model, load_builtin_checkpoint, make_builtin_checkpoint
-    from export_onnx import export_checkpoint
+    from models.builtin_models import BUILTIN_MODEL_SPECS, build_builtin_model, load_builtin_checkpoint, make_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)

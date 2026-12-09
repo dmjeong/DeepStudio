@@ -14,7 +14,7 @@ from widgets.common import NoWheelComboBox
 from widgets.annotation_navigation import AnnotationNavigation
 
 ensure_python_path()
-from obb import rectangle_from_three_points
+from dataset.obb import rectangle_from_three_points
 
 
 class _ImageScene(QGraphicsScene):

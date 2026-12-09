@@ -113,6 +113,9 @@ std::unique_ptr<dv_result> make_segmentation(const SegmentResult& source) {
         std::memcpy(result->mask + static_cast<size_t>(y) * source.mask.cols,
                     source.mask.ptr<uint8_t>(y), static_cast<size_t>(source.mask.cols));
     result->total_ms = source.inference_ms;
+    result->preprocess_ms = source.preprocess_ms;
+    result->model_ms = source.model_ms;
+    result->postprocess_ms = source.postprocess_ms;
     return result;
 }
 
@@ -453,7 +456,7 @@ dv_status dv_create_session(const char* config_path_utf8, const dv_session_optio
                 return DV_STATUS_RUNTIME_ERROR;
             }
         } else if (!session->engine.InitializeFromJson(config_path_utf8, runtime, threads)) {
-            set_error(session.get(), "Vision configuration or model initialization failed.");
+            set_error(session.get(), session->engine.LastInitializationError().c_str());
             g_last_create_error = session->error;
             return DV_STATUS_RUNTIME_ERROR;
         }

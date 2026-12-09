@@ -68,7 +68,7 @@ def automatic_mask(predictor, image, settings=None):
     points = grid_points(width, height, settings["grid"])
     coords = torch.as_tensor(points, dtype=torch.float32, device=predictor.device)
     if region:
-        from sam2_native import encode_native_image, visible_logits
+        from models.sam2_native import encode_native_image, visible_logits
         image_embed, first, second = encode_native_image(model, image)
         high_res = [first, second]
     else:

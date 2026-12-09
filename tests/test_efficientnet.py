@@ -10,7 +10,7 @@ import pytest
 import torch
 from torchvision import models
 
-from efficientnet import EfficientNet, load_imagenet
+from models.efficientnet import EfficientNet, load_imagenet
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ def test_reference_layers_and_state_keys(architecture, count):
 
 @pytest.mark.parametrize("architecture", ["efficientnet_b0", "efficientnet_b1"])
 def test_training_backward_matches_reference_and_inspector(architecture):
-    from layer_debug import LayerInspector
+    from runtime.layer_debug import LayerInspector
     reference = getattr(models, architecture)(weights=None, num_classes=3).train()
     actual = EfficientNet(architecture, num_classes=3, in_channels=3).train()
     actual.load_state_dict(reference.state_dict())
@@ -80,7 +80,7 @@ def test_training_backward_matches_reference_and_inspector(architecture):
 
 
 def test_legacy_grayscale_adapter_keeps_official_three_channel_weights():
-    from efficientnet_contract import LEGACY_GRAY_INPUT
+    from models.efficientnet_contract import LEGACY_GRAY_INPUT
     rgb = EfficientNet(num_classes=2, in_channels=3).eval()
     grayscale = EfficientNet(num_classes=2, in_channels=1, input_adapter=LEGACY_GRAY_INPUT).eval()
     grayscale.load_state_dict(rgb.state_dict(), strict=True)
@@ -185,8 +185,8 @@ def test_actual_training_resume_matches_uninterrupted(tmp_path):
 
 @pytest.mark.parametrize("channels", [1, 3])
 def test_export_reload_and_gradcam(tmp_path, channels):
-    from checkpoint import make_checkpoint_metadata
-    from export_onnx import export_checkpoint, load_custom_model
+    from train.checkpoint import make_checkpoint_metadata
+    from export.export_onnx import export_checkpoint, load_custom_model
     from core.gradcam import GradCAM
     model = EfficientNet(num_classes=2, in_channels=channels).eval()
     checkpoint = make_checkpoint_metadata("classify", 2, ["a", "b"], 32, channels,

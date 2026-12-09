@@ -13,7 +13,7 @@ except ImportError:
     torch = None
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "python" / "train_segmentation.py"
+SOURCE = Path(__file__).resolve().parents[1] / "python" / "train/train_segmentation.py"
 
 
 def load_definitions(names, namespace):

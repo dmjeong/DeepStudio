@@ -133,11 +133,13 @@ class ChartCoordinateTests(unittest.TestCase):
         for epoch in (11, 12, 12):
             loss.update_chart(epoch, .4, None)
             lr.update_lr(epoch, .001)
+        lr.update_lr(13, None)
+        self.assertEqual(lr.lr_values, [.001, .001, None])
         metric.update_metrics(11, {"accuracy": .8})
         metric.update_metrics(12, {"accuracy": .9, "f1": .85})
         metric.update_metrics(13, {"accuracy": float("nan"), "f1": .9})
         self.assertEqual(loss.ax.lines[0].get_xdata().tolist(), [11, 12])
-        self.assertEqual(lr.ax.lines[0].get_xdata().tolist(), [11, 12])
+        self.assertEqual(lr.ax.lines[0].get_xdata().tolist(), [11, 12, 13])
         self.assertEqual(metric.metrics_history["f1"], [None, .85, .9])
         self.assertEqual(metric.metrics_history["accuracy"], [.8, .9, None])
         for chart in (loss, metric, lr):

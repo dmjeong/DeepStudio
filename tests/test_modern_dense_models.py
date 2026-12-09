@@ -16,7 +16,7 @@ import onnxruntime as ort
 import torch
 
 ort.disable_telemetry_events()
-from modern_segmentation import MODEL_IDS
+from models.modern_segmentation import MODEL_IDS
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -64,12 +64,12 @@ def data(root):
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 @pytest.mark.parametrize("channels", [1, 3])
 def test_modern_forward_restore_backward(model_id, channels):
-    from builtin_models import (
+    from models.builtin_models import (
         build_builtin_model,
         load_builtin_checkpoint,
         make_builtin_checkpoint,
     )
-    from segmentation_loss import SegmentationLoss
+    from train.segmentation_loss import SegmentationLoss
 
     model = build_builtin_model(model_id, 3, channels)
     x = torch.randn(1, channels, 75, 110)
@@ -110,11 +110,11 @@ def test_modern_forward_restore_backward(model_id, channels):
 def test_modern_pretrained_train_fp32_int8_cpp_original(model_id, channels, tmp_path):
     import cv2
     from core.inference_loading import load_inference_engine
-    from dense_deployment import predict_dense
-    from export_onnx import export_checkpoint
-    from model_crypto import create_key, encrypt_config, read_key
-    from quantize_dense import quantize_dense
-    from train_builtin import train_builtin
+    from runtime.dense_deployment import predict_dense
+    from export.export_onnx import export_checkpoint
+    from export.model_crypto import create_key, encrypt_config, read_key
+    from export.quantize_dense import quantize_dense
+    from train.train_builtin import train_builtin
 
     root = data(tmp_path / "data")
     best = train_builtin(
@@ -317,8 +317,8 @@ def test_modern_qt_controls_and_round_trip(model_id, tmp_path):
 
 
 def test_distillation_same_view_ignore_labels_and_contract(tmp_path):
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from segmentation_distillation import SegmentationDistiller
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.segmentation_distillation import SegmentationDistiller
 
     teacher = build_builtin_model("unet_lite", 2, 3).eval()
     checkpoint = make_builtin_checkpoint(
@@ -357,11 +357,11 @@ def test_distillation_same_view_ignore_labels_and_contract(tmp_path):
 def test_dinomaly_train_export_int8_cpp_preview(channels, patch_training, tmp_path):
     import cv2
     from core.inference_loading import load_inference_engine
-    from dense_deployment import predict_dense
-    from dinomaly_runtime import DinomalyRuntime
-    from export_onnx import export_checkpoint
-    from model_crypto import create_key, encrypt_config, read_key
-    from train_dinomaly import train_dinomaly
+    from runtime.dense_deployment import predict_dense
+    from runtime.dinomaly_runtime import DinomalyRuntime
+    from export.export_onnx import export_checkpoint
+    from export.model_crypto import create_key, encrypt_config, read_key
+    from train.train_dinomaly import train_dinomaly
 
     root = tmp_path / "data"
     for split, labels in [
@@ -470,9 +470,9 @@ def test_dinomaly_train_export_int8_cpp_preview(channels, patch_training, tmp_pa
 
 
 def test_distillation_training_resume_and_standalone_student(tmp_path):
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from export_onnx import export_checkpoint
-    from train_builtin import train_builtin
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
+    from train.train_builtin import train_builtin
 
     teacher = build_builtin_model("unet_lite", 2, 3).eval()
     path = tmp_path / "teacher.pt"
@@ -524,9 +524,9 @@ def test_distillation_training_resume_and_standalone_student(tmp_path):
 
 
 def test_dense_tiles_preserve_pixels_and_training_rounding():
-    from checkpoint import tiling_contract
-    from dataset import scaled_size
-    from dense_deployment import (
+    from train.checkpoint import tiling_contract
+    from dataset.loaders import scaled_size
+    from runtime.dense_deployment import (
         PreparedWindows,
         predict_dense,
         region_pixels,
@@ -649,9 +649,9 @@ def test_dense_cpp_multitile_crop_scale_and_no_arguments(task, tmp_path):
 
     import cv2
     import onnx
-    from checkpoint import tiling_contract
-    from dense_deployment import predict_dense
-    from dinomaly_runtime import deployment_config
+    from train.checkpoint import tiling_contract
+    from runtime.dense_deployment import predict_dense
+    from runtime.dinomaly_runtime import deployment_config
     from onnx import TensorProto, helper
 
     tile = tiling_contract(32, 0.5)
@@ -814,7 +814,7 @@ def test_dense_cpp_multitile_crop_scale_and_no_arguments(task, tmp_path):
 
 @pytest.mark.parametrize("shape", [(31, 45), (75, 110), (640, 640)])
 def test_eomt_query_targets_keep_original_coordinates_when_padded(shape):
-    from eomt import query_loss
+    from models.eomt import query_loss
     from torch.nn import functional as F
 
     height, width = shape
@@ -834,7 +834,7 @@ def test_eomt_query_targets_keep_original_coordinates_when_padded(shape):
 
 
 def test_eomt_query_loss_keeps_dense_reductions_finite_under_fp16_autocast():
-    from eomt import query_loss
+    from models.eomt import query_loss
 
     # Match an almost full 448×448 background mask. Its dot product with a
     # positive query is larger than the largest finite FP16 number.

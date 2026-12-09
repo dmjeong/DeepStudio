@@ -39,7 +39,7 @@ def _data(tmp_path):
 
 
 def test_missing_masks_are_background_in_train_and_validation(tmp_path):
-    from dataset import create_segmentation_loaders, unlabeled_message
+    from dataset.loaders import create_segmentation_loaders, unlabeled_message
     root = _data(tmp_path)
     loaders = create_segmentation_loaders(str(root), input_size=(24, 32), num_classes=2,
                                          flip_prob=0, batch_size=2)
@@ -56,7 +56,7 @@ def test_missing_masks_are_background_in_train_and_validation(tmp_path):
 
 def test_sam2_background_prompts_and_ignore_pixels_are_retained():
     import torch
-    from sam2_trainer import _prompt_targets
+    from train.sam2_trainer import _prompt_targets
     masks = torch.zeros((3, 8, 8), dtype=torch.long)
     masks[0, 2:4, 2:4] = 1
     masks[0, 0, :] = 255
@@ -133,7 +133,7 @@ def test_legacy_repair_rolls_back_on_save_failure(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('problem', ['rgb', 'size', 'class', 'corrupt'])
 def test_bad_masks_are_never_treated_as_background(tmp_path, problem):
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
     root = _data(tmp_path)
     bad = root / 'masks/train/normal.png'
     if problem == 'corrupt':
@@ -149,7 +149,7 @@ def test_bad_masks_are_never_treated_as_background(tmp_path, problem):
 
 
 def test_small_invalid_pixel_cannot_disappear_during_resize(tmp_path):
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
     root = _data(tmp_path)
     mask = np.zeros((24, 32), np.uint8)
     mask[0, 0] = 9
@@ -161,7 +161,7 @@ def test_small_invalid_pixel_cannot_disappear_during_resize(tmp_path):
 
 
 def test_polygon_only_is_not_silently_used_as_background(tmp_path):
-    from spatial_data import semantic_training_pairs
+    from dataset.spatial_data import semantic_training_pairs
     root = _data(tmp_path)
     label = root / 'labels/train/normal.txt'
     label.parent.mkdir(parents=True)
@@ -171,8 +171,8 @@ def test_polygon_only_is_not_silently_used_as_background(tmp_path):
 
 
 def test_crop_keeps_automatic_background_and_foreground(tmp_path):
-    from crop_dataset import prepare_crop_dataset
-    from dataset import create_segmentation_loaders
+    from dataset.crop_dataset import prepare_crop_dataset
+    from dataset.loaders import create_segmentation_loaders
     root = _data(tmp_path)
     result = Path(prepare_crop_dataset(root, tmp_path / 'run', 'segment',
                                       {'width': 16, 'height': 16}, num_classes=2))
@@ -184,8 +184,8 @@ def test_crop_keeps_automatic_background_and_foreground(tmp_path):
 
 
 def test_background_only_and_ignore_only_sam_preflight(tmp_path):
-    from dataset import create_segmentation_loaders
-    from sam2_trainer import _validate_prompt_masks
+    from dataset.loaders import create_segmentation_loaders
+    from train.sam2_trainer import _validate_prompt_masks
     root = _data(tmp_path)
     (root / 'masks/val/foreground.png').unlink()
     train, val = create_segmentation_loaders(str(root), num_classes=2)
@@ -200,7 +200,7 @@ def test_background_only_and_ignore_only_sam_preflight(tmp_path):
 
 def test_sam_loss_ignores_excluded_pixels_and_penalizes_false_positive_background():
     import torch
-    from sam2_trainer import _loss_and_scores
+    from train.sam2_trainer import _loss_and_scores
     target = torch.zeros((1, 8, 8), dtype=torch.long)
     target[:, 0, :] = 255
     logits = torch.full((1, 8, 8), -5., requires_grad=True)
@@ -288,7 +288,7 @@ def test_workspace_add_first_class_to_empty_project(tmp_path, monkeypatch):
 
 
 def test_unlabeled_pairing_keeps_duplicate_and_orphan_guards(tmp_path):
-    from spatial_data import semantic_training_pairs
+    from dataset.spatial_data import semantic_training_pairs
     root = _data(tmp_path)
     Image.new('L', (32, 24), 0).save(root / 'masks/train/orphan.png')
     with pytest.raises(ValueError, match='이미지 누락'):
@@ -300,7 +300,7 @@ def test_unlabeled_pairing_keeps_duplicate_and_orphan_guards(tmp_path):
 
 
 def test_mask_directory_cannot_be_replaced_by_a_file(tmp_path):
-    from spatial_data import semantic_training_pairs
+    from dataset.spatial_data import semantic_training_pairs
     images, masks = tmp_path / 'images', tmp_path / 'masks'
     images.mkdir()
     Image.new('RGB', (16, 16)).save(images / 'a.png')

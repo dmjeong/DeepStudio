@@ -11,8 +11,8 @@ from PIL import Image
 from core.project import ProjectManager
 from core.trainer import TrainWorker
 from core.training_modes import validate_training_options
-from detection import foreground_supervision_loss
-from export_onnx import export_checkpoint
+from runtime.detection import foreground_supervision_loss
+from export.export_onnx import export_checkpoint
 
 
 def test_foreground_loss_supervises_even_subcell_boxes():

@@ -9,8 +9,7 @@
 #
 #  의존성:
 #    - OpenCV 4.x: sudo apt install libopencv-dev
-#    - ONNX Runtime: https://github.com/microsoft/onnxruntime/releases
-#      다운로드 후 ONNXRUNTIME_ROOT 설정
+#    - ONNX Runtime: example/cpp/prepare_onnxruntime_sdk.py로 설치 후 ONNXRUNTIME_ROOT 설정
 #
 #  Windows (Visual Studio):
 #    cmake .. -G "Visual Studio 17 2022" -A x64
@@ -20,7 +19,7 @@
 
 cmake_minimum_required(VERSION 3.14)
 option(VISION_BUILD_DEMO "Build the optional highgui desktop demo" ON)
-option(VISION_WITH_OPENVINO "Enable OpenVINO FP32 CPU classification" OFF)
+option(VISION_WITH_OPENVINO "Enable OpenVINO classification and semantic segmentation on CPU or GPU" OFF)
 
 project(VisionInference
     VERSION 5.7
@@ -119,7 +118,7 @@ if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIB)
     message(FATAL_ERROR
         "ONNX Runtime을 찾을 수 없습니다!\n"
         "해결 방법:\n"
-        "  1. 다운로드: https://github.com/microsoft/onnxruntime/releases\n"
+        "  1. SDK 준비: example/cpp/prepare_onnxruntime_sdk.py (Microsoft.ML.OnnxRuntime 1.29.0)\n"
         "  2. cmake 실행 시 경로 지정:\n"
         "     cmake .. -DONNXRUNTIME_ROOT=/path/to/onnxruntime\n"
         "  3. 또는 환경변수 설정:\n"
@@ -215,7 +214,7 @@ install(TARGETS efficientnet_cpu_benchmark efficientnet_background_demo DESTINAT
 # ── 설치 설정 ────────────────────────────────────────
 install(TARGETS vision_inference DESTINATION lib)
 install(TARGETS vision_runtime DESTINATION bin)
-install(FILES include/model_crypto.h include/classification_worker.h include/sam2_inference.h include/vision_inference.h include/vision_runtime_c.h include/opencv_preprocess.h DESTINATION include)
+install(FILES include/model_package.h include/model_crypto.h include/classification_worker.h include/sam2_inference.h include/vision_inference.h include/vision_runtime_c.h include/opencv_preprocess.h DESTINATION include)
 
 # ── 빌드 정보 출력 ───────────────────────────────────
 message(STATUS "")
@@ -230,6 +229,8 @@ message(STATUS "═════════════════════�
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(onnx_tensor_probe tests/onnx_tensor_probe.cpp)
+    target_link_libraries(onnx_tensor_probe PRIVATE vision_inference)
     add_executable(whole_region_preprocess_test tests/whole_region_preprocess_test.cpp)
     target_include_directories(whole_region_preprocess_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${OpenCV_INCLUDE_DIRS})
     target_link_libraries(whole_region_preprocess_test PRIVATE ${OpenCV_LIBS})

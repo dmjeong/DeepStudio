@@ -13,8 +13,8 @@ import torch
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "python"),
                 str(Path(__file__).resolve().parents[1] / "gui")]
-import export_onnx
-from checkpoint import make_checkpoint_metadata
+from export import export_onnx
+from train.checkpoint import make_checkpoint_metadata
 
 
 class TinyReDetr(torch.nn.Module):
@@ -214,7 +214,7 @@ class ExportContractTests(unittest.TestCase):
             output = Path(directory) / "sam2.onnx"
             torch.save({"type": "sam2", "backend": "sam2", "task": "segment",
                         "variant": "Hiera Tiny"}, checkpoint_path)
-            with patch("export_sam2_onnx.export_sam2_checkpoint",
+            with patch("export.export_sam2_onnx.export_sam2_checkpoint",
                        return_value={"backend": "sam2", "verification": "passed"}) as exporter:
                 result = export_onnx.export_checkpoint(checkpoint_path, output, log=lambda _: None)
         self.assertEqual(result["backend"], "sam2")
@@ -228,7 +228,7 @@ class ExportContractTests(unittest.TestCase):
             torch.save({"type": "sam2_finetune", "backend": "sam2", "task": "segment",
                         "model_id": "sam2_hiera_tiny", "model_state_dict": {"weight": torch.tensor(1)}},
                        checkpoint_path)
-            with patch("export_sam2_onnx.export_official_sam2_checkpoint",
+            with patch("export.export_sam2_onnx.export_official_sam2_checkpoint",
                        return_value={"backend": "sam2", "verification": "passed"}) as exporter:
                 result = export_onnx.export_checkpoint(checkpoint_path, output, log=lambda _: None)
         self.assertEqual(result["backend"], "sam2")
@@ -242,7 +242,7 @@ class ExportContractTests(unittest.TestCase):
             checkpoint_path = Path(directory) / "libre.pt"
             output = Path(directory) / "libre.onnx"
             torch.save(checkpoint, checkpoint_path)
-            with patch("upstream_models.load_upstream_checkpoint", return_value=FakeLibreYOLOClassifier()) as loader:
+            with patch("models.upstream_models.load_upstream_checkpoint", return_value=FakeLibreYOLOClassifier()) as loader:
                 result = export_onnx.export_checkpoint(checkpoint_path, output, dynamic_batch=True,
                                                        verify=True, log=lambda _: None)
             manifest = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
@@ -282,7 +282,7 @@ class ExportContractTests(unittest.TestCase):
                 output = Path(directory) / "libre.onnx"
                 torch.save(checkpoint, source)
                 model = FakeLibreYOLOClassifier("camera_pixels", "raw_scores")
-                with patch("upstream_models.load_upstream_checkpoint", return_value=model):
+                with patch("models.upstream_models.load_upstream_checkpoint", return_value=model):
                     export_onnx.export_checkpoint(source, output, verify=verify, log=lambda _: None)
                 manifest = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
                 self.assertEqual(manifest["input_name"], "camera_pixels")
@@ -311,7 +311,7 @@ class ExportContractTests(unittest.TestCase):
                 torch.save(checkpoint, source)
                 output.write_bytes(b"previous model")
                 output.with_suffix(".json").write_bytes(b"previous config")
-                with patch("upstream_models.load_upstream_checkpoint", return_value=UnsupportedExport()):
+                with patch("models.upstream_models.load_upstream_checkpoint", return_value=UnsupportedExport()):
                     with self.assertRaisesRegex(ValueError, "입출력 개수"):
                         export_onnx.export_checkpoint(source, output, verify=False, log=lambda _: None)
                 self.assertEqual(output.read_bytes(), b"previous model")
@@ -324,7 +324,7 @@ class ExportContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / "libre.pt", Path(directory) / "libre.onnx"
             torch.save(checkpoint, source)
-            with patch("upstream_models.load_upstream_checkpoint", return_value=FakeLibreYOLOReDetr()):
+            with patch("models.upstream_models.load_upstream_checkpoint", return_value=FakeLibreYOLOReDetr()):
                 export_onnx.export_checkpoint(source, output, verify=True, log=lambda _: None)
             manifest = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["input_name"], "detector_pixels")
@@ -353,7 +353,7 @@ class ExportContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source, output = Path(directory) / "libre.pt", Path(directory) / "libre.onnx"
             torch.save(checkpoint, source)
-            with patch("upstream_models.load_upstream_checkpoint", return_value=LegacyWeightInput()):
+            with patch("models.upstream_models.load_upstream_checkpoint", return_value=LegacyWeightInput()):
                 export_onnx.export_checkpoint(source, output, verify=True, log=lambda _: None)
             manifest = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
             self.assert_upstream_runtime_matches_manifest(output, manifest)

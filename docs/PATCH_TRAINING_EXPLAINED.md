@@ -34,7 +34,7 @@ assert patch_input.shape[:2] == patch_target.shape == (640, 640)
 # RGB 1장이라면 모델 입력 텐서는 [1, 3, 640, 640]입니다.
 ```
 
-현재 native SEG 코드에서는 두 설정을 독립적으로 입력하지 않습니다. `train_builtin.py`가 패치 ON일 때 **patch_size=input_size[0]**을 전달하고, `PatchSegmentationDataset`도 입력 크기를 이 패치 크기로 맞춥니다. 즉 입력 크기 640 → 패치 640입니다. 별도의 **패치 배율**은 자르기 전에 원본을 얼마나 줄일지 정합니다.
+현재 native SEG 코드에서는 두 설정을 독립적으로 입력하지 않습니다. `train_builtin.py`가 패치 ON일 때 **patch_size=input_size[0]**을 전달하고, `PatchSegmentationDataset`도 입력 크기를 이 패치 크기로 맞춥니다. 즉 입력 크기 640 → 패치 640입니다. 별도의 **패치 배율**은 자르기 전에 원본을 얼마나 줄일지 정합니다. [학습 루프](../python/train/train_builtin.py) · [패치 데이터셋](../python/dataset/loaders.py)
 
 학습은 매 에폭 다른 위치에서 패치를 뽑으며 일부는 결함 주변, 일부는 임의 위치를 사용합니다. 검증은 전체를 덮는 고정 타일을 사용합니다. 추론은 저장된 타일·겹침 설정에 따라 처리한 결과를 원본 좌표로 합칩니다. 가장자리의 작은 영역은 패딩/끝 정렬로 처리합니다.
 

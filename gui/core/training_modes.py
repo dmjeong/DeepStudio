@@ -37,19 +37,19 @@ MODE_HELP = {
     "custom": "자체 CSP 구조. 초기 가중치가 없으면 무작위 초기화합니다.",
 }
 
-LOCAL_TRANSFORMER_TEACHERS = frozenset({"mask2former_swin_small", "segformer_b2"})
+LOCAL_TRANSFORMER_TEACHERS = frozenset({"mask2former_swin_small", "segformer_b2", "dinov3_vitb16_seg"})
 
 BUILTIN_ADAPTER_IDS = LOCAL_TRANSFORMER_TEACHERS | frozenset({
     "resnet18", "resnet50", "convnext_v1_tiny", "dinomaly_vits14",
     "deeplabv3plus_resnet34", "unet_resnet18", "dinov2_vits14",
     "dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vitl14_cls", "siglip2_so400m_cls",
-    "dinov2_vits14_seg", "dinov2_vitb14_seg",
-    "unet_lite", "unet_mobilenetv2",
+    "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg",
+    "unet_lite", "unet_mobilenetv2", "cracksegnet",
     "efficientvit_b0_seg", "efficientvit_b1_seg", "sctnet_s", "eomt_dinov2_small",
     "unet_mobilenetv4_small", "unet_shufflenetv2", "unet_efficientnet_b1", "bisenetv2", "stdc1",
 })
 # 사전학습 가중치가 없는 기본 모델 (python/builtin_models.SCRATCH_ONLY_MODELS와 같은 목록)
-BUILTIN_SCRATCH_ONLY_IDS = frozenset({"unet_lite"})
+BUILTIN_SCRATCH_ONLY_IDS = frozenset({"unet_lite", "cracksegnet"})
 
 UPSTREAM_ADAPTER_IDS = frozenset({
     "libreyolo_classify_mobilenetv4_small", "libreyolo_detect_9t",
@@ -90,7 +90,7 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
         raise ValueError("Dinomaly는 이상 탐지의 사전학습·로컬 가중치·재개 모드를 사용하세요")
     if engine == "builtin" and model_id not in BUILTIN_ADAPTER_IDS:
         raise ValueError("선택한 모델은 기본 모델의 사전학습 모드를 지원하지 않습니다.")
-    if mode == "builtin_finetune" and model_id in (BUILTIN_SCRATCH_ONLY_IDS | {"segformer_b2"}):
+    if mode == "builtin_finetune" and model_id in (BUILTIN_SCRATCH_ONLY_IDS | {"segformer_b2", "dinov3_vitb16_seg"}):
         raise ValueError("선택 모델은 기본 사전학습 파일이 없습니다. 처음부터 학습하거나 이전 학습 결과를 선택하세요.")
     if engine == "upstream" and model_id not in UPSTREAM_ADAPTER_IDS:
         raise ValueError("선택한 모델은 upstream native 학습 모드를 지원하지 않습니다.")
@@ -148,6 +148,8 @@ def validate_training_options(project, *, require_runnable=True):
     if cfg.training_mode in {"builtin_transfer", "builtin_resume", "upstream_transfer", "upstream_resume", "sam2_transfer"} and require_runnable:
         source = getattr(project.model, "pretrained_weights", "")
         if not source or not Path(source).is_file():
+            if model_id == "dinov3_vitb16_seg" and cfg.training_mode == "builtin_transfer":
+                raise ValueError("공식 DINOv3 ViT-B/16 .pth, model.safetensors 또는 이 모델의 Studio 체크포인트(.pt)를 선택하세요.")
             raise ValueError("선택 모델의 로컬 가중치 파일(.pt/.pth)이 필요합니다.")
     if project.task == "anomaly" and cfg.anomaly_method == "patchcore" and model_id:
         expected_backbones = {
@@ -215,8 +217,8 @@ def validate_training_options(project, *, require_runnable=True):
         if not capabilities.get("patch_training", False):
             raise ValueError("이 모델의 학습 경로는 패치 학습을 지원하지 않습니다")
         if capabilities["engine"] == "upstream":
-            from native_patches import patch_contract
-            from upstream_models import get_upstream_spec
+            from dataset.native_patches import patch_contract
+            from models.upstream_models import get_upstream_spec
             patch_contract(project.task, get_upstream_spec(model_id).input_size, cfg.patch_scale, cfg.batch_size)
     if type(getattr(cfg, "patches_per_image", 0)) is not int or not 0 <= cfg.patches_per_image <= 256:
         raise ValueError("이미지당 학습 패치는 0~256 정수 필요")

@@ -69,6 +69,7 @@ REQUIRED_RUNTIME_MODULES = {
     "torchvision": "torchvision",
     "timm": "timm",
     "Mask2Former": "transformers.models.mask2former.modeling_mask2former",
+    "DINOv3 ViT": "transformers.models.dinov3_vit.modeling_dinov3_vit",
     "SegFormer": "transformers.models.segformer.modeling_segformer",
     "SciPy": "scipy",
     "safetensors": "safetensors",
@@ -76,6 +77,7 @@ REQUIRED_RUNTIME_MODULES = {
     "ONNX": "onnx",
     "ONNX Runtime": "onnxruntime",
     "psutil": "psutil",
+    "MLflow Tracking": "mlflow",
     "OpenCV": "cv2",
     "cryptography": "cryptography",
     "SAM2": "sam2",
@@ -83,6 +85,21 @@ REQUIRED_RUNTIME_MODULES = {
 }
 if sys.platform == "win32":
     REQUIRED_RUNTIME_MODULES["OpenVINO"] = "openvino"
+
+
+def engine_hidden_imports(source_root: Path) -> list[str]:
+    """Give Analysis the lazy engine modules without importing optional dependencies."""
+    arguments = []
+    for name in ("dataset", "models", "train", "export", "runtime", "gen"):
+        package = source_root / name
+        if not (package / "__init__.py").is_file():
+            raise FileNotFoundError(f"Python 엔진 패키지 누락: {package}")
+        for path in sorted(package.rglob("*.py")):
+            parts = path.relative_to(source_root).with_suffix("").parts
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            arguments.extend(("--hidden-import", ".".join(parts)))
+    return arguments
 
 
 def _native_runtime_arguments() -> list[str]:
@@ -125,6 +142,13 @@ def check_runtime_dependencies() -> bool:
     """Fail before packaging when a module required by the desktop app is absent."""
     missing = [label for label, module in REQUIRED_RUNTIME_MODULES.items()
                if find_spec(module) is None]
+    # mlflow-skinny also supplies the top-level module. The viewer needs the full wheel.
+    if "MLflow Tracking" not in missing:
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            version("mlflow")
+        except PackageNotFoundError:
+            missing.append("MLflow Tracking")
     if not missing:
         return True
     print("데스크톱 실행 의존성이 누락되었습니다: " + ", ".join(missing))
@@ -163,7 +187,7 @@ def build():
     if PYTHON_DIR not in sys.path:
         sys.path.insert(0, PYTHON_DIR)
     # 빠진 사전학습 가중치는 빌드를 막지 않는다. 그 모델을 쓸 때 앱의 Settings · 모델 관리에서 가져온다.
-    from builtin_assets import SOURCE_URLS, missing_assets, builtin_asset_root
+    from models.builtin_assets import SOURCE_URLS, missing_assets, builtin_asset_root
     # Verify and package the same root, including an explicit caller override.
     asset_root = builtin_asset_root()
     asset_root.mkdir(parents=True, exist_ok=True)
@@ -225,27 +249,14 @@ def build():
         # fail only when a user selects LibreYOLO/RT-DETRv4.
         "--collect-all", "libreyolo",
         "--collect-all", "timm",
-        "--collect-submodules", "segmentation_backbones",
-        "--hidden-import", "segmentation_models",
-        "--hidden-import", "modern_segmentation",
-        "--hidden-import", "eomt",
-        "--hidden-import", "dinomaly",
-        "--hidden-import", "dinomaly_runtime",
-        "--hidden-import", "train_dinomaly",
-        "--hidden-import", "dense_deployment",
-        "--hidden-import", "native_detection_export",
-        "--hidden-import", "upstream_original_size",
-        "--hidden-import", "sam2_native",
-        "--hidden-import", "quantize_dense",
-        "--hidden-import", "export_fp16_onnx",
-        "--hidden-import", "benchmark_fp16",
-        "--hidden-import", "detection_quantization",
-        "--hidden-import", "segmentation_distillation",
-        "--hidden-import", "classification_distillation",
-        "--hidden-import", "siglip2_classifier",
-        "--hidden-import", "transformer_segmenters",
+        # PyInstaller evaluates --collect-submodules before Analysis applies --paths.
+        # Resolve project modules on disk so dynamically selected models are present.
+        *engine_hidden_imports(Path(PYTHON_DIR)),
+        # The desktop imports the VLM UI helpers normally. The CUDA VLM worker and
+        # its setup script run from the python/ source data in their own interpreter.
         "--collect-submodules", "transformers.models.mask2former",
         "--collect-submodules", "transformers.models.segformer",
+        "--collect-submodules", "transformers.models.dinov3_vit",
         "--collect-submodules", "transformers.models.swin",
         "--hidden-import", "transformers.models.auto.configuration_auto",
         "--hidden-import", "transformers.models.auto.modeling_auto",
@@ -269,14 +280,21 @@ def build():
         "--hidden-import", "onnx",
         "--hidden-import", "onnxruntime",
         "--hidden-import", "onnxruntime.transformers.float16",
-        "--hidden-import", "model_crypto",
-        "--hidden-import", "dinov2_segmentation",
-        "--hidden-import", "dinov2",
         "--hidden-import", "cryptography.hazmat.primitives.ciphers.aead",
         "--hidden-import", "psutil",
         "--collect-submodules", "truststore",
         "--hidden-import", "certifi",
         "--collect-data", "certifi",
+
+        # MLflow loads the browser assets and Alembic migration scripts by file path.
+        "--collect-data", "mlflow",
+        "--recursive-copy-metadata", "mlflow",
+        "--hidden-import", "mlflow.server.fastapi_app",
+        "--hidden-import", "mlflow.store.tracking.sqlalchemy_store",
+        "--hidden-import", "uvicorn.loops.asyncio",
+        "--hidden-import", "uvicorn.protocols.http.h11_impl",
+        "--hidden-import", "uvicorn.lifespan.on",
+        "--hidden-import", "sqlalchemy.dialects.sqlite",
 
         # 경로 유틸리티 (PyInstaller frozen 환경 대응)
         "--hidden-import", "core.paths",
@@ -305,13 +323,13 @@ def build():
         # Grad-CAM 시각화 모듈
         "--hidden-import", "core.gradcam",
 
-        # 합성 불량 생성 엔진
+        # Older desktop extensions still import the generation helpers through core.
         "--hidden-import", "core.defect_generator",
         "--hidden-import", "core.segmentation_synthesis",
         "--hidden-import", "core.segmentation_synthesis_store",
         "--hidden-import", "core.synthesis_variation",
-        "--hidden-import", "widgets.segmentation_synthesis_widget",
         "--hidden-import", "core.project_generation",
+        "--hidden-import", "widgets.segmentation_synthesis_widget",
         "--hidden-import", "widgets.project_generation_widget",
 
         # OpenCV (합성 불량 + 이미지 전처리)

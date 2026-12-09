@@ -1,5 +1,5 @@
 // Fixed training-size dense inference; all workspaces are local to this call.
-// Schema 8 matches python/dense_deployment.py. No session mutation/downloads.
+// Schema 8 matches python/runtime/dense_deployment.py. No session mutation/downloads.
 #pragma once
 
 namespace {
@@ -44,8 +44,9 @@ struct DenseOutput {
     double preprocess_ms = 0, model_ms = 0, postprocess_ms = 0;
 };
 
+template<class Run>
 DenseOutput DenseTiles(const cv::Mat& region, const InferenceConfig& config,
-                       Ort::Session& session, bool segmentation)
+                       bool segmentation, Run&& run)
 {
     using Clock = std::chrono::steady_clock;
     const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b-a).count(); };
@@ -88,8 +89,7 @@ DenseOutput DenseTiles(const cv::Mat& region, const InferenceConfig& config,
     auto memory=Ort::MemoryInfo::CreateCpu(OrtArenaAllocator,OrtMemTypeDefault);
     const std::vector<int64_t> shape{1,config.input_channels,tile,tile};
     auto tensor=Ort::Value::CreateTensor<float>(memory,input.data(),input.size(),shape.data(),shape.size());
-    const char* input_names[]={config.input_name.c_str()};
-    const char* output_names[]={segmentation?config.output_name.c_str():config.output_names.at(1).c_str()};
+    const char* output_name=segmentation?config.output_name.c_str():config.output_names.at(1).c_str();
     result.preprocess_ms+=ms(started,Clock::now());
     for (int y:axis(ph)) for (int x:axis(pw)) {
         auto begin=Clock::now();
@@ -97,13 +97,13 @@ DenseOutput DenseTiles(const cv::Mat& region, const InferenceConfig& config,
             std::copy_n(pixels.data()+c*plane+static_cast<size_t>(y+row)*pw+x,tile,
                         input.data()+c*tp+static_cast<size_t>(row)*tile);
         auto model_start=Clock::now();
-        auto outputs=session.Run(Ort::RunOptions{nullptr},input_names,&tensor,1,output_names,1);
+        auto output=run(tensor,output_name);
         auto model_end=Clock::now();
-        const auto info=outputs[0].GetTensorTypeAndShapeInfo();
+        const auto info=output.GetTensorTypeAndShapeInfo();
         if (info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
             info.GetShape()!=std::vector<int64_t>{1,classes,tile,tile})
             throw std::runtime_error("Dense tile output shape mismatch.");
-        const float* data=outputs[0].GetTensorData<float>();
+        const float* data=output.template GetTensorData<float>();
         std::vector<float> probabilities(classes);
         for (int row=0;row<tile;++row) for (int col=0;col<tile;++col) {
             const size_t local=static_cast<size_t>(row)*tile+col, global=static_cast<size_t>(y+row)*pw+x+col;

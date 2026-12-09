@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
-from detection_patch_dataset import prepare_detection_patches
-from native_patches import (
+from dataset.detection_patch_dataset import prepare_detection_patches
+from dataset.native_patches import (
     bag_logits,
     detection_nms,
     patch_contract,
@@ -17,14 +17,14 @@ from native_patches import (
     validate_patches,
 )
 from PIL import Image
-from studio_augmentation import augment_rgb
+from dataset.studio_augmentation import augment_rgb
 
 ZERO = {"horizontal_flip": 0., "rotation": 0., "color_jitter": 0.}
 
 
 @pytest.mark.parametrize("family", ["yolo9", "rtdetrv4", "dfine"])
 def test_detector_validation_matches_inference_pixels_and_boxes(family):
-    from native_detection import DetectorValidationTransform, detector_pixels
+    from models.native_detection import DetectorValidationTransform, detector_pixels
     rgb = np.random.default_rng(3).integers(0, 256, (79, 117, 3), dtype=np.uint8)
     boxes = np.array([[1, 2, 65, 73, 1]], np.float32)
     transform = DetectorValidationTransform(family, 640)
@@ -98,7 +98,7 @@ def test_detection_patch_boxes_and_source_splits(tmp_path):
     info = json.loads((result / "patches.json").read_text())
     assert info["counts"]["train"] == 4
     assert info["counts"]["val"] > 4  # validation always covers whole source
-    from spatial_data import read_spatial_labels
+    from dataset.spatial_data import read_spatial_labels
     positives = 0
     for path in (result / "labels").rglob("*.txt"):
         rows = read_spatial_labels(path, "detect", 2)
@@ -126,7 +126,7 @@ def test_small_object_coverage_preserves_full_box_and_validation(tmp_path):
         "small_targets": 1, "randomly_covered": 0, "selected_covered": 1,
     }
     assert info["counts"] == json.loads((baseline / "patches.json").read_text(encoding="utf-8"))["counts"]
-    from spatial_data import read_spatial_labels
+    from dataset.spatial_data import read_spatial_labels
     from hashlib import sha256
     prefix = sha256(b"train/0.png").hexdigest()[:20]
     positives = [row for path in (covered / "labels/train").glob(f"{prefix}_*.txt")
@@ -140,7 +140,7 @@ def test_small_object_coverage_preserves_full_box_and_validation(tmp_path):
 
 def test_resume_matches_the_actual_best_checkpoint_and_validation(tmp_path):
     pytest.importorskip("libreyolo")
-    from native_detection_training import _resume_best_checkpoint
+    from train.native_detection_training import _resume_best_checkpoint
 
     trainer = SimpleNamespace(best_epoch=2, best_mAP50_95=.4)
     saved = {"epoch": 4, "best_epoch": 2, "best_metric_value": .4, "task": "detect",
@@ -160,7 +160,7 @@ def test_resume_matches_the_actual_best_checkpoint_and_validation(tmp_path):
 
 def test_native_operating_point_uses_the_coco_validator_predictions_and_images():
     pytest.importorskip("libreyolo")
-    from native_detection_training import _operating_point_from_coco
+    from train.native_detection_training import _operating_point_from_coco
 
     truth = {"category_id": 7, "bbox": [10, 20, 5, 7]}
     evaluator = SimpleNamespace(
@@ -182,21 +182,18 @@ def test_native_operating_point_uses_the_coco_validator_predictions_and_images()
 @pytest.mark.parametrize("model_id", ["libreyolo_detect_9t", "re_detr_v4_small", "libreyolo_detect_dfine_nano"])
 def test_real_detector_training_settings_and_export(tmp_path, model_id):
     pytest.importorskip("libreyolo")
-    from export_onnx import export_checkpoint
-    from native_detection_training import train_detector
-    from upstream_models import (
-        _ProgressCallback,
-        build_upstream_model,
-        load_upstream_checkpoint,
-        write_detection_dataset_yaml,
-    )
+    from export.export_onnx import export_checkpoint
+    from train.native_detection_training import train_detector
+    from dataset.upstream_data import write_detection_dataset_yaml
+    from models.upstream_models import build_upstream_model, load_upstream_checkpoint
+    from train.upstream import _ProgressCallback
     source = make_detection_data(tmp_path / "data")
     contract = patch_contract("detect", 640, batch=2)
     prepared = prepare_detection_patches(source, tmp_path / "patches", contract, num_classes=2,
                                          patches_per_image=1, small_object_coverage=True)
     data = write_detection_dataset_yaml(prepared, ["crack", "FM"], tmp_path / "data.json")
     model = build_upstream_model(model_id, num_classes=2, device="cpu")
-    from native_detection import DetectorValidationTransform
+    from models.native_detection import DetectorValidationTransform
     assert isinstance(model._get_val_preprocessor(), DetectorValidationTransform)
     events = []
     result = train_detector(model, data=str(data), augmentation=ZERO, patches=contract,
@@ -229,7 +226,7 @@ def test_real_detector_training_settings_and_export(tmp_path, model_id):
                 project=str(tmp_path), name="resume", exist_ok=True, amp=False)
     loaded = load_upstream_checkpoint(result["best_checkpoint"], device="cpu")
     assert all(not module.training for module in loaded.model.modules())
-    from native_patch_inference import predict_patches
+    from runtime.native_patch_inference import predict_patches
     prediction = predict_patches(loaded, Image.open(source / "images/val/0.png"), contract)
     assert prediction.studio_tiles == 1
     output = tmp_path / "model.onnx"
@@ -250,10 +247,10 @@ def test_real_detector_training_settings_and_export(tmp_path, model_id):
 @pytest.mark.parametrize("variant", ["small", "medium"])
 def test_real_patch_classifier_train_export_and_cpp(tmp_path, variant):
     pytest.importorskip("libreyolo")
-    from export_onnx import export_checkpoint
-    from libreyolo_training import train_classifier
-    from native_patch_inference import predict_patches
-    from upstream_models import build_upstream_model, load_upstream_checkpoint
+    from export.export_onnx import export_checkpoint
+    from train.libreyolo_training import train_classifier
+    from runtime.native_patch_inference import predict_patches
+    from models.upstream_models import build_upstream_model, load_upstream_checkpoint
     root = tmp_path / "data"
     for split in ("train", "val"):
         for c in ("ok", "ng"):
@@ -288,7 +285,7 @@ def test_real_patch_classifier_train_export_and_cpp(tmp_path, variant):
         run = subprocess.run([probe, str(output.with_suffix(".json")), str(source)], capture_output=True, text=True, check=True)
         payload = json.loads(run.stdout.strip().splitlines()[-1])
         np.testing.assert_allclose(payload["probabilities"], prediction.probs.data.numpy(), atol=1e-4, rtol=1e-4)
-        from model_crypto import create_key, encrypt_config, read_key
+        from export.model_crypto import create_key, encrypt_config, read_key
         key = create_key(tmp_path / "model.key")
         encrypted = tmp_path / "model.dvsenc"
         encrypt_config(output.with_suffix(".json"), encrypted, read_key(key))
@@ -297,7 +294,7 @@ def test_real_patch_classifier_train_export_and_cpp(tmp_path, variant):
 
 
 def test_detr_set_verification_keeps_pairs_and_rejects_changed_detections():
-    from detection_export_validation import validate_detection_sets
+    from export.detection_export_validation import validate_detection_sets
     logits = np.array([[[3., -2.], [-2., 4.], [-8., -8.]]], np.float32)
     boxes = np.array([[[.2, .2, .1, .1], [.8, .8, .1, .1], [.5, .5, .1, .1]]], np.float32)
     perm = [1, 2, 0]
@@ -330,8 +327,8 @@ def test_cpp_nonempty_detection_tiles_and_verification_floor(tmp_path):
     if not probe:
         pytest.skip("DETECT_PROBE not configured")
     import onnx
-    from export_onnx import create_inference_config
-    from native_detection import preprocessing_contract
+    from export.export_onnx import create_inference_config
+    from models.native_detection import preprocessing_contract
     from onnx import TensorProto, helper, numpy_helper
     logits = np.array([[[4., 3.], [-8., -8.]]], np.float32)
     boxes = np.array([[[.5, .5, .5, .5], [.1, .1, .1, .1]]], np.float32)
@@ -361,7 +358,7 @@ def test_cpp_nonempty_detection_tiles_and_verification_floor(tmp_path):
     assert len(rows) == 4  # final overlap gets merged independently per class
     assert min(r["bbox"][0] for r in rows) == pytest.approx(26.)
     assert all(r["bbox"][1:] == pytest.approx([24., r["bbox"][2], 56.]) for r in rows)
-    from model_crypto import create_key, encrypt_config, read_key
+    from export.model_crypto import create_key, encrypt_config, read_key
     key = create_key(tmp_path / "model.key")
     encrypted = tmp_path / "model.dvsenc"
     encrypt_config(config, encrypted, read_key(key))
@@ -383,8 +380,9 @@ def test_downloaded_pretrained_weights_finetune_and_export(tmp_path, model_id, a
         pytest.skip("NATIVE_PATCH_ASSETS not configured; no implicit downloads in tests")
     from pathlib import Path
 
-    from export_onnx import export_checkpoint
-    from upstream_models import build_upstream_model, write_detection_dataset_yaml
+    from export.export_onnx import export_checkpoint
+    from dataset.upstream_data import write_detection_dataset_yaml
+    from models.upstream_models import build_upstream_model
     model = build_upstream_model(model_id, num_classes=2, device="cpu", weights=str(Path(root) / asset))
     # Native wrapper loads the original 80/1000-class backbone before head adaptation.
     assert model.nb_classes == (80 if task == "detect" else 1000)
@@ -395,12 +393,12 @@ def test_downloaded_pretrained_weights_finetune_and_export(tmp_path, model_id, a
     settings = {"epochs": 1, "batch": 2, "workers": 0, "device": "cpu", "project": str(tmp_path),
                     "name": "train", "exist_ok": True, "amp": False, "val_loss": True, "eval_interval": 1, "seed": 2}
     if task == "detect":
-        from native_detection_training import train_detector
+        from train.native_detection_training import train_detector
         data = make_detection_data(tmp_path / "data", size=(720, 520))
         yaml = write_detection_dataset_yaml(data, ["crack", "FM"], tmp_path / "data.json")
         result = train_detector(model, data=str(yaml), augmentation=ZERO, imgsz=640, cuda_graph=False, **settings)
     else:
-        from libreyolo_training import train_classifier
+        from train.libreyolo_training import train_classifier
         data = tmp_path / "data"
         for split in ("train", "val"):
             for name in ("ng", "ok"):

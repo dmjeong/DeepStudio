@@ -256,7 +256,7 @@ class WebAppTests(unittest.TestCase):
                  "epoch_time_sec": 3.5, "elapsed_time_sec": 4.0})
             return best
 
-        with patch("train_builtin.train_builtin", side_effect=fake_train), \
+        with patch("train.train_builtin.train_builtin", side_effect=fake_train), \
                 patch("torch.load", return_value={"metric": 0.75, "epoch": 0}):
             record = _train_builtin_project(Context(), project, "cpu")
 
@@ -285,7 +285,7 @@ class WebAppTests(unittest.TestCase):
                  "val_loss": .3, "metrics": {"mIoU": .75, "val_loss": .3}})
             return best
 
-        with patch("train_builtin.train_builtin", side_effect=fake_loss_train), \
+        with patch("train.train_builtin.train_builtin", side_effect=fake_loss_train), \
                 patch("torch.load", return_value={"metric": .3, "epoch": 0}):
             record = _train_builtin_project(Context(), project, "cpu")
         self.assertEqual(record.best_metric_name, "val_loss")

@@ -2,9 +2,9 @@
 from pathlib import Path
 
 import numpy as np
-from core.defect_generator import DEFECT_INFO
+from gen.defect_generator import DEFECT_INFO
 from core.desktop_jobs import DesktopJob
-from core.project_generation import ProjectGenerationStore, TASK_OUTPUTS, class_options
+from gen.project_generation import ProjectGenerationStore, TASK_OUTPUTS, class_options
 from PIL import Image
 from PySide6.QtCore import QPointF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter, QPen, QPixmap, QPolygonF

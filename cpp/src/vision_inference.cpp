@@ -38,6 +38,7 @@ struct VisionInference::OpenVINOState
     ov::Core core;
     ov::CompiledModel compiled;
     ov::InferRequest request;
+    std::mutex request_mutex;
 #endif
 };
 
@@ -90,15 +91,20 @@ GraphOptimizationLevel GraphLevel(const std::string& name)
     throw std::invalid_argument("graph_optimization_level must be all, basic or disabled.");
 }
 
+bool IsOpenVINO(const std::string& runtime)
+{
+    return runtime == "openvino" || runtime == "openvino:CPU" || runtime == "openvino:GPU";
+}
+
 void ValidateConfig(const InferenceConfig& config)
 {
     GraphLevel(config.ort_graph_optimization_level);
     if (config.ort_allow_spinning < -1 || config.ort_allow_spinning > 1 || config.ort_dynamic_block_base < 0)
         throw std::invalid_argument("Invalid ONNX Runtime threading options.");
-    if (config.runtime != "onnxruntime" && config.runtime != "openvino")
-        throw std::invalid_argument("Runtime must be onnxruntime or openvino.");
-    if (config.runtime == "openvino" && config.task != "classify")
-        throw std::invalid_argument("OpenVINO currently supports classification only.");
+    if (config.runtime != "onnxruntime" && !IsOpenVINO(config.runtime))
+        throw std::invalid_argument("Unsupported runtime. Use onnxruntime, openvino:CPU or openvino:GPU.");
+    if (IsOpenVINO(config.runtime) && config.task != "classify" && config.task != "segment")
+        throw std::invalid_argument("OpenVINO supports classification and semantic segmentation.");
     if (config.crop_width < 0 || config.crop_height < 0 ||
         config.crop_width > 65536 || config.crop_height > 65536 ||
         ((config.crop_width == 0) != (config.crop_height == 0)))
@@ -219,10 +225,11 @@ bool VisionInference::InitializeModel(const InferenceConfig& config, const dvs_c
 {
     try
     {
+        m_init_error.clear();
         ValidateConfig(config);
         if (package && (config.runtime != "onnxruntime" || config.enable_profiling))
             throw std::invalid_argument("Encrypted models require ONNX Runtime with profiling disabled.");
-        if (config.runtime == "openvino")
+        if (IsOpenVINO(config.runtime))
         {
 #ifdef VISION_WITH_OPENVINO
             auto state = std::make_unique<OpenVINOState>();
@@ -247,12 +254,19 @@ bool VisionInference::InitializeModel(const InferenceConfig& config, const dvs_c
                 if (shape[i].is_dynamic() || shape[i].get_length() != static_cast<int64_t>(expected[i]))
                     throw std::invalid_argument("Only batch may be dynamic.");
             model->reshape(expected);
-            if (model->output().get_shape() != ov::Shape{1, static_cast<size_t>(config.num_classes)})
+            const auto output_shape = model->output().get_shape();
+            const size_t rank = config.task == "segment" ? 4 : 2;
+            if (output_shape.size() != rank || output_shape[0] != 1 ||
+                output_shape[1] != static_cast<size_t>(config.num_classes) ||
+                (rank == 4 && (!output_shape[2] || !output_shape[3])) ||
+                (!config.output_names.empty() && config.output_names.size() != 1))
                 throw std::invalid_argument("OpenVINO output shape mismatch.");
             ov::AnyMap properties{ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
                                   ov::hint::inference_precision(ov::element::f32), ov::num_streams(1)};
-            if (config.num_threads > 0) properties[ov::inference_num_threads.name()] = config.num_threads;
-            state->compiled = state->core.compile_model(model, "CPU", properties);
+            const bool gpu = config.runtime == "openvino:GPU";
+            if (!gpu && config.num_threads > 0)
+                properties[ov::inference_num_threads.name()] = config.num_threads;
+            state->compiled = state->core.compile_model(model, gpu ? "GPU" : "CPU", properties);
             state->request = state->compiled.create_infer_request();
             InferenceConfig validated = config;
             m_config = std::move(validated);
@@ -364,6 +378,7 @@ bool VisionInference::InitializeModel(const InferenceConfig& config, const dvs_c
     }
     catch (const std::exception& e)
     {
+        m_init_error = e.what();
         std::cerr << "[Vision] Initialization failed: " << e.what() << std::endl;
         return false;
     }
@@ -377,6 +392,7 @@ bool VisionInference::InitializeFromJson(const std::string& config_path,
         if (!file) throw std::runtime_error("Cannot open configuration file.");
         return InitializeDocument(nlohmann::json::parse(file), config_path, runtime, num_threads, nullptr);
     } catch (const std::exception& error) {
+        m_init_error = error.what();
         std::cerr << "[Vision] Configuration error: " << error.what() << std::endl;
         return false;
     }
@@ -663,6 +679,7 @@ bool VisionInference::InitializeDocument(const nlohmann::json& doc, const std::s
     }
     catch (const std::exception& e)
     {
+        m_init_error = e.what();
         std::cerr << "[Vision] Configuration error: " << e.what() << std::endl;
         return false;
     }
@@ -1175,6 +1192,33 @@ ClassifyResult VisionInference::ClassifySingle(const cv::Mat& image, bool apply_
 //  Segmentation 추론
 // ═══════════════════════════════════════════════════
 
+Ort::Value VisionInference::RunDenseTensor(Ort::Value& input, const char* output_name)
+{
+#ifdef VISION_WITH_OPENVINO
+    if (m_openvino) {
+        // One request owns its input/output buffers. Release the lock only
+        // after copying the logits to storage owned by this caller.
+        std::lock_guard<std::mutex> lock(m_openvino->request_mutex);
+        auto& request = m_openvino->request;
+        auto target = request.get_input_tensor();
+        const size_t count = input.GetTensorTypeAndShapeInfo().GetElementCount();
+        if (target.get_size() != count)
+            throw std::invalid_argument("OpenVINO input tensor size mismatch");
+        std::copy_n(input.GetTensorData<float>(), count, target.data<float>());
+        request.infer();
+        const auto output = request.get_output_tensor();
+        const auto& dims = output.get_shape();
+        const std::vector<int64_t> shape(dims.begin(), dims.end());
+        auto result = Ort::Value::CreateTensor<float>(m_allocator, shape.data(), shape.size());
+        std::copy_n(output.data<const float>(), output.get_size(), result.GetTensorMutableData<float>());
+        return result;
+    }
+#endif
+    const char* input_names[] = {m_config.input_name.c_str()};
+    auto outputs = m_session->Run(Ort::RunOptions{nullptr}, input_names, &input, 1, &output_name, 1);
+    return std::move(outputs.front());
+}
+
 SegmentResult VisionInference::Segment(const cv::Mat& image)
 {
     SegmentResult result;
@@ -1198,22 +1242,21 @@ SegmentResult VisionInference::Segment(const cv::Mat& image)
     std::vector<float> input_tensor;
     if (!tiled) input_tensor=whole?PreprocessWholeRegion(image(roi)):Preprocess(image);
     const auto model_start=std::chrono::steady_clock::now();
-    std::vector<Ort::Value> output_tensors;
-    if (tiled) dense=DenseTiles(image(roi),m_config,*m_session,true);
+    Ort::Value output{nullptr};
+    if (tiled) dense=DenseTiles(image(roi),m_config,true,
+        [this](Ort::Value& tile, const char* name) { return RunDenseTensor(tile, name); });
     else {
         const std::vector<int64_t> input_shape{1,m_config.input_channels,m_config.input_height,m_config.input_width};
         auto memory_info=Ort::MemoryInfo::CreateCpu(OrtArenaAllocator,OrtMemTypeDefault);
         auto input=Ort::Value::CreateTensor<float>(memory_info,input_tensor.data(),input_tensor.size(),input_shape.data(),input_shape.size());
-        const char* input_names[]={m_config.input_name.c_str()};
-        const char* output_names[]={m_config.output_name.c_str()};
-        output_tensors=m_session->Run(Ort::RunOptions{nullptr},input_names,&input,1,output_names,1);
+        output=RunDenseTensor(input, m_config.output_name.c_str());
     }
     const auto model_end=std::chrono::steady_clock::now();
-    if (!tiled) ValidateOutput(output_tensors[0],m_config,4);
+    if (!tiled) ValidateOutput(output,m_config,4);
     const auto validation_end=std::chrono::steady_clock::now();
-    const float* output_data=tiled?dense.values.data():output_tensors[0].GetTensorData<float>();
+    const float* output_data=tiled?dense.values.data():output.GetTensorData<float>();
     const auto output_shape=tiled?std::vector<int64_t>{1,m_config.num_classes,dense.height,dense.width}:
-        output_tensors[0].GetTensorTypeAndShapeInfo().GetShape();
+        output.GetTensorTypeAndShapeInfo().GetShape();
     int out_classes=static_cast<int>(output_shape[1]);
     int out_height=static_cast<int>(output_shape[2]);
     int out_width=static_cast<int>(output_shape[3]);
@@ -1507,7 +1550,8 @@ AnomalyResult VisionInference::Anomaly(const cv::Mat& image)
                                                m_config.crop_width,m_config.crop_height);
         if (image.empty() || roi.x<0 || roi.y<0 || roi.br().x>image.cols || roi.br().y>image.rows)
             throw std::invalid_argument("Invalid anomaly image / center crop.");
-        auto dense=DenseTiles(image(roi),m_config,*m_session,false);
+        auto dense=DenseTiles(image(roi),m_config,false,
+            [this](Ort::Value& tile, const char* name) { return RunDenseTensor(tile, name); });
         cv::Mat map(dense.height,dense.width,CV_32F,dense.values.data()), resized;
         double maximum=0;
         cv::minMaxLoc(map,nullptr,&maximum);
@@ -1665,7 +1709,7 @@ void VisionInference::PrintModelInfo() const
 
     std::cout << "║  Runtime: " << m_config.runtime << std::endl;
     if (m_openvino)
-        std::cout << "║  CPU / FP32 / LATENCY / 1 stream" << std::endl;
+        std::cout << "║  " << (m_config.runtime == "openvino:GPU" ? "GPU" : "CPU") << " / FP32 / LATENCY / 1 stream" << std::endl;
     // 입출력 텐서 정보
     if (m_session) {
     size_t num_inputs = m_session->GetInputCount();

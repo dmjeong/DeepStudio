@@ -10,7 +10,7 @@ import pytest
 import torch
 from PIL import Image
 
-from libreyolo_classification import FullFrameTransform, MEAN, STD, preprocessing_contract
+from models.libreyolo_classification import FullFrameTransform, MEAN, STD, preprocessing_contract
 
 
 def edge_image():
@@ -49,8 +49,8 @@ def test_all_four_edges_survive_train_val_and_spawn(tmp_path):
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory):
     pytest.importorskip("libreyolo")
-    from upstream_models import build_upstream_model
-    from libreyolo_training import train_classifier
+    from models.upstream_models import build_upstream_model
+    from train.libreyolo_training import train_classifier
     root = tmp_path_factory.mktemp("libre-full-frame")
     data = root / "data"
     for split, count in (("train", 4), ("val", 2)):
@@ -74,8 +74,8 @@ def trained(tmp_path_factory):
 
 
 def test_real_training_validation_resume_and_saved_contract(trained):
-    from libreyolo_training import train_classifier, FullFrameValidator, ValidationConfig
-    from upstream_models import load_upstream_checkpoint
+    from train.libreyolo_training import train_classifier, FullFrameValidator, ValidationConfig
+    from models.upstream_models import load_upstream_checkpoint
     root, wrapper, result, settings = trained
     best = Path(result["best_checkpoint"])
     assert best.is_file()
@@ -110,15 +110,15 @@ def test_quantization_calibration_uses_same_full_input(trained):
 
 
 def test_app_training_entry_keeps_explicit_roi_in_best_and_last(trained, monkeypatch):
-    from upstream_models import train_upstream_model
-    from libreyolo_training import train_classifier
-    from center_crop import checkpoint_center_crop
+    from train.upstream import train_upstream_model
+    from train.libreyolo_training import train_classifier
+    from dataset.center_crop import checkpoint_center_crop
     root, _, _, _ = trained
     crop = {"width": 201, "height": 95}
     def run(wrapper, **settings):
         # Keep CI independent of CPU count. Production creates this same trainer.
         return train_classifier(wrapper, **settings, workers=0)
-    monkeypatch.setattr("libreyolo_training.train_classifier", run)
+    monkeypatch.setattr("train.libreyolo_training.train_classifier", run)
     events = []
     result = train_upstream_model("libreyolo_classify_mobilenetv4_small",
         data_root=root / "data", class_names=["a", "b"], output_dir=root / "roi",
@@ -132,8 +132,8 @@ def test_app_training_entry_keeps_explicit_roi_in_best_and_last(trained, monkeyp
 
 
 def test_old_training_resume_rejected_but_weights_load(trained):
-    from libreyolo_training import FullFrameTrainer
-    from upstream_models import load_upstream_checkpoint
+    from train.libreyolo_training import FullFrameTrainer
+    from models.upstream_models import load_upstream_checkpoint
     root, wrapper, result, settings = trained
     saved = torch.load(result["best_checkpoint"], map_location="cpu", weights_only=False)
     saved.pop("studio_preprocessing")
@@ -153,7 +153,7 @@ def test_old_training_resume_rejected_but_weights_load(trained):
 @pytest.mark.parametrize("crop", [None, {"width": 201, "height": 95}])
 def test_actual_export_image_parity_and_cpp_when_available(trained, tmp_path, crop):
     import onnxruntime as ort
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     from core.inference_loading import load_inference_engine
     root, _, result, _ = trained
     saved = torch.load(result["best_checkpoint"], map_location="cpu", weights_only=False)

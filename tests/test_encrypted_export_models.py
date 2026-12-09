@@ -11,8 +11,8 @@ import onnxruntime as ort
 import pytest
 import torch
 
-import export_onnx
-from model_crypto import create_key, load_package, read_key
+from export import export_onnx
+from export.model_crypto import create_key, load_package, read_key
 
 # Keep model contract tests offline. ORT 1.29's macOS telemetry HTTP worker can
 # outlive shutdown and abort in DebugEventSource::DispatchEvent; it is not part
@@ -34,13 +34,13 @@ def test_real_architecture_encrypted_export(tmp_path, monkeypatch, model_id, cha
         torch.manual_seed(73)
         size = 64
         if model_id.startswith("efficientnet"):
-            from efficientnet import EfficientNet
-            from checkpoint import make_checkpoint_metadata
+            from models.efficientnet import EfficientNet
+            from train.checkpoint import make_checkpoint_metadata
             model = EfficientNet(model_id, 2, channels).eval()
             ckpt = make_checkpoint_metadata("classify", 2, ["정상", "불량"], (size, size), channels)
             ckpt.update(engine="efficientnet", model_config=model.checkpoint_config(), model_state_dict=model.state_dict())
         else:
-            from builtin_models import build_builtin_model, make_builtin_checkpoint
+            from models.builtin_models import build_builtin_model, make_builtin_checkpoint
             model = build_builtin_model(model_id, 2, channels).eval()
             ckpt = make_builtin_checkpoint(model_id, model, num_classes=2,
                                           input_size=size, in_channels=channels, class_names=["정상", "불량"])
@@ -61,12 +61,14 @@ def test_real_architecture_encrypted_export(tmp_path, monkeypatch, model_id, cha
                     encryption_key_path=key_path, dynamic_batch=True, log=lambda _: None)
         config, graphs = load_package(result["output_path"], read_key(key_path))
         assert config == reference["config"]
+        assert config["model_version"] == result["model_version"]
+        assert config["model_exported_at"] == result["model_exported_at"]
         restored = graphs[config["model_path"]]
         assert restored == reference["model"]
         assert result["encrypted"] and result["verification"] == "passed"
         assert not list(tmp_path.glob("*.onnx")) and not list(tmp_path.glob("*.json"))
         assert not list(tmp_path.glob(".encrypted-export-*"))
-        from onnx_session import cpu_session_options, deployment_session_settings
+        from runtime.onnx_session import cpu_session_options, deployment_session_settings
         settings = deployment_session_settings(config)
         sessions = [ort.InferenceSession(data, cpu_session_options(**settings), providers=["CPUExecutionProvider"])
                     for data in (reference["model"], restored)]
@@ -98,7 +100,7 @@ def test_encrypted_libreyolo_uses_upstream_names_and_logits(tmp_path, monkeypatc
                               input_names=["images"], output_names=["pred_logits", "pred_boxes"] if family == "rtdetrv4" else ["output"], opset_version=opset,
                               dynamo=False)
             return output_path
-    import upstream_models
+    from models import upstream_models
     checkpoint = {"model_family": family, "task": "classify" if family == "mobilenetv4" else "detect", "nc": 2,
                   "names": {0: "ok", 1: "ng"}, "imgsz": 8}
     source = tmp_path / "libre.pt"; torch.save(checkpoint, source)
@@ -173,7 +175,7 @@ def test_sam2_encrypted_encoder_decoder_real_export_contract(tmp_path, variant):
 
 @pytest.mark.parametrize("model_id", ["patchcore_resnet18", "patchcore_wide_resnet50_2"])
 def test_patchcore_encrypted_bank_and_score_contract(tmp_path, monkeypatch, model_id):
-    from patchcore import PatchCore, STANDARD_SCORE_DEFINITION
+    from models.patchcore import PatchCore, STANDARD_SCORE_DEFINITION
     class Backbone(torch.nn.Module):
         def forward(self, images): return images[:, :2, ::4, ::4]
     class Bank:

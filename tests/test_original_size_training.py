@@ -47,7 +47,7 @@ def _project(tmp_path, model_id, *, crop):
     ("", True, (85, 61), (64, 96)),
 ])
 def test_desktop_worker_keeps_original_region(tmp_path, model_id, crop, expected_region, expected_input):
-    from checkpoint import checkpoint_original_size_region
+    from train.checkpoint import checkpoint_original_size_region
     from core.inference_loading import load_inference_engine
     from core.training_modes import validate_training_options
 
@@ -57,6 +57,11 @@ def test_desktop_worker_keeps_original_region(tmp_path, model_id, crop, expected
         from webapp.worker import _train_builtin_project
         context = SimpleNamespace(emit=lambda *_: None, cancelled=lambda: False)
         record = _train_builtin_project(context, project, "cpu", class_report=True)
+        from core.run_analysis import best_results
+        scores = best_results(record, "segment")
+        assert 0 <= scores["crack", "iou"] <= 1
+        assert scores["crack", "support"] == 24
+        assert scores["crack", "dice"] == pytest.approx(2 * scores["crack", "iou"] / (1 + scores["crack", "iou"]))
     else:
         from core.trainer import TrainWorker
         worker = TrainWorker(project)
@@ -110,7 +115,7 @@ def test_original_size_excludes_patches_and_checks_sam2_crop(tmp_path):
 
 
 def test_resume_requires_the_same_original_region_even_with_same_padding(tmp_path):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     project = _project(tmp_path, "unet_lite", crop=False)
     root = Path(project.data.root)
@@ -136,7 +141,7 @@ def test_resume_requires_the_same_original_region_even_with_same_padding(tmp_pat
     ("win32", "cpu", True, 0),
 ])
 def test_original_size_auto_loader_workers(monkeypatch, platform, device, original, workers):
-    import train_builtin
+    from train import train_builtin
     from types import SimpleNamespace
     monkeypatch.setattr(train_builtin, "sys", SimpleNamespace(platform=platform))
     monkeypatch.setattr(train_builtin.os, "cpu_count", lambda: 16)
@@ -149,7 +154,7 @@ def test_custom_reconstruction_native_train_and_onnx(tmp_path):
     from core.project import ProjectManager
     from core.trainer import TrainWorker
     from core.inference_loading import load_inference_engine
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
 
     project = ProjectManager.create_new("native", "anomaly", str(tmp_path / "project"))
     project.model.model_id = ""
@@ -186,9 +191,9 @@ def test_custom_reconstruction_native_train_and_onnx(tmp_path):
 
 
 def test_custom_segmentation_cli_native_checkpoint(tmp_path, monkeypatch):
-    import train_segmentation
-    from checkpoint import checkpoint_original_size_region
-    from export_onnx import load_custom_model, resolve_checkpoint_spec
+    from train import train_segmentation
+    from train.checkpoint import checkpoint_original_size_region
+    from export.export_onnx import load_custom_model, resolve_checkpoint_spec
 
     project = _project(tmp_path, "", crop=False)
     args = ["train_segmentation.py", "--data_root", project.data.root, "--num_classes", "2",

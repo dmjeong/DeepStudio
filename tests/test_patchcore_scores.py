@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
-from patchcore_scores import score_normalization, normalize_score, normalize_threshold, normalized_details, validate_normalization
+from runtime.patchcore_scores import score_normalization, normalize_score, normalize_threshold, normalized_details, validate_normalization
 from core.inference_types import make_anomaly_result
 from core.inference_review import review_page
 

@@ -11,7 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 
-from builtin_assets import (ASSET_FILES, builtin_asset_path, missing_asset_help, required_pretrained_asset,
+from models.builtin_assets import (ASSET_FILES, builtin_asset_path, missing_asset_help, required_pretrained_asset,
                             user_asset_root)
 
 
@@ -44,7 +44,7 @@ def test_missing_weights_message_says_where_to_download_and_put_the_file(tmp_pat
 
 
 def test_prepare_only_downloads_the_named_weights_and_merges_the_manifest(tmp_path):
-    import prepare_builtin_assets as prepare
+    from models import prepare_builtin_assets as prepare
 
     def fake_download(url, cache):
         path = Path(cache) / Path(url).name
@@ -102,7 +102,7 @@ def _zip_weights(path, monkeypatch):
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("archive/data.pkl", b"weights")
     import hashlib
-    import sam2_assets
+    from models import sam2_assets
     for model_id, relative in ASSET_FILES.items():
         if model_id.startswith("sam2_") and Path(relative).name == path.name:
             monkeypatch.setitem(sam2_assets.SAM2_SHA256, model_id, hashlib.sha256(path.read_bytes()).hexdigest())
@@ -126,7 +126,7 @@ def test_manual_file_without_manifest_or_entry_is_accepted(tmp_path, monkeypatch
 
 def test_torchvision_file_is_checked_by_the_hash_in_its_official_name(tmp_path, monkeypatch):
     import hashlib
-    import builtin_assets
+    from models import builtin_assets
     monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path / "bundle"))
     monkeypatch.setenv("TORCH_HOME", str(tmp_path / "torch"))
     content = b"resnet weights"
@@ -142,7 +142,7 @@ def test_torchvision_file_is_checked_by_the_hash_in_its_official_name(tmp_path, 
 
 
 def test_user_folder_accepts_flat_files_and_import_records_the_hash(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
     monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path / "bundle"))
     flat = _zip_weights(user_asset_root() / "sam2.1_hiera_small.pt", monkeypatch)         # 하위 폴더 없이 넣어도 된다
     assert builtin_asset_path("sam2_hiera_small") == flat.resolve()
@@ -160,7 +160,7 @@ def test_user_folder_accepts_flat_files_and_import_records_the_hash(tmp_path, mo
 
 
 def test_build_keeps_going_when_one_weight_cannot_be_downloaded(tmp_path, capsys):
-    import prepare_builtin_assets as prepare
+    from models import prepare_builtin_assets as prepare
 
     def fake_download(url, cache):
         if "resnet34" in url:

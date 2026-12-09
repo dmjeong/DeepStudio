@@ -9,7 +9,7 @@ from core.dataset_links import orphan_masks, relink_mask, rename_image
 from core.mask_annotations import MaskDocument
 from core.project import ProjectManager
 from PIL import Image
-from spatial_data import semantic_training_pairs
+from dataset.spatial_data import semantic_training_pairs
 
 
 @pytest.fixture
@@ -37,8 +37,8 @@ def _rename_external(project, image):
 
 
 def test_external_rename_save_is_visible_then_relink_preserves_exact_labels(data, tmp_path):
-    from crop_dataset import prepare_crop_dataset
-    from dataset import PatchSegmentationDataset, SegmentationDataset
+    from dataset.crop_dataset import prepare_crop_dataset
+    from dataset.loaders import PatchSegmentationDataset, SegmentationDataset
 
     project, image, mask, pixels = data
     original_mask = mask.read_bytes()

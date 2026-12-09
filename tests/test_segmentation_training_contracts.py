@@ -32,7 +32,7 @@ def _dataset(root, size=32):
 
 
 def _train(data, output, *, class_names=None, initial=None, resume=None, epochs=1, lr=1e-3):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     return train_builtin(
         "unet_resnet18", data, num_classes=3, input_size=32, epochs=epochs, batch_size=2,
@@ -54,7 +54,7 @@ def _head_change(before, after):
 
 def test_segmentation_checkpoint_and_deployment_json_keep_project_class_names(tmp_path):
     import torch
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
 
     best = _train(_dataset(tmp_path / "data"), tmp_path / "run", class_names=NAMES)
     assert torch.load(best, map_location="cpu", weights_only=False)["class_names"] == NAMES
@@ -97,7 +97,7 @@ def test_segmentation_resume_rejects_a_different_class_order(tmp_path):
 def test_training_mask_resize_is_pixel_centre_aligned_with_the_image(tmp_path):
     """INTER_NEAREST shifted labels ~0.38 output px right/down of the image."""
     from PIL import Image
-    from dataset import SegmentationDataset
+    from dataset.loaders import SegmentationDataset
 
     width, output = 256, 64  # 4x downscale
     shifts = []
@@ -122,8 +122,8 @@ def test_training_mask_resize_is_pixel_centre_aligned_with_the_image(tmp_path):
 
 def test_sam2_loss_targets_use_pixel_centre_sampling():
     import torch
-    pytest.importorskip("sam2_assets")
-    from sam2_trainer import _loss_and_scores
+    pytest.importorskip("models.sam2_assets")
+    from train.sam2_trainer import _loss_and_scores
 
     # 8 → 2 px: centre sampling reads source columns 2 and 6, top-left reads 0 and 4.
     targets = torch.zeros(1, 8, 8, dtype=torch.long)

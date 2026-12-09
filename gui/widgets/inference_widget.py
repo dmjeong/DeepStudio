@@ -38,7 +38,7 @@ import torch
 from core.paths import ensure_python_path
 ensure_python_path()
 
-from patchcore import PatchCore
+from models.patchcore import PatchCore
 from core.project import ProjectData
 from core.device_manager import get_device_manager
 from core.gradcam import GradCAM
@@ -962,7 +962,7 @@ class InferenceWidget(QWidget, InferenceOperations):
                         gradcam=None, class_names=(),
                         input_size=(224, 224), normalization=None, threshold=None, info="", process=False,
                         score_normalized=False, center_crop=None, task=None, tiling=None):
-        from center_crop import validate_center_crop
+        from dataset.center_crop import validate_center_crop
         center_crop = validate_center_crop(patchcore.center_crop if patchcore is not None else center_crop)
         if self._gradcam is not None:
             self._gradcam.release()
@@ -1191,7 +1191,7 @@ class InferenceWidget(QWidget, InferenceOperations):
                 raise ValueError("지원하지 않는 모델 형식입니다. EfficientNet 체크포인트를 선택하세요.")
             else:
                 # GUI/CLI 내보내기와 같은 체크포인트 계약을 해석한다.
-                from export_onnx import resolve_checkpoint_spec, load_custom_model
+                from export.export_onnx import resolve_checkpoint_spec, load_custom_model
                 spec = resolve_checkpoint_spec(checkpoint)
                 device = self._device_manager.get_device(self.infer_device_combo.currentData())
                 threshold = checkpoint.get("anomaly_threshold")
@@ -1216,7 +1216,7 @@ class InferenceWidget(QWidget, InferenceOperations):
                     normalization = None
                 channel_info = f"입력 {spec['in_channels']}ch"
                 if checkpoint.get("engine") == "efficientnet":
-                    from efficientnet_contract import channel_description
+                    from models.efficientnet_contract import channel_description
                     channel_info = channel_description(candidate.checkpoint_config())
                 self._activate_model(
                     path=path, device=device, model=candidate, gradcam=cam,
@@ -1237,7 +1237,7 @@ class InferenceWidget(QWidget, InferenceOperations):
             return False
 
     def _load_patchcore_model(self, checkpoint, ckpt_path):
-        from patchcore_data import anomaly_input_shape
+        from dataset.patchcore_data import anomaly_input_shape
         device = self._device_manager.get_device(self.infer_device_combo.currentData())
         candidate = PatchCore.load(ckpt_path, device=device)
         info = candidate.get_info()

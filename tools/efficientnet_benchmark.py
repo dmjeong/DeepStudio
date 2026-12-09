@@ -95,9 +95,9 @@ def parse_args(argv=None):
 
 def checkpoint_source(args):
     import torch
-    from checkpoint import make_checkpoint_metadata
-    from efficientnet import EfficientNet
-    from export_onnx import resolve_checkpoint_spec
+    from train.checkpoint import make_checkpoint_metadata
+    from models.efficientnet import EfficientNet
+    from export.export_onnx import resolve_checkpoint_spec
     if args.checkpoint:
         path = args.checkpoint
         checkpoint = torch.load(path, map_location="cpu", weights_only=False)
@@ -138,18 +138,18 @@ def main(argv=None):
     import numpy as np
     import torch
     import cv2
-    from efficientnet import prepare_for_inference
-    from export_onnx import (export_checkpoint, load_custom_model, resolve_checkpoint_spec,
+    from models.efficientnet import prepare_for_inference
+    from export.export_onnx import (export_checkpoint, load_custom_model, resolve_checkpoint_spec,
                              validate_classification_outputs)
-    from onnx_classifier import ImageClassifier, OnnxClassifier
-    from opencv_preprocess import read_image
+    from runtime.onnx_classifier import ImageClassifier, OnnxClassifier
+    from dataset.opencv_preprocess import read_image
     # Configure pools before export or inference. Only one backend session lives at a time.
     torch.set_num_threads(args.threads[0])
     torch.set_num_interop_threads(1)
     cv2.setNumThreads(1)
     if args.openvino:
         import openvino  # Fail explicitly when requested but not installed.
-        from openvino_classifier import OpenVINOClassifier
+        from runtime.openvino_classifier import OpenVINOClassifier
     args.output.mkdir(parents=True, exist_ok=True)
     checkpoint_path, checkpoint, origin = checkpoint_source(args)
     spec = resolve_checkpoint_spec(checkpoint)

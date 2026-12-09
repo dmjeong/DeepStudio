@@ -7,8 +7,8 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from onnx_classifier import OnnxClassifier
-from onnx_session import deployment_session_settings
+from runtime.onnx_classifier import OnnxClassifier
+from runtime.onnx_session import deployment_session_settings
 
 
 @pytest.mark.parametrize("config", [

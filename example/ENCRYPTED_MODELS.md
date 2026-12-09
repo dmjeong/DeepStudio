@@ -2,7 +2,7 @@
 
 학습툴의 **ONNX 내보내기 → 모델·설정 암호화**를 켜고 **새 키 생성**으로 키를
 만든 다음 내보낸다. 결과는 `.dvsenc` 한 파일이다. ONNX와 전처리·클래스명·실행
-설정 JSON이 모두 그 안에 들어간다. 키는 별도 보관한다. 재학습할 필요는 없다.
+설정 JSON이 모두 그 안에 들어간다. 여러 모델을 내보낼 때는 **기존 키 선택**에서 같은 키를 사용할 수 있다. 키는 별도 보관한다. 재학습할 필요는 없다.
 웹 화면에서도 새 키를 저장할 `.key` 절대 경로를 입력하고 **새 키 생성**을 누르면 된다.
 
 분류, 객체 검출, 분할, 이상 검출의 공통 export 결과를 암호화한다. SAM2는
@@ -14,7 +14,8 @@ encoder와 decoder, 설정을 한 파일에 넣는다. 기존 출력 검증은 �
 
 | 실행 방식 | 모델 파일 | 코드와 실행 환경 |
 |---|---|---|
-| C++ eVision/BW8 분류 | 내 모델 `.dvsenc` + 별도 키 | `classifier.h`, `bw8_preprocess.h`, 상위 폴더의 `model_crypto.h`, `nlohmann` 폴더, ONNX Runtime |
+| C++ eVision/BW8 분류 | 내 모델 `.dvsenc` + 별도 키 | `classifier.h`, `bw8_preprocess.h`, 상위 폴더의 `model_crypto.h`와 `model_package.h`, `nlohmann` 폴더, ONNX Runtime |
+| C++ OpenVINO 분할 (단일 ONNX) | 같은 키로 내보낸 분할 `.dvsenc` + 공통 키 | [헤더와 적용 코드](../sample_data/SEG_CPP.md) |
 | C++ OpenCV 전 태스크 | 동일 | `cpp/encrypted.cpp`, 함께 제공된 native runtime 소스, ONNX Runtime, OpenCV |
 | C# 전 태스크 | 동일 | `csharp/encrypted`, C# SDK, 이번 버전의 `vision_runtime.dll`과 ONNX Runtime/OpenCV DLL |
 
@@ -30,6 +31,12 @@ eVision SDK는 실제 EROIBW8을 사용하는 기존 프로젝트의 것을 사�
 키를 잃으면 암호화 모델을 열 수 없으므로 안전한 별도 위치에 보관한다.
 
 ## C++ eVision: 초기화 한 번, EROIBW8 반복 추론
+
+22.71부터 내보낸 모델은 생성 PC의 `연월일_시분초_마이크로초` 버전이 자동 기록됩니다.
+초기화 후 `classifier.ModelVersion()`으로 읽습니다. 예: `20261126_143052_123456`.
+이미 읽은 `dvs_crypto::Package`가 있으면 `package.ModelVersion()`으로도 읽을 수 있습니다.
+구형 모델은 빈 문자열이며 계속 로드할 수 있습니다. 재학습 없이 기존 `.pt`를 다시 내보내면 됩니다.
+[버전 형식과 갱신 규칙](../docs/RELEASE_22.71.md)
 
 프로그램 시작 때 클래스 멤버를 만들고, 이후 검사에서는 `InferEvision()`만 호출한다.
 `classifier`를 지역 변수로 매번 다시 만들지 않는다.

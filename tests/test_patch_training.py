@@ -13,7 +13,7 @@ sys.path[:0] = [str(ROOT / "gui"), str(ROOT / "python")]
 torch = pytest.importorskip("torch")
 pytest.importorskip("cv2")
 
-from dataset import PatchSegmentationDataset, create_segmentation_loaders, patch_origins  # noqa: E402
+from dataset.loaders import PatchSegmentationDataset, create_segmentation_loaders, patch_origins  # noqa: E402
 
 
 def _dataset(root, sizes=((700, 300), (500, 260)), defect=(600, 250, 3, 2)):
@@ -124,8 +124,8 @@ def test_tiled_inference_matches_whole_image_including_seams():
 
 
 def test_checkpoints_record_the_tiling_contract():
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import make_checkpoint_metadata, tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import make_checkpoint_metadata, tiling_contract
     contract = tiling_contract(512)
     assert contract == {"tile": 512, "overlap": 128, "blend": "center_weighted_softmax", "scale": 1.0,
                         "interpolation": "INTER_AREA"}
@@ -299,8 +299,8 @@ def test_scaled_training_images_keep_1px_cracks_at_every_position(tmp_path):
 
 def test_scaled_model_input_uses_the_interpolation_it_was_trained_with(tmp_path):
     """새 모델은 픽셀 평균 축소로 추론한다. 보간이 기록되지 않은 9.33 첫 빌드 모델은 그때 학습한 선형 보간 그대로."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
     image = tmp_path / "part.png"
     pixels = np.full((300, 700), 120, np.uint8)
@@ -332,8 +332,8 @@ def test_scaled_model_input_uses_the_interpolation_it_was_trained_with(tmp_path)
 
 def test_scaled_patch_model_reports_defects_in_original_image_coordinates(tmp_path):
     """배율 50% 모델: 추론은 줄인 해상도, 결함 좌표·면적은 원본 이미지 기준."""
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
     torch.manual_seed(0)
     model = build_builtin_model("unet_resnet18", 2, 1).eval()
@@ -365,7 +365,7 @@ def test_scaled_patch_model_reports_defects_in_original_image_coordinates(tmp_pa
 
 def test_custom_csp_segmentation_gets_rotation_colour_and_patch_settings(tmp_path, monkeypatch):
     """Custom CSP 분할 로더: 회전·색상 증강(이전엔 좌우반전만)과 패치 학습 설정이 실제로 전달된다."""
-    import dataset as dataset_module
+    from dataset import loaders as dataset_module
     from core.project import ProjectManager
     from core.trainer import TrainWorker
     root = _dataset(tmp_path / "data")

@@ -20,8 +20,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def checkpoint_factory(tmp_path):
     import torch
-    from checkpoint import make_checkpoint_metadata
-    from efficientnet import EfficientNet
+    from train.checkpoint import make_checkpoint_metadata
+    from models.efficientnet import EfficientNet
     from PIL import Image
     previous = torch.get_num_threads()
     torch.set_num_threads(2)
@@ -105,7 +105,7 @@ def test_auto_setup_failure_restores_pytorch_and_keeps_gradcam(checkpoint_factor
     # A collected test parameter must not retain live model frames via an exception traceback.
     failure = error_type(message)
     try:
-        with patch("export_onnx.export_to_onnx", side_effect=failure) as export:
+        with patch("export.export_onnx.export_to_onnx", side_effect=failure) as export:
             engine.prepare()
             result = engine.infer(image)
             again = engine.infer(image)
@@ -132,7 +132,7 @@ def test_explicit_onnx_export_failure_stays_strict(checkpoint_factory):
     from core.inference_loading import load_cpu_engine
     weights, image = checkpoint_factory(size=(32, 40))
     engine = load_cpu_engine(weights, runtime="onnx")
-    with patch("export_onnx.export_to_onnx", side_effect=RuntimeError("export failed")):
+    with patch("export.export_onnx.export_to_onnx", side_effect=RuntimeError("export failed")):
         result = engine.infer(image)
     assert result.status == "error"
     assert "export failed" in result.error
@@ -149,7 +149,7 @@ def test_process_worker_persists_fallback_predictions_and_warning(checkpoint_fac
     directory = tmp_path / "fallback-job"
     directory.mkdir()
     context = JobContext(directory, monitor_parent=False)
-    with patch("export_onnx.export_to_onnx", side_effect=RuntimeError("worker export failure")) as export:
+    with patch("export.export_onnx.export_to_onnx", side_effect=RuntimeError("worker export failure")) as export:
         outcome = infer(context, {"weights": weights, "images": [image, second_image],
                                   "device": "cpu", "gradcam": False})
     assert export.call_count == 1
@@ -263,8 +263,8 @@ def test_only_a_numerically_verified_onnx_session_is_accepted(checkpoint_factory
 @pytest.mark.parametrize("runtime", ["auto", "onnx"])
 def test_whole_model_fp64_is_explicit_only_and_visible(checkpoint_factory, runtime):
     import torch
-    import export_onnx
-    from efficientnet_precision import prepare_precision_export
+    from export import export_onnx
+    from export.efficientnet_precision import prepare_precision_export
     from core.inference_loading import load_cpu_engine
     from core.inference_timing import format_result_timing
     weights, image = checkpoint_factory(size=(32, 40))
@@ -280,7 +280,7 @@ def test_whole_model_fp64_is_explicit_only_and_visible(checkpoint_factory, runti
         return real_export(candidate, *args, **kwargs)
 
     with patch.object(export_onnx, "export_to_onnx", side_effect=export), \
-            patch("efficientnet_precision.prepare_precision_export", wraps=prepare_precision_export) as precision:
+            patch("export.efficientnet_precision.prepare_precision_export", wraps=prepare_precision_export) as precision:
         result = engine.infer(image)
     assert result.status == "ok", result.error
     np.testing.assert_allclose(result.details["probabilities"], expected.details["probabilities"], atol=1e-6)
@@ -447,7 +447,7 @@ def test_actual_button_completes_batch_when_automatic_export_fails(checkpoint_fa
             assert widget._load_model(weights)
             widget._batch_images = [image, second_image]
             widget._current_image = image
-            with patch("export_onnx.export_to_onnx", side_effect=export_failure) as export:
+            with patch("export.export_onnx.export_to_onnx", side_effect=export_failure) as export:
                 widget.infer_btn.click()
                 wait_until(qt_app, lambda: widget._inference_worker is None)
             export_failure.__traceback__ = None

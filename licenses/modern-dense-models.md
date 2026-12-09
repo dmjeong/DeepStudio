@@ -21,7 +21,7 @@ and `DINOv2-APACHE-2.0.txt`. SciPy's installed distribution license must accompa
 ## Pretrained assets
 
 Weights are downloaded only by the existing explicit build/preparation flow. They are not committed.
-Each file is pinned by SHA256 in `python/builtin_assets.py`, checked before use, and its provenance
+Each file is pinned by SHA256 in `python/models/builtin_assets.py`, checked before use, and its provenance
 is included in the training checkpoint. Loading failure never silently substitutes random weights.
 
 | Asset | Exact source | SHA256 |

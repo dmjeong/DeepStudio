@@ -38,8 +38,8 @@ def _dataset(root, size=(110, 75)):
 
 
 def test_builtin_training_records_the_crop_and_inference_uses_it(tmp_path):
-    from crop_dataset import prepare_crop_dataset
-    from train_builtin import train_builtin
+    from dataset.crop_dataset import prepare_crop_dataset
+    from train.train_builtin import train_builtin
     from core.inference_loading import load_inference_engine
     root = _dataset(tmp_path / "data")
     cropped = prepare_crop_dataset(root, tmp_path / "generated", "segment", CROP, num_classes=2)
@@ -57,7 +57,7 @@ def test_builtin_training_records_the_crop_and_inference_uses_it(tmp_path):
 
 
 def test_builtin_checkpoint_without_crop_is_unchanged(tmp_path):
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
     root = _dataset(tmp_path / "data", size=(64, 48))
     best = train_builtin("unet_lite", root, num_classes=2, input_size=32, in_channels=3, epochs=1, batch_size=2,
                          output_dir=tmp_path / "run", device="cpu", num_workers=0,
@@ -83,7 +83,7 @@ def test_only_desktop_training_requests_record_the_crop(tmp_path, monkeypatch, d
         return tmp_path / "missing.pt"   # 학습하지 않고 인자만 확인 (없는 파일 → 취소 기록)
 
     monkeypatch.setattr(worker, "train_builtin", capture, raising=False)
-    import train_builtin as module
+    from train import train_builtin as module
     monkeypatch.setattr(module, "train_builtin", capture)
     context = SimpleNamespace(emit=lambda *a: None, cancelled=lambda: False)
     worker._train_builtin_project(context, project, "cpu", class_report=desktop)
@@ -106,11 +106,11 @@ def test_custom_training_records_the_crop_size_as_the_region(tmp_path):
 def test_cpp_segment_crops_like_the_desktop(tmp_path):
     """크롭 모델을 내보내 C++가 데스크톱과 같은 결함 목록(원본 좌표)을 낸다."""
     pytest.importorskip("onnxruntime")
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import tiling_contract
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import tiling_contract
     from core.inference_loading import load_inference_engine
     from core.segment_defects import judge, save_model_rules
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     rng = np.random.default_rng(4)
     original = np.full((75, 110, 3), 128, np.uint8) + rng.integers(0, 12, (75, 110, 3), dtype=np.uint8)
     for index in range(10):          # 크롭 안팎에 점: 크롭 밖 점은 결과에 나오면 안 된다

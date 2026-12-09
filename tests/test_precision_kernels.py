@@ -6,8 +6,8 @@ import onnxruntime as ort
 import pytest
 import torch
 
-from efficientnet_precision import _DoubleConv
-from export_onnx import export_to_onnx
+from export.efficientnet_precision import _DoubleConv
+from export.export_onnx import export_to_onnx
 
 
 @pytest.mark.parametrize("kernel,stride,padding,dilation,groups,out_channels,bias", [

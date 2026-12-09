@@ -6,8 +6,8 @@ import onnx
 from onnx import TensorProto, helper
 import pytest
 
-import export_onnx
-from model_crypto import create_key, load_package, read_key
+from export import export_onnx
+from export.model_crypto import create_key, load_package, read_key
 
 
 def fake_export(checkpoint, output, *args, **kwargs):

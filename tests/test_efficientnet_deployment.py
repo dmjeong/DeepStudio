@@ -11,11 +11,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
-from checkpoint import make_checkpoint_metadata
-from export_onnx import create_inference_config, export_checkpoint
+from train.checkpoint import make_checkpoint_metadata
+from export.export_onnx import create_inference_config, export_checkpoint
 from core.project import ProjectData
 from core.training_modes import validate_training_options
-from onnx_classifier import validate_config
+from runtime.onnx_classifier import validate_config
 
 
 class DeploymentPolicyTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class DeploymentPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "model.onnx"
             output.write_bytes(b"previous")
-            with patch("export_onnx._export_checkpoint", side_effect=RuntimeError("synthetic exporter failure")):
+            with patch("export.export_onnx._export_checkpoint", side_effect=RuntimeError("synthetic exporter failure")):
                 with self.assertRaisesRegex(ValueError, "synthetic exporter failure"):
                     export_checkpoint("weights.pt", output, log=lambda _: None)
             diagnostic = json.loads(output.with_suffix(".export-error.json").read_text(encoding="utf-8"))
@@ -75,7 +75,7 @@ class EfficientNetDeploymentRuntimeTests(unittest.TestCase):
 
     def test_fusion_preserves_source_parameters_outputs_and_gradcam(self):
         import torch
-        from efficientnet import EfficientNet, prepare_for_inference
+        from models.efficientnet import EfficientNet, prepare_for_inference
         from core.gradcam import GradCAM
         for architecture in ("efficientnet_b0", "efficientnet_b1"):
             torch.manual_seed(73)
@@ -101,11 +101,11 @@ class EfficientNetDeploymentRuntimeTests(unittest.TestCase):
 
     def test_real_b0_b1_rgb_gray_export_dynamic_batch_and_opencv_input(self):
         import torch
-        from efficientnet import EfficientNet
-        from export_onnx import validate_outputs
-        from onnx_classifier import OnnxClassifier
-        from dataset import get_classification_transforms
-        from opencv_preprocess import convert_channels
+        from models.efficientnet import EfficientNet
+        from export.export_onnx import validate_outputs
+        from runtime.onnx_classifier import OnnxClassifier
+        from dataset.loaders import get_classification_transforms
+        from dataset.opencv_preprocess import convert_channels
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for architecture in ("efficientnet_b0", "efficientnet_b1"):
@@ -150,7 +150,7 @@ class EfficientNetDeploymentRuntimeTests(unittest.TestCase):
                             self.assertEqual(runtime.predict_file(file)["class_id"], actual_gray["class_id"])
 
     def test_optimizer_excludes_only_bias_and_norm_from_decay(self):
-        from efficientnet import EfficientNet
+        from models.efficientnet import EfficientNet
         from core.efficientnet_trainer import EfficientNetTrainWorker
         project = ProjectData()
         worker = EfficientNetTrainWorker(project)

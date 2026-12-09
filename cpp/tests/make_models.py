@@ -348,7 +348,7 @@ for name in ("classify", "sam2"):
     (root / f"{name}_nested.json").write_text(json.dumps(nested), encoding="utf-8")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
-from model_crypto import decode_package, encrypt_config, MAGIC
+from export.model_crypto import decode_package, encrypt_config, MAGIC
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import os
 import struct

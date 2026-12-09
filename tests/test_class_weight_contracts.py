@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 
-from class_weights import class_counts, weights_from_counts
+from train.class_weights import class_counts, weights_from_counts
 
 try:
     import torch
@@ -100,7 +100,7 @@ class WeightFormulaContracts(unittest.TestCase):
 @unittest.skipIf(torch is None, "Torch 미설치: 실제 손실과 역전파 검증 생략")
 class WeightedLossContracts(unittest.TestCase):
     def criterion(self, counts=(90, 10), mode="balanced", **kwargs):
-        from classification_loss import WeightedClassificationLoss
+        from train.classification_loss import WeightedClassificationLoss
         return WeightedClassificationLoss(weights_from_counts(counts, mode), **kwargs)
 
     def test_minority_gradient_does_not_cancel_with_batch_size_one(self):

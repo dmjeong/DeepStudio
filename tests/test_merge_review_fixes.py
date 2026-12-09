@@ -113,7 +113,7 @@ def _custom_detector(tmp_path, threshold):
 
 
 def test_python_custom_detection_keeps_a_score_equal_to_the_threshold():
-    from detection import postprocess_detections
+    from runtime.detection import postprocess_detections
     rows = np.array([[0.5, 0.5, 0.4, 0.4, 0.0, 0.0]])
     assert len(postprocess_detections(rows, confidence=0.25)) == 1
 
@@ -157,7 +157,7 @@ def test_restore_project_resolves_a_relative_project_dir_next_to_the_file(tmp_pa
 def test_libreyolo_training_runs_inside_the_output_folder_and_restores_cwd(tmp_path, monkeypatch):
     """LibreYOLO 검증은 현재 폴더에 runs/val을 만든다 → 학습 중에만 출력 상위 폴더로 옮겼다가 되돌린다."""
     from types import SimpleNamespace
-    from libreyolo_workdir import inside_run_directory
+    from train.libreyolo_workdir import inside_run_directory
     app_dir = tmp_path / "install"
     app_dir.mkdir()
     monkeypatch.chdir(app_dir)

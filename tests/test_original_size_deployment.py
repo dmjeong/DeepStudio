@@ -19,8 +19,8 @@ PADDED = (64, 96)
 
 @pytest.fixture
 def original_checkpoint(tmp_path):
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from checkpoint import record_original_size_training
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.checkpoint import record_original_size_training
 
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(12)
@@ -84,8 +84,8 @@ def test_export_fixes_original_region_and_runs_fp32_and_int8(original_checkpoint
     onnx = pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     pytest.importorskip("onnxruntime.quantization")
-    from export_onnx import deployment_preview, export_checkpoint
-    from quantize_onnx import judgement_region, preprocess
+    from export.export_onnx import deployment_preview, export_checkpoint
+    from export.quantize_onnx import judgement_region, preprocess
 
     preview = deployment_preview(original_checkpoint)
     assert preview["original_size_region"] == REGION and not preview["patch"]
@@ -130,9 +130,9 @@ def test_export_fixes_original_region_and_runs_fp32_and_int8(original_checkpoint
 
 def test_attention_model_calibrates_on_whole_original_image():
     from types import SimpleNamespace
-    from dense_deployment import predict_dense, region_pixels
-    from export_onnx import whole_image_contract
-    from quantize_onnx import judgement_region
+    from runtime.dense_deployment import predict_dense, region_pixels
+    from export.export_onnx import whole_image_contract
+    from export.quantize_onnx import judgement_region
 
     spec = {"task": "segment", "original_size_region": REGION}
     whole = whole_image_contract(spec, SimpleNamespace(global_attention=True))

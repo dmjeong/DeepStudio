@@ -27,7 +27,7 @@ Image.new("RGB", (100, 64), (100, 100, 100)).save(defect_folder / "normal.png")
 import numpy as np
 from dataclasses import asdict, replace
 from core.inference_types import make_anomaly_result
-from patchcore_scores import score_normalization, normalize_score, normalized_details
+from runtime.patchcore_scores import score_normalization, normalize_score, normalized_details
 from webapp.storage import write_json, project_view
 from webapp.jobs import timestamp
 job_id = "ab" * 16

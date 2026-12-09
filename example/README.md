@@ -1,18 +1,8 @@
 # C++17 / C# ONNX 로딩·추론 예제
 
-**세그멘테이션 ONNX 평가:** [C++ 평가 예제](cpp/segmentation_eval/README.ko.md). EXE 옆 `evaluation.json`에 모델·영상·정답 마스크 폴더를 지정하면 클래스별 IoU/Dice, 혼동행렬, 추론 시간, 원본 위 결함 표시를 저장합니다. 명령행 인자는 필요 없습니다.
+분류·객체 탐지·분할·이상 탐지·SAM2 중 사용할 태스크와 입력을 먼저 고르세요. ONNX 파일 구성, eVision과 OpenCV, OpenVINO CPU/GPU, 암호화 키와 태스크별 C# 메서드는 [ONNX 예제 안내](onnx/README.md)에 정리했습니다.
 
-**암호화 내보내기 사용법과 전 태스크 예제:** [ENCRYPTED_MODELS.md](ENCRYPTED_MODELS.md).
-모델·설정을 `.dvsenc`로 읽고 초기화 때 한 번만 복호화한다.
-
-**C++ 입력 방식에 따라 둘 중 하나를 선택한다.** 둘 다 시작 시 준비 추론을 1회 수행한다.
-
-| 버전 | 입력 | OpenCV 필요 | 사용법 |
-|---|---|---|---|
-| `cpp/with_opencv` | `cv::Mat` / 이미지 파일 | 예 | [OpenCV용](cpp/with_opencv/README.md) |
-| `cpp/with_evision` | eVision BW8 객체 / 버퍼 포인터 | 아니요 | [eVision용](cpp/with_evision/README.md) |
-
-**아래 기존 C++ 설명은 OpenCV 버전이다. eVision은 위 전용 사용법을 따른다.**
+아래 절차는 작은 합성 분류 모델로 C++17 및 C# SDK를 빌드하고 실제 출력까지 확인하는 방법입니다. [eVision BW8 분류](cpp/with_evision/README.md) · [OpenCV 분류](cpp/with_opencv/README.md) · [분할 OpenVINO](cpp/segmentation/README.ko.md)
 
 앱에서 내보낸 **분류 모델의 `.json`** 경로로 시작한다. 같은 폴더의 `.onnx`를 자동으로
 읽고 전처리·클래스 이름·검증된 ONNX Runtime 최적화 및 스레드 설정을 적용한다.
@@ -33,15 +23,17 @@ EfficientNet B0/B1, ResNet, ConvNeXt 등 Studio 분류 export를 사용한다.
 
 ## Windows 준비
 
-빌드 PC: Windows x64, Visual Studio 2022의 C++ 데스크톱 개발 도구, CMake,
-vcpkg의 `opencv4:x64-windows`,
-[ONNX Runtime 1.29.0 win-x64](https://github.com/microsoft/onnxruntime/releases/tag/v1.29.0),
-C#용 .NET 8 SDK가 필요하다. 아래 명령은 **저장소 루트의 PowerShell**에서 실행한다.
-`build.bat`으로 학습툴 전체를 다시 만들 필요가 없다.
+Windows x64 빌드 PC에는 Visual Studio 2022의 C++ 데스크톱 개발 도구, CMake, vcpkg의
+`opencv4:x64-windows`가 필요하다. C# 예제는 .NET 8 SDK를 사용한다.
+아래 명령을 **저장소 루트의 PowerShell**에서 실행한다. Python 준비 도구가 Microsoft의
+공식 패키지를 내려받아 SHA-512를 확인한 후 C++ 헤더와 DLL을 지정한 폴더에 설치한다.
+오프라인 PC에서는 준비 도구에 `--package C:\libs\Microsoft.ML.OnnxRuntime.1.29.0.nupkg`를
+추가해 미리 받은 파일을 사용한다. [Microsoft.ML.OnnxRuntime 1.29.0](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.29.0)
 
 ```powershell
 $env:VCPKG_ROOT = 'C:\vcpkg'
 $env:ONNXRUNTIME_ROOT = 'C:\libs\onnxruntime-win-x64-1.29.0'
+py -3 example/cpp/prepare_onnxruntime_sdk.py --platform win-x64 "$env:ONNXRUNTIME_ROOT"
 & "$env:VCPKG_ROOT\vcpkg.exe" install opencv4:x64-windows
 
 cmake -S example/cpp -B example/build -G "Visual Studio 17 2022" -A x64 `
@@ -62,6 +54,7 @@ Windows Setup은 최상위에 프로그램과 `Examples`만 설치한다. `Examp
 `vision-runtime/`에 같이 둔다. 설치본에서 예제를 빌드할 때는 다음처럼 경로만 바꾼다.
 
 ```powershell
+py -3 "$env:ProgramFiles\DeepVisionStudio\Examples\cpp\prepare_onnxruntime_sdk.py" --platform win-x64 "$env:ONNXRUNTIME_ROOT"
 cmake -S "$env:ProgramFiles\DeepVisionStudio\Examples\cpp" -B "$env:TEMP\dvs-cpp-example" `
   -G "Visual Studio 17 2022" -A x64 `
   "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
@@ -193,7 +186,7 @@ C# 호출 시간에는 P/Invoke와 결과 복사도 포함된다. 디스크 읽�
 `csharp/vision-runtime/VisionRuntime.cs`를 참고한다.
 `VisionSession.OpenBundle("model.dvdeploy")`는 해시 검증을 포함한 배포 폴더를 연다.
 
-테스트 파일을 재생성할 때만 `python example/generate_test_assets.py`를 실행한다 (`onnx` 필요).
+테스트 파일을 재생성할 때만 `python example/fixtures/generate_test_assets.py`를 실행한다 (`onnx` 필요).
 이미 파일이 들어 있으므로 일반 빌드·실행에는 재생성이 필요 없다.
 
 C++ 예제의 JSON 헤더는 `cpp/nlohmann/json.hpp`에 포함되어 있다. 별도 다운로드나 설치가 필요 없다. 수동 프로젝트로 옮길 때 `nlohmann` 폴더도 함께 복사한다.

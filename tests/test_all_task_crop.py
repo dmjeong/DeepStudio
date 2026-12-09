@@ -12,8 +12,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
-from center_crop import center_crop_box, checkpoint_center_crop, restore_detections
-from crop_dataset import crop_spatial_rows, prepare_crop_dataset
+from dataset.center_crop import center_crop_box, checkpoint_center_crop, restore_detections
+from dataset.crop_dataset import crop_spatial_rows, prepare_crop_dataset
 
 
 class CropSnapshotTests(unittest.TestCase):
@@ -106,8 +106,8 @@ RUNTIME = all(importlib.util.find_spec(name) for name in ("torch","torchvision",
 class AllTaskCropRuntimeTests(unittest.TestCase):
     def test_custom_model_reload_matches_explicit_crop_for_all_four_tasks(self):
         import torch
-        from model import CustomCSP
-        from checkpoint import make_checkpoint_metadata
+        from models.model import CustomCSP
+        from train.checkpoint import make_checkpoint_metadata
         from core.inference_loading import load_cpu_engine
         torch.set_num_threads(1)
         with tempfile.TemporaryDirectory() as directory:

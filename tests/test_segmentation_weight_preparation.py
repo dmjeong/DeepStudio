@@ -6,10 +6,10 @@ from urllib.error import URLError
 
 import pytest
 
-import builtin_assets as assets
-import model_download
-import prepare_builtin_assets as prepare
-import sam2_assets
+from models import builtin_assets as assets
+from models import model_download
+from models import prepare_builtin_assets as prepare
+from models import sam2_assets
 
 
 @pytest.mark.parametrize("model_id", list(sam2_assets.SAM2_ASSETS))
@@ -98,7 +98,7 @@ def test_default_prepare_uses_exact_runtime_root(tmp_path, monkeypatch):
 
 def test_relative_asset_override_is_anchored_to_app_not_working_directory(tmp_path, monkeypatch):
     monkeypatch.setenv('DVS_BUILTIN_ASSETS_DIR', 'local_weights')
-    root = Path(assets.__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1]
     monkeypatch.chdir(tmp_path)
     assert assets.builtin_asset_root() == root / 'local_weights'
     monkeypatch.chdir(root / 'gui')

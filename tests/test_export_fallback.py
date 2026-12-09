@@ -5,9 +5,9 @@ from unittest.mock import patch
 import pytest
 import torch
 
-import export_onnx
-from checkpoint import make_checkpoint_metadata
-from efficientnet import EfficientNet
+from export import export_onnx
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet import EfficientNet
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +39,7 @@ def test_retry_verifies_original_graph_or_preserves_existing_files(tmp_path, rej
             raise ValueError("injected output mismatch")
         return real_verify(path, probe, candidate, **kwargs)
 
-    fallback = patch("classification_export_validation.export_validated_synthetic_fp32",
+    fallback = patch("export.classification_export_validation.export_validated_synthetic_fp32",
                      side_effect=ValueError("injected output mismatch"))
     with patch.object(export_onnx, "verify_onnx", side_effect=verify), fallback:
         if reject_original:
@@ -65,7 +65,7 @@ def test_retry_verifies_original_graph_or_preserves_existing_files(tmp_path, rej
 def test_runtime_fallback_is_verified_saved_and_used_by_deployment(tmp_path, passing_level):
     import onnxruntime as ort
     import numpy as np
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     from model_runtime.deployment_bundle import verify_deployment_bundle
 
     model = EfficientNet("efficientnet_b0", 2, 1).eval()
@@ -137,7 +137,7 @@ def test_one_passing_probe_does_not_publish_fallback(tmp_path):
         return verify(path, probe, candidate, runtime_settings=runtime_settings, **kwargs)
 
     with patch.object(export_onnx, "verify_onnx", side_effect=reject_zero), \
-            patch("classification_export_validation.export_validated_synthetic_fp32",
+            patch("export.classification_export_validation.export_validated_synthetic_fp32",
                   side_effect=ValueError("injected zero input mismatch")):
         with pytest.raises(ValueError, match="zero input mismatch"):
             export_onnx.export_checkpoint(source, output, log=lambda _: None)

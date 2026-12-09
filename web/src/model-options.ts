@@ -1,5 +1,5 @@
 export const builtinAdapters = new Set([
-  "dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg",
+  "dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vits14", "dinov2_vits14_seg", "dinov2_vitb14_seg", "dinov2_vitb14_reg_seg", "dinov3_vitb16_seg",
   "unet_lite", "unet_mobilenetv2", "unet_mobilenetv4_small", "unet_shufflenetv2", "unet_efficientnet_b1",
   "bisenetv2", "stdc1", "efficientvit_b0_seg", "efficientvit_b1_seg", "sctnet_s", "eomt_dinov2_small", "segformer_b2",
   "resnet18", "resnet50", "convnext_v1_tiny", "deeplabv3plus_resnet34", "unet_resnet18", "mask2former_swin_small",

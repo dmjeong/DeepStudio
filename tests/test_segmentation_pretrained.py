@@ -13,13 +13,13 @@ ort = pytest.importorskip("onnxruntime")
 ort.disable_telemetry_events()
 pytest.importorskip("timm")
 
-from builtin_assets import BUILTIN_BACKBONE_ASSETS, builtin_asset_path
-from builtin_models import (
+from models.builtin_assets import BUILTIN_BACKBONE_ASSETS, builtin_asset_path
+from models.builtin_models import (
     build_builtin_model,
     load_builtin_checkpoint,
     make_builtin_checkpoint,
 )
-from segmentation_models import MODEL_IDS, AUXILIARY_MODEL_IDS
+from models.segmentation_models import MODEL_IDS, AUXILIARY_MODEL_IDS
 from tests.test_segmentation_candidates import dataset
 
 
@@ -79,7 +79,7 @@ def test_official_backbone_complete_and_gray_stems_and_offline_restore(
         model_id, model, num_classes=3, in_channels=channels
     )
     monkeypatch.setattr(
-        "builtin_assets.builtin_asset_path",
+        "models.builtin_assets.builtin_asset_path",
         lambda _: pytest.fail("restore fetched pretrained weights"),
     )
     restored = load_builtin_checkpoint(checkpoint).eval()
@@ -93,7 +93,7 @@ def test_official_backbone_complete_and_gray_stems_and_offline_restore(
 def test_missing_or_partial_pretrain_never_falls_back_to_random(
     model_id, monkeypatch, tmp_path
 ):
-    import builtin_assets
+    from models import builtin_assets
 
     def missing(_):
         raise RuntimeError("missing official weight")
@@ -125,12 +125,12 @@ def test_missing_or_partial_pretrain_never_falls_back_to_random(
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 def test_pretrained_patch_train_export_int8_cpp_and_encryption(model_id, tmp_path):
     official(model_id)
-    from train_builtin import train_builtin
-    from export_onnx import export_checkpoint
-    from onnx_session import cpu_session_options
-    from quantize_onnx import quantize_segment, preprocess
+    from train.train_builtin import train_builtin
+    from export.export_onnx import export_checkpoint
+    from runtime.onnx_session import cpu_session_options
+    from export.quantize_onnx import quantize_segment, preprocess
     from core.segment_defects import save_model_rules
-    from model_crypto import create_key, read_key, encrypt_config
+    from export.model_crypto import create_key, read_key, encrypt_config
     import cv2
 
     data = dataset(tmp_path / "data")
@@ -222,9 +222,9 @@ def test_pretrained_patch_train_export_int8_cpp_and_encryption(model_id, tmp_pat
 @pytest.mark.parametrize("model_id", MODEL_IDS)
 def test_frozen_pretrained_backbone_preserves_parameters_and_bn(model_id):
     official(model_id)
-    from builtin_models import HEAD_PREFIXES
-    from train_builtin import _segmentation_epoch
-    from segmentation_loss import SegmentationLoss
+    from models.builtin_models import HEAD_PREFIXES
+    from train.train_builtin import _segmentation_epoch
+    from train.segmentation_loss import SegmentationLoss
 
     model = build_builtin_model(model_id, 3, pretrained=True)
     prefixes = HEAD_PREFIXES[model_id]
@@ -260,8 +260,8 @@ def test_frozen_pretrained_backbone_preserves_parameters_and_bn(model_id):
 
 @pytest.mark.parametrize("model_id", sorted(AUXILIARY_MODEL_IDS))
 def test_13_84_single_optimizer_group_resume(model_id, tmp_path, monkeypatch):
-    from builtin_models import HEAD_PREFIXES
-    from train_builtin import train_builtin
+    from models.builtin_models import HEAD_PREFIXES
+    from train.train_builtin import train_builtin
 
     data = dataset(tmp_path / "data")
     options = dict(

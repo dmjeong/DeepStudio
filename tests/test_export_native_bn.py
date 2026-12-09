@@ -8,9 +8,9 @@ import onnx
 import pytest
 import torch
 
-import export_onnx
-from checkpoint import make_checkpoint_metadata
-from efficientnet import EfficientNet, _NativeAffineExportBatchNorm, prepare_native_bn_export
+from export import export_onnx
+from train.checkpoint import make_checkpoint_metadata
+from models.efficientnet import EfficientNet, _NativeAffineExportBatchNorm, prepare_native_bn_export
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +73,7 @@ def test_fusion_cannot_replace_original_reference(tmp_path):
 
 @pytest.mark.parametrize("emulate_fma", [False, True])
 def test_bn_fallback_is_verified_against_original_and_reloaded(tmp_path, emulate_fma):
-    from onnx_classifier import OnnxClassifier
+    from runtime.onnx_classifier import OnnxClassifier
     model = EfficientNet(num_classes=2).eval()
     checkpoint = make_checkpoint_metadata("classify", 2, ["OK", "NG"], (32, 32), 1)
     checkpoint.update(engine="efficientnet", model_config=model.checkpoint_config(),

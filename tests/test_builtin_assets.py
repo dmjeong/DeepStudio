@@ -12,7 +12,7 @@ import pytest
 
 
 def test_windows_same_size_and_timestamp_rewrite_is_rehashed(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
 
     target = tmp_path / "weights.pt"
     target.write_bytes(b"official")
@@ -30,7 +30,7 @@ def test_windows_same_size_and_timestamp_rewrite_is_rehashed(tmp_path, monkeypat
 
 
 def test_packaged_asset_requires_manifest_hash_and_never_downloads(tmp_path, monkeypatch):
-    import builtin_assets
+    from models import builtin_assets
 
     root = tmp_path / "assets"
     relative = builtin_assets.ASSET_FILES["sam2_hiera_tiny"]
@@ -52,14 +52,14 @@ def test_packaged_asset_requires_manifest_hash_and_never_downloads(tmp_path, mon
 
 
 def test_asset_manifest_covers_every_basic_pretrained_file():
-    from builtin_assets import ASSET_FILES
+    from models.builtin_assets import ASSET_FILES
 
     assert {"sam2_hiera_tiny", "sam2_hiera_small", "sam2_hiera_base_plus", "sam2_hiera_large"} <= set(ASSET_FILES)
     assert {"efficientnet_b0", "efficientnet_b1", "resnet18", "resnet50", "convnext_v1_tiny"} <= set(ASSET_FILES)
 
 
 def test_libreyolo_download_enables_windows_native_certificate_store(monkeypatch):
-    import model_download
+    from models import model_download
 
     calls = []
     fake_truststore = types.SimpleNamespace(inject_into_ssl=lambda: calls.append("injected"))
@@ -68,7 +68,7 @@ def test_libreyolo_download_enables_windows_native_certificate_store(monkeypatch
     model_download.enable_requests_native_ca()
     model_download.enable_requests_native_ca()
     assert calls == ["injected"]
-    source = (Path(__file__).resolve().parents[1] / "python" / "prepare_builtin_assets.py").read_text(
+    source = (Path(__file__).resolve().parents[1] / "python" / "models/prepare_builtin_assets.py").read_text(
         encoding="utf-8"
     )
     assert source.index("enable_requests_native_ca()") < source.index(

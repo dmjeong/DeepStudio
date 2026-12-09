@@ -23,6 +23,8 @@ class JobContext:
         self.directory = Path(directory)
         self.parent_closed = threading.Event()
         self.failure = ""
+        self.training_journal = None
+        self.mlflow = None
         self.monitor_done = threading.Event()
         if monitor_parent:
             threading.Thread(target=self._parent_process, args=(parent_pid, parent_started), daemon=True).start()
@@ -46,9 +48,26 @@ class JobContext:
     def emit(self, event, args):
         if event == "training_error":
             self.failure = str(args[0])
+        journal = self.training_journal
+        if journal is not None and not journal.header.get("journal_error"):
+            try:
+                journal.event(event, args)
+            except (OSError, ValueError) as exc:
+                journal.header["journal_error"] = f"프로젝트 학습 로그 저장 중단 ({journal.directory}): {exc}"
+                self.emit("log_message", [journal.header["journal_error"]])
+        if event == "epoch_finished":
+            self.sync_mlflow()
         message = json.dumps(json_value({"event": event, "args": args}), ensure_ascii=False, allow_nan=False)
         with (self.directory / "events.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(message + "\n")
+
+    def sync_mlflow(self):
+        if self.mlflow is not None and self.training_journal is not None:
+            try:
+                self.mlflow.sync(self.training_journal.directory)
+            except Exception as exc:
+                self.mlflow = None
+                self.emit("log_message", [f"MLflow 기록 보류: {exc}. MLflow 화면을 열면 프로젝트 로그로 다시 시도합니다."])
 
 
 def _container_model_spec(project):
@@ -90,13 +109,13 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     """Train a registered adapter with the selected weight source."""
     from core.project import ProjectManager, RunRecord
     from core.training_artifacts import publish_best, training_hyperparameters
-    from train_builtin import train_builtin
+    from train.train_builtin import train_builtin
 
     model_id = project.model.model_id
     if model_id == "dinomaly_vits14":
         from core.dinomaly_trainer import train_project
         return train_project(context, project, device)
-    from builtin_models import BUILTIN_MODEL_SPECS
+    from models.builtin_models import BUILTIN_MODEL_SPECS
     spec = BUILTIN_MODEL_SPECS.get(model_id)
     if spec is None or spec.task != project.task:
         return None
@@ -122,6 +141,10 @@ def _train_builtin_project(context, project, device, *, class_report=False):
             for key in ("epoch_time_sec", "elapsed_time_sec"):
                 if key in message and key not in event_metrics:
                     event_metrics[key] = message[key]
+            if message.get("per_class"):
+                context.emit("validation_classes", [epoch, message["per_class"]])
+            if message.get("learning_rate") is not None:
+                context.emit("lr_updated", [epoch, float(message["learning_rate"])])
             context.emit("epoch_finished", [epoch, float(message["train_loss"]),
                                               float(message["val_loss"]), event_metrics])
             context.emit("progress_updated", [epoch, total])
@@ -132,10 +155,10 @@ def _train_builtin_project(context, project, device, *, class_report=False):
             context.emit("log_message", [str(message)])
 
     data_root = data.root
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     crop = configured_center_crop(cfg)
     if crop:
-        from crop_dataset import prepare_crop_dataset
+        from dataset.crop_dataset import prepare_crop_dataset
         data_root = prepare_crop_dataset(
             data.root, Path(project.project_dir) / "generated", project.task, crop,
             num_classes=data.num_classes, should_stop=context.cancelled,
@@ -223,8 +246,11 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     for name in ("epoch_time_sec", "elapsed_time_sec"):
         if any(name in item for item in records):
             metrics_history[name] = [item.get(name) for item in records]
-    lr_history = [float(item["learning_rate"]) for item in full_history
-                  if "learning_rate" in item]
+    lr_history = ([item.get("learning_rate") for item in records]
+                  if any("learning_rate" in item for item in records) else [])
+    best_row = next((item for item in records if item["epoch"] == best_epoch), {})
+    best_eval = ({"task": project.task, "per_class": best_row["per_class"]}
+                 if best_row.get("per_class") else {})
     policy = selection_policy(cfg, "builtin", project.task)
     named_checkpoint, selection = publish_best(
         best, run_dir, metrics_history, epoch=best_epoch, metric=metric_name, value=metric,
@@ -243,7 +269,7 @@ def _train_builtin_project(context, project, device, *, class_report=False):
                            "cancelled" if context.cancelled() else "completed"),
                        epochs_done=completed_epochs, best_metric=metric, best_epoch=best_epoch,
                        best_metric_name=metric_name, checkpoint_path=named_checkpoint,
-                       metrics_history=metrics_history, lr_history=lr_history,
+                       metrics_history=metrics_history, lr_history=lr_history, eval_results=best_eval,
                        config_snapshot={"engine": "builtin", "model_id": model_id,
                                         "training": applied_training,
                                         "center_crop": crop, "best_selection": selection})
@@ -254,7 +280,8 @@ def _train_builtin_project(context, project, device, *, class_report=False):
 
 def _train_upstream_project(context, project, device):
     """Train the shipped LibreYOLO/RT-DETRv4 family without a CSP fallback."""
-    from upstream_models import train_upstream_model, upstream_model_ids, get_upstream_spec
+    from models.upstream_models import upstream_model_ids, get_upstream_spec
+    from train.upstream import train_upstream_model
     model_id = project.model.model_id
     if model_id not in upstream_model_ids():
         return None
@@ -300,6 +327,8 @@ def _train_upstream_project(context, project, device):
         metrics.setdefault(event.get("metric_name", "metric"), event["metric"])
         metrics["epoch_time_sec"] = event.get("epoch_time_sec", 0.0)
         metrics["elapsed_time_sec"] = event.get("elapsed_time_sec", 0.0)
+        if event.get("detection_per_class"):
+            context.emit("validation_classes", [int(event["epoch"]), event["detection_per_class"]])
         context.emit("epoch_finished", [int(event["epoch"]), float(event["train_loss"]),
                                         float(event["val_loss"]), metrics])
         if event.get("learning_rate") is not None:
@@ -322,7 +351,7 @@ def _train_upstream_project(context, project, device):
             + " · Best는 mAP@0.50–0.95 · Precision/Recall은 점수 0.25 및 IoU 0.50"
         ])
     context.emit("log_message", [f"기본 native 모델 학습: {spec.family}/{spec.size}"])
-    from center_crop import configured_center_crop
+    from dataset.center_crop import configured_center_crop
     result = train_upstream_model(
         model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
         epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
@@ -412,7 +441,7 @@ def _train_sam2_project(context, project, device):
     if project.training.training_mode not in {"sam2_finetune", "sam2_transfer"}:
         raise RuntimeError("SAM2는 '기본 제공 가중치로 미세조정' 또는 '로컬 미세조정 체크포인트' 모드로 실행하세요.")
     from core.project import ProjectManager, RunRecord
-    from sam2_trainer import train_sam2
+    from train.sam2_trainer import train_sam2
     cfg, data = project.training, project.data
     run_id = ProjectManager.new_run_id(task=project.task, model_name=model_id,
                                        input_size=1024, project_dir=project.project_dir,
@@ -667,12 +696,12 @@ def infer(context, payload):
 
 
 def export(context, payload):
-    from export_onnx import export_checkpoint
+    from export.export_onnx import export_checkpoint
     if context.cancelled():
         return {"status": "cancelled"}
     validation_dir = None
     if payload.get("dataset_validation"):
-        from classification_export_validation import collect_images
+        from export.classification_export_validation import collect_images
         validation_dir = payload.get("validation_dir")
         if not validation_dir:
             data = payload.get("project", {}).get("data", {})
@@ -776,12 +805,12 @@ def pack_export(context, payload):
 
 
 def defects(context, payload):
-    from core.defect_workflow import generate_candidates
+    from gen.defect_workflow import generate_candidates
     return generate_candidates(context, payload, restore_project(payload["project"]))
 
 
 def defect_publish(context, payload):
-    from core.defect_workflow import publish_candidates
+    from gen.defect_workflow import publish_candidates
     return publish_candidates(context, payload, restore_project(payload["project"]))
 
 
@@ -837,16 +866,16 @@ def dataset_edit(context, payload):
 
 
 def datagen_train(context, payload):
-    from core.datagen_learning import train
-    from core.datagen_store import DataGenStore
+    from gen.datagen_learning import train
+    from gen.datagen_store import DataGenStore
     project = restore_project(payload["project"])
     with exclusive_file(Path.home() / ".deep-vision-studio-datagen" / "compute.lock"), exclusive_file(DataGenStore(project).root / "compute.lock"):
         return train(context, payload, project)
 
 
 def datagen_generate(context, payload):
-    from core.datagen_learning import generate
-    from core.datagen_store import DataGenStore
+    from gen.datagen_learning import generate
+    from gen.datagen_store import DataGenStore
     project = restore_project(payload["project"])
     with exclusive_file(Path.home() / ".deep-vision-studio-datagen" / "compute.lock"), exclusive_file(DataGenStore(project).root / "compute.lock"):
         return generate(context, payload, project)
@@ -854,7 +883,7 @@ def datagen_generate(context, payload):
 
 
 def seg_synthesis(context, payload):
-    from core.segmentation_synthesis_store import SynthesisStore, SynthesisAnalysisError
+    from gen.segmentation_synthesis_store import SynthesisStore, SynthesisAnalysisError
     import cv2
     cv2.setNumThreads(2)
     store = SynthesisStore(restore_project(payload["project"]))
@@ -875,7 +904,7 @@ def seg_synthesis(context, payload):
 
 
 def project_generation(context, payload):
-    from core.project_generation import ProjectGenerationStore
+    from gen.project_generation import ProjectGenerationStore
     import cv2
     cv2.setNumThreads(2)
     store = ProjectGenerationStore(restore_project(payload["project"]))
@@ -906,6 +935,23 @@ def run_job(request_path, monitor_parent=True):
         write_json(request_path.parent / "worker.json", {"pid": os.getpid(), "started": psutil.Process().create_time()})
         context = JobContext(request_path.parent, monitor_parent=monitor_parent,
                              parent_pid=request.get("parent_pid"), parent_started=request.get("parent_started"))
+        if request["kind"] == "train":
+            from core.training_journal import TrainingJournal
+            try:
+                context.training_journal = TrainingJournal(request["payload"]["project"], context.directory.name)
+            except OSError as exc:
+                context.emit("log_message", [f"프로젝트 학습 로그를 열 수 없습니다: {exc}"])
+            if context.training_journal is not None:
+                try:
+                    from core.mlflow_tracking import ProjectTracking
+                    context.mlflow = ProjectTracking(request["payload"]["project"]["filepath"])
+                    context.sync_mlflow()
+                except Exception as exc:
+                    hint = ""
+                    if isinstance(exc, ModuleNotFoundError) and not getattr(sys, "frozen", False):
+                        hint = (f" 사용한 Python: {sys.executable}. "
+                                "데스크톱의 학습 → 모델 비교 → MLflow 열기에서 앱 실행 환경에 설치할 수 있습니다.")
+                    context.emit("log_message", [f"MLflow를 연결할 수 없습니다: {exc}. 프로젝트 학습 로그에 계속 기록합니다.{hint}"])
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
@@ -923,6 +969,13 @@ def run_job(request_path, monitor_parent=True):
         if context is not None:
             context.monitor_done.set()
     result["duration_sec"] = time.perf_counter() - started
+    if context is not None and context.training_journal is not None:
+        try:
+            context.training_journal.finish(result, context.directory)
+            context.sync_mlflow()
+        except (OSError, ValueError) as exc:
+            context.training_journal = None
+            context.emit("log_message", [f"학습 로그 종료 결과를 저장할 수 없습니다: {exc}"])
     write_json(request_path.parent / "result.json", result)
     return result
 

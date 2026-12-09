@@ -7,8 +7,8 @@ import pytest
 import torch
 from PIL import Image
 
-from dataset import create_classification_loaders, get_normalize_params
-from export_onnx import export_checkpoint
+from dataset.loaders import create_classification_loaders, get_normalize_params
+from export.export_onnx import export_checkpoint
 
 
 def images(root, *, explicit_validation, shape=(65, 95)):
@@ -50,7 +50,7 @@ def test_classification_native_train_reload_infer_export(tmp_path, model_id):
     root = Path(project.data.root)
     pixels = images(root, explicit_validation=True)
     if model_id == "resnet18":
-        from train_builtin import train_builtin
+        from train.train_builtin import train_builtin
         saved_file = train_builtin(model_id, root, input_size=32, num_classes=2, in_channels=1,
                                    num_workers=0, batch_size=2, epochs=1, optimizer_name="sgd",
                                    original_size_training=True, output_dir=tmp_path / "run", log=lambda _: None)
@@ -85,7 +85,7 @@ def test_classification_native_train_reload_infer_export(tmp_path, model_id):
     session = ort.InferenceSession(str(dest), providers=["CPUExecutionProvider"])
     assert session.get_inputs()[0].shape[-2:] == [65, 95]
     if model_id == "efficientnet_b0":
-        from onnx_classifier import ImageClassifier
+        from runtime.onnx_classifier import ImageClassifier
         processor = ImageClassifier(dest.with_suffix(".json"))
         assert processor.preprocess(pixels).shape == (1, 1, 65, 95)
         with pytest.raises(ValueError, match="95×65"):
@@ -93,7 +93,7 @@ def test_classification_native_train_reload_infer_export(tmp_path, model_id):
 
 
 def test_precision_uses_native_pixels_after_center_crop_and_rejects_wrong_shape():
-    from precision_benchmark import _classification_tensors
+    from export.precision_benchmark import _classification_tensors
 
     pixels = np.arange(69 * 99, dtype=np.uint8).reshape(69, 99)
     prep = {"original_size_region": [95, 65], "center_crop": {"width": 95, "height": 65}}

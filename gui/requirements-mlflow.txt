@@ -1,0 +1,3 @@
+# Local SQLite tracking and the official MLflow browser UI.
+mlflow==3.18.0
+filelock>=3.12

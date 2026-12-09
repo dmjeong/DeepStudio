@@ -7,8 +7,8 @@ torch = pytest.importorskip("torch")
 
 
 def test_custom_loader_uses_original_pixels_and_box_and_validates_val_size(tmp_path, monkeypatch):
-    from dataset import create_detection_loaders
-    import dataset
+    from dataset.loaders import create_detection_loaders
+    from dataset import loaders as dataset
 
     shape = (41, 73)
     pixels = np.arange(np.prod(shape) * 3, dtype=np.uint8).reshape(*shape, 3)
@@ -36,9 +36,9 @@ def test_custom_loader_uses_original_pixels_and_box_and_validates_val_size(tmp_p
 @pytest.mark.parametrize("family", ["yolo9", "dfine", "rtdetrv4"])
 def test_train_val_keep_pixels_and_box_and_filter_canvas_only_candidates(family):
     pytest.importorskip("libreyolo")
-    from native_detection import DetectorValidationTransform, source_frame_outputs
-    from native_detection_training import DetectionTransform
-    from upstream_original_size import checkpoint_region, detector_size, input_hw
+    from models.native_detection import DetectorValidationTransform, source_frame_outputs
+    from train.native_detection_training import DetectionTransform
+    from dataset.upstream_original_size import checkpoint_region, detector_size, input_hw
 
     h, w = 107, 173
     canvas = detector_size(family, h, w)
@@ -82,9 +82,9 @@ def test_train_val_keep_pixels_and_box_and_filter_canvas_only_candidates(family)
 @pytest.mark.parametrize("family", ["yolo9", "rtdetrv4"])
 def test_padded_onnx_exposes_original_pixels_and_source_frame_boxes(tmp_path, family):
     ort = pytest.importorskip("onnxruntime")
-    from native_detection import source_frame_outputs
-    from native_detection_export import add_source_frame_interface
-    from upstream_original_size import detector_size, input_hw
+    from models.native_detection import source_frame_outputs
+    from export.native_detection_export import add_source_frame_interface
+    from dataset.upstream_original_size import detector_size, input_hw
 
     h, w = 77, 119
     ch, cw = input_hw(detector_size(family, h, w))

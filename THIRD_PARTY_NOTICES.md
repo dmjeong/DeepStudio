@@ -1,5 +1,11 @@
 # Third-party notices
 
+CrackSegNet Studio (`python/models/cracksegnet.py`) is an original paper-inspired
+implementation, not copied author code or an official reproduction. Reference:
+Yu, Mei and Zhu (2026), https://doi.org/10.3390/rs18213712. No author weights,
+figures or datasets are bundled. Implementation differences and dependency
+scope are documented in `docs/CRACKSEGNET_STUDIO.md`.
+
 Deep Vision Studio does not commit pretrained model weights to this source
 repository. The Windows build fetches the declared basic-model weights into
 the release payload. A release payload must include the exact source license
@@ -9,6 +15,7 @@ release-specific SBOM.
 
 | Component | Use | Upstream license / source |
 |---|---|---|
+| MLflow 3.18.0 | Local experiment tracking and browser UI | Apache-2.0; https://github.com/mlflow/mlflow/tree/v3.18.0 and bundled MLflow distribution licenses |
 | WiX Toolset 5.0.2 | Windows MSI/Setup build and Burn bootstrapper | MS-RL; `licenses/WiX-5.0.2-LICENSE.txt`; source: https://github.com/wixtoolset/wix/tree/v5.0.2 |
 | PyTorch / torchvision | Python training and built-in model adapters | BSD-style license; https://github.com/pytorch/pytorch/blob/main/LICENSE |
 | OpenCV | image conversion and C++ preprocessing | Apache-2.0; https://github.com/opencv/opencv/blob/4.x/LICENSE |
@@ -19,7 +26,7 @@ release-specific SBOM.
 | LibreYOLO 1.5.0 | 기본 LibreMobileNetV4 / LibreYOLO9 / Re-DETR v4 native runtime | MIT for the library; https://github.com/LibreYOLO/libreyolo/blob/release/LICENSE and the bundled third-party list at https://github.com/LibreYOLO/libreyolo/blob/release/NOTICE |
 | RT-DETRv4 upstream (제품 표기 Re-DETR v4) | 기본 Re-DETR v4 소스 후보 | Apache-2.0; https://github.com/RT-DETRs/RT-DETRv4/blob/main/LICENSE |
 | SAM2 1.0 (`2b90b9f`) | 기본 SAM2.1 Hiera runtime | Apache-2.0; https://github.com/facebookresearch/sam2/blob/main/LICENSE |
-| Meta DINOv2 ViT-S/14, ViT-B/14 | Adapted backbone (`python/dinov2.py`) and official LVD-142M pretrained weights; classification and segmentation heads are trained locally | Apache-2.0; https://github.com/facebookresearch/dinov2/blob/main/LICENSE; bundled text: `licenses/DINOv2-APACHE-2.0.txt` |
+| Meta DINOv2 ViT-S/14, ViT-B/14 | Adapted backbone (`python/models/dinov2.py`) and official LVD-142M pretrained weights; classification and segmentation heads are trained locally | Apache-2.0; https://github.com/facebookresearch/dinov2/blob/main/LICENSE; bundled text: `licenses/DINOv2-APACHE-2.0.txt` |
 | cryptography | Python AES-GCM model containers and model-pack signatures | Apache-2.0 OR BSD-3-Clause; https://github.com/pyca/cryptography/blob/main/LICENSE |
 | OpenSSL 3 | Native encrypted-model loader on non-Windows builds | Apache-2.0; https://github.com/openssl/openssl/blob/openssl-3.0/LICENSE.txt |
 | timm 1.0.31 | MobileNetV4 Conv-S / EfficientNet-B1 segmentation encoders | Apache-2.0; bundled text: `licenses/timm-LICENSE.txt`; exact weight revisions and notices: `licenses/segmentation-candidates.md` |
@@ -48,7 +55,7 @@ before redistribution.
 
 ## DINOv2 adaptation
 
-Copyright (c) Meta Platforms, Inc. and affiliates. `python/dinov2_segmentation.py`
+Copyright (c) Meta Platforms, Inc. and affiliates. `python/models/dinov2_segmentation.py`
 adapts the non-register ViT-S/14 backbone to standard PyTorch operations. Changes:
 removed xformers/training-only machinery and remote loading; added a semantic
 segmentation decoder, native-resolution detail path, padding and BW8 normalization
@@ -57,23 +64,35 @@ Reference source verified at revision `7764ea0f912e53c92e82eb78a2a1631e92725fc8`
 The fixed official weight is
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth,
 SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`.
-This applies to the basic DINOv2 model, not the separately licensed XRay-DINO or
-Copyright (c) Meta Platforms, Inc. and affiliates. `python/dinov2.py` re-implements
-the non-register ViT-S/14 and ViT-B/14 backbones of facebookresearch/dinov2 with
+
+Copyright (c) Meta Platforms, Inc. and affiliates. `python/models/dinov2.py` re-implements
+the ViT-S/14, ViT-B/14, ViT-L/14 and four-register ViT-B/14 backbones of facebookresearch/dinov2 with
 standard PyTorch operations and the same parameter names, so the official state
 dictionaries load strictly. Changes: no xformers, training-only machinery or remote
 loading; right/bottom padding to the 14-pixel patch grid; a gray-input adapter. The
 classification head (`DinoV2Classifier`) and the segmentation decoder with a
-convolutional detail path (`DinoV2Segmenter`) in `python/builtin_models.py` are
+convolutional detail path (`DinoV2Segmenter`) in `python/models/builtin_models.py` are
 Deep Vision Studio additions. Fixed official weights:
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth
-(SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`) and
+(SHA256 `b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9`),
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth
-(SHA256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`), and
+(SHA256 `0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73`),
+https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_pretrain.pth
+(SHA256 `73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71`), and
 https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth
 (SHA256 `d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428`).
 This applies to the basic DINOv2 models, not the separately licensed XRay-DINO or
 Cell-DINO models. Include `licenses/DINOv2-APACHE-2.0.txt` with redistributed builds.
+
+## DINOv3 ViT-B/16 segmentation
+
+The adapter uses the DINOv3 ViT implementation in Hugging Face Transformers.
+Users obtain the official DINOv3 weights from Meta after approval. DeepStudio does
+not bundle or automatically download them. Meta's DINOv3 License applies to the
+DINO Materials and their derivatives. Include a copy when distributing them,
+including a fine-tuned model or its exported ONNX graph.
+[Official model card](https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m)
+· [DINOv3 License](licenses/DINOv3-LICENSE.md).
 
 ## SigLIP 2 So400m/16 image encoder
 
@@ -109,3 +128,12 @@ no NVIDIA SegFormer or ADE20K Mask2Former weights.
 
 - [Transformers license](https://github.com/huggingface/transformers/blob/v4.57.6/LICENSE)
 - [Microsoft Swin-Small model card](https://huggingface.co/microsoft/swin-small-patch4-window7-224/tree/1e8f54cc3d19ded9cda11db863080c79b1096289)
+
+## Optional local image-language models
+
+The desktop downloads the selected original checkpoint on first use. Both publishers release these weights under the Apache License, Version 2.0. When redistributing weights, include the license and retain applicable upstream notices.
+
+- [Google Gemma 4 E4B Instruct, pinned release](https://huggingface.co/google/gemma-4-E4B-it/tree/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c)
+- [Mistral AI Ministral 3 3B Instruct BF16, pinned release](https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-BF16/tree/ef287ce8b4b5f858eaf679e9d6402265beb8624f)
+
+The optional three-model comparison uses an independently installed [llama.cpp runtime (MIT)](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE). The GGUF checkpoints are downloaded separately. The additional original weight licenses are Apache 2.0 for [Ministral 3 3B Reasoning](https://huggingface.co/mistralai/Ministral-3-3B-Reasoning-2512) and [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini). The [comparison guide](docs/VLM_REVIEW.md#세-모델-비교) identifies each conversion and revision.

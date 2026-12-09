@@ -21,7 +21,7 @@ class LocalSamAssist:
         try:
             import torch
             from sam2.sam2_image_predictor import SAM2ImagePredictor
-            from sam2_assets import load_sam2_pretrained
+            from models.sam2_assets import load_sam2_pretrained
         except ImportError as exc:
             raise RuntimeError(
                 "로컬 SAM2 런타임이 없습니다. 기본 모델이 포함된 build.bat 설치 환경을 확인하세요."

@@ -43,8 +43,8 @@ def test_build_and_verify_single_onnx_bundle(tmp_path):
 def test_export_checkpoint_can_emit_sdk_bundle(tmp_path, precision, verification):
     import torch
     sys.path.insert(0, str(ROOT / "python"))
-    from builtin_models import build_builtin_model, make_builtin_checkpoint
-    from export_onnx import export_checkpoint
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from export.export_onnx import export_checkpoint
 
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(42)
@@ -80,8 +80,8 @@ def test_build_renames_config_to_model_json_and_copies_companion_graphs(tmp_path
 def test_patchcore_export_can_emit_sdk_bundle(tmp_path):
     import torch
     sys.path.insert(0, str(ROOT / "python"))
-    from export_patchcore_onnx import export_patchcore_model
-    from patchcore import PatchCore
+    from export.export_patchcore_onnx import export_patchcore_model
+    from models.patchcore import PatchCore
 
     model = PatchCore(input_size=32, n_neighbors=1, backbone_name="resnet18", device="cpu",
                       pretrained=False)
