@@ -285,3 +285,55 @@ def test_data_gen_page_opens_the_new_studio_first(tmp_path):
     studio._guard(studio.start_generation)                     # 모델이 없으면 안내만
     assert "생성 모델이 없습니다" in studio.message.text()
     page.deleteLater()
+
+
+# ── 결과를 직접 보고 찾은 문제의 회귀 테스트 ───────────────────
+def test_whole_image_patches_avoid_labeled_defects(tmp_path):
+    """유사 이미지는 정상만 배운다: 전체 생성 패치에 라벨된 불량이 들어가지 않는다."""
+    from gen.diffgen.data import PatchSamples
+    ws = _workspace(tmp_path)
+    entries = [e for e in ws.images if e["split"] == "train"]
+    data = PatchSamples(ws, entries, patch=16, channels=1, samples=300, dilation=1, seed=1, fixed=True)
+    labels = {i: ws.read_label(e) for i, e in enumerate(entries)}
+    whole = [data[i] for i in range(300)]
+    whole = [s for s in whole if s["whole"]]
+    assert whole
+    for s in whole:                                   # 불량 픽셀(230 밝음, 20 어두움)이 없어야 한다
+        pixels = (s["x0"][0] + 1) * 127.5
+        assert not ((pixels > 200) | (pixels < 40)).any()
+
+
+def test_sampler_recomputes_noise_and_is_stochastic_by_default():
+    """확률적 샘플링(η=1)이 기본이고, 같은 시드는 같은 결과."""
+    import inspect
+    from gen.diffgen.diffusion import tiled_sample, shifted_origins
+    from gen.diffgen.unet import GenUNet
+    assert inspect.signature(tiled_sample).parameters["eta"].default == 1.0
+    for shift in range(0, 16, 3):                     # 어떤 밀기에서도 빈틈 없이 덮는다
+        origins = shifted_origins(100, 32, 16, shift)
+        covered = np.zeros(100, bool)
+        for o in origins:
+            covered[o:o + 32] = True
+        assert covered.all() and origins[0] == 0 and origins[-1] == 68
+    model = GenUNet(channels=1, base=8, mults=(1, 2), region_classes=1).eval()
+    known, mask = torch.zeros(1, 1, 40, 48), torch.ones(1, 1, 40, 48)
+    a = tiled_sample(model, known, mask, region=2, whole=True, window=32, steps=4, generator=torch.Generator().manual_seed(1))
+    b = tiled_sample(model, known, mask, region=2, whole=True, window=32, steps=4, generator=torch.Generator().manual_seed(1))
+    assert torch.equal(a, b) and a.abs().max() <= 1
+
+
+def test_variation_keeps_labeled_defects_and_carries_the_label(trained):
+    from gen.diffgen.generate import run_generation
+    from gen.diffgen.publish import load_batch
+    ws, best = trained
+    entry = next(e for e in ws.images if e.get("mask"))
+    out = run_generation(ws, str(best), {"mode": "similar", "count": 1, "references": [entry["path"]],
+                                         "strength": 0.5, "steps": 3, "device": "cpu"}, log=lambda _m: None)
+    folder = Path(out["batch"])
+    item = load_batch(folder)["items"][0]
+    label = cv2.imread(str(folder / item["mask"]), cv2.IMREAD_UNCHANGED)
+    source = ws.read_label(entry)
+    assert np.array_equal(label, source) and item["defects"]          # 참조의 라벨이 그대로
+    image = cv2.imread(str(folder / item["image"]), cv2.IMREAD_UNCHANGED)
+    original = cv2.imread(entry["path"], cv2.IMREAD_UNCHANGED)
+    assert np.array_equal(image[source > 0], original[source > 0])     # 불량 픽셀은 바뀌지 않는다

@@ -348,8 +348,9 @@ class DataGenStudio(QWidget):
         self.strength_spin = QDoubleSpinBox()
         self.strength_spin.setRange(0.05, 1.0)
         self.strength_spin.setSingleStep(0.05)
-        self.strength_spin.setValue(0.6)
-        self.strength_spin.setToolTip("클수록 원본과 많이 달라짐 (1.0 = 처음부터와 같음)")
+        self.strength_spin.setValue(0.3)
+        self.strength_spin.setToolTip("클수록 원본과 많이 달라짐 (1.0 = 처음부터와 같음). 0.2~0.35 권장: 0.5 이상은 규칙 배치가 끊길 수 있음.\n"
+                                      "참조에 불량 라벨이 있으면 그 불량은 그대로 두고 라벨도 함께 옮깁니다.")
         form.addRow("변형 강도:", self.strength_spin)
         self.image_class_combo = QComboBox()
         form.addRow("이미지 클래스:", self.image_class_combo)

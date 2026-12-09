@@ -53,6 +53,14 @@ def window_origins(length, size, stride):
     return origins
 
 
+def shifted_origins(length, size, stride, shift):
+    """창 시작 위치를 shift만큼 밀어 둔 배치 (양 끝 포함 → 빈틈 없이 덮음). 단계마다 shift를 바꿔 이음매를 흩뜨린다."""
+    if length <= size:
+        return [0]
+    origins = {min(max(0, o - shift), length - size) for o in range(0, length + shift, stride)}
+    return sorted(origins | {0, length - size})
+
+
 def _blend_weight(size, device):
     """창 가장자리일수록 작은 가중치 (겹친 창의 평균에서 이음매가 보이지 않게)."""
     ramp = torch.minimum(torch.arange(size, device=device) + 1, torch.arange(size, device=device).flip(0) + 1)
@@ -63,11 +71,15 @@ def _blend_weight(size, device):
 @torch.no_grad()
 def tiled_sample(model, known, mask, *, region=0, image=0, whole=False, window, steps=50, alpha_bar=None,
                  start=None, strength=1.0, guidance=1.0, generator=None, batch=8, progress=None,
-                 cancelled=lambda: False):
-    """DDIM(η=0) 샘플링. known/mask: (1, C, H, W) / (1, 1, H, W) 텐서, [-1, 1] 값.
+                 cancelled=lambda: False, stride=None, eta=1.0):
+    """DDIM 샘플링 (기본 η=1, 확률적). known/mask: (1, C, H, W) / (1, 1, H, W) 텐서, [-1, 1] 값.
 
     start + strength < 1  → 실제 이미지에 그만큼 노이즈를 섞고 거기서부터 복원 (유사 이미지 '변형')
     guidance > 1          → 조건 없는 예측과의 차이를 키워 클래스 특징을 강하게 (classifier-free guidance)
+    eta                   → 1(기본): 매 단계 새 노이즈를 섞는 확률적 샘플링. 0(결정적 DDIM)은 적은 데이터로 학습한
+                            모델에서 처음부터 생성할 때 잡음이 남는 표본이 많았다 (합성 트레이 실험: 6장 중 3장)
+    stride                → 창 간격 (기본 창의 1/2). 단계마다 창 배치를 무작위로 밀어
+                            창 경계가 늘 같은 곳에 생기지 않게 한다 (고정 배치는 사각 블록 무늬가 남았다)
     """
     device = known.device
     alpha_bar = (alpha_bar if alpha_bar is not None else cosine_alpha_bar()).to(device)
@@ -84,8 +96,7 @@ def tiled_sample(model, known, mask, *, region=0, image=0, whole=False, window, 
         x = a.sqrt() * start + (1 - a).sqrt() * noise
     else:
         x = noise
-    stride = max(8, window * 3 // 4)
-    boxes = [(y, x0) for y in window_origins(height, window, stride) for x0 in window_origins(width, window, stride)]
+    stride = max(8, int(stride or window // 2))
     weight = _blend_weight(window, device)
     known_in = known * (1 - mask)
     region_t = torch.full((1,), int(region), device=device, dtype=torch.long)
@@ -97,6 +108,9 @@ def tiled_sample(model, known, mask, *, region=0, image=0, whole=False, window, 
     for index, t in enumerate(times):
         if cancelled():
             raise InterruptedError("생성 중단")
+        sy, sx = (int(v) for v in torch.randint(0, stride, (2,), generator=generator))
+        boxes = [(y, x0) for y in shifted_origins(height, window, stride, sy)
+                 for x0 in shifted_origins(width, window, stride, sx)]
         eps = torch.zeros_like(x)
         norm = torch.zeros((1, 1, height, width), device=device)
         for start_box in range(0, len(boxes), batch):
@@ -116,9 +130,16 @@ def tiled_sample(model, known, mask, *, region=0, image=0, whole=False, window, 
         eps = eps / norm
         a = alpha_bar[t]
         x0_pred = ((x - (1 - a).sqrt() * eps) / a.sqrt()).clamp(-1, 1)
+        # 자른 x0에 맞는 ε로 다시 계산한다. 노이즈가 큰 초기 단계는 x0 추정이 [-1,1]을 크게 넘는데,
+        # 자르기 전 ε를 그대로 쓰면 x0와 ε가 어긋나 마지막까지 잡음이 남았다 (처음부터 생성이 지글지글).
+        eps = (x - a.sqrt() * x0_pred) / (1 - a).sqrt().clamp_min(1e-8)
         if index + 1 < len(times):
             a_next = alpha_bar[times[index + 1]]
-            x = a_next.sqrt() * x0_pred + (1 - a_next).sqrt() * eps
+            # η=0: 결정적 DDIM, η=1: 매 단계 새 노이즈를 섞는 DDPM과 같은 확률적 샘플링
+            sigma = float(eta) * ((1 - a_next) / (1 - a)).sqrt() * (1 - a / a_next).clamp_min(0).sqrt()
+            x = a_next.sqrt() * x0_pred + (1 - a_next - sigma ** 2).clamp_min(0).sqrt() * eps
+            if eta:
+                x = x + sigma * torch.randn(x.shape, generator=generator, device="cpu").to(device)
         else:
             x = x0_pred
         # 유지 영역은 매 단계 원본으로 되돌린다 (경계가 원본과 자연스럽게 이어지도록)

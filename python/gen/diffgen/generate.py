@@ -78,9 +78,13 @@ class Generator:
         return self.image_classes.index(name) + 1
 
     # ── 유사 이미지 ────────────────────────────────────────
-    def similar(self, *, reference=None, size=None, strength=0.6, image_class=None, steps=50, guidance=1.0,
-                seed=0, progress=None, cancelled=lambda: False):
-        """reference(실제 이미지)가 있으면 변형, 없으면 size=(가로, 세로)로 처음부터."""
+    def similar(self, *, reference=None, size=None, strength=0.3, image_class=None, steps=50, guidance=1.0,
+                seed=0, keep=None, progress=None, cancelled=lambda: False):
+        """reference(실제 이미지)가 있으면 변형, 없으면 size=(가로, 세로)로 처음부터.
+
+        keep: 변형에서 바꾸지 않을 픽셀(참조의 라벨된 불량). 그대로 남기고 라벨도 옮길 수 있게 한다.
+        강도는 0.2~0.35를 권장: 합성 트레이 실험에서 0.5 이상은 격자 같은 규칙 배치가 끊겼다.
+        """
         generator = torch.Generator(device="cpu").manual_seed(int(seed))
         if reference is not None:
             base, (h, w) = self._pad(to_channels(reference, self.channels))
@@ -96,6 +100,11 @@ class Generator:
             base = blank
         known = torch.zeros_like(self._tensor(base))
         mask = torch.ones_like(known[:, :1])
+        if keep is not None and reference is not None:
+            hold = np.zeros(base.shape[:2], np.float32)
+            hold[:h, :w] = (np.asarray(keep) > 0)
+            known = self._tensor(base)
+            mask = mask * (1 - torch.from_numpy(hold)[None, None].to(self.device))
         out = tiled_sample(self.model, known, mask, region=self.model.region_null,
                            image=self.image_class_id(image_class), whole=True, window=self.window, steps=steps,
                            alpha_bar=self.alpha_bar, start=start, strength=full_strength, guidance=guidance,
@@ -267,15 +276,27 @@ def run_generation(workspace, model_path, request, *, log=print, progress=lambda
     total = count
     if request["mode"] == "similar":
         references = list(request.get("references") or [])
+        labeled = {}
+        for entry in workspace.images:            # 작업 공간에 라벨이 있는 참조: 불량은 그대로 두고 라벨을 옮긴다
+            if entry.get("mask"):
+                labeled[str(Path(entry["path"]).resolve())] = entry
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * gen.dilation + 1,) * 2)
         for i in range(count):
             if cancelled():
                 raise InterruptedError("생성 중단")
-            reference = read_image(references[i % len(references)]) if references else None
-            image = gen.similar(reference=reference, size=request.get("size"), strength=float(request.get("strength", 0.6)),
+            source = references[i % len(references)] if references else None
+            reference = read_image(source) if source else None
+            label = keep = None
+            entry = labeled.get(str(Path(source).resolve())) if source else None
+            if entry is not None:
+                label = workspace.read_label(entry, reference.shape)
+                label = np.where(label == 255, 0, label).astype(np.uint8)
+                keep = cv2.dilate((label > 0).astype(np.uint8), kernel)
+            image = gen.similar(reference=reference, size=request.get("size"), strength=float(request.get("strength", 0.3)),
                                 image_class=request.get("image_class"), steps=steps,
-                                guidance=float(request.get("guidance", 1.0)), seed=seed + i,
+                                guidance=float(request.get("guidance", 1.0)), seed=seed + i, keep=keep,
                                 progress=lambda a, b, k=i: progress(k * b + a, total * b), cancelled=cancelled)
-            items.append({"image": image, "source": references[i % len(references)] if references else None,
+            items.append({"image": image, "label": label, "source": source,
                           "mode": "variation" if references else "from_noise", "image_class": request.get("image_class")})
             log(f"  유사 이미지 {i + 1}/{count}")
     elif request["mode"] == "defect":

@@ -143,6 +143,16 @@ class PatchSamples(Dataset):
             entry_index = int(rng.integers(len(self.entries)))
             image, label = self._load(entry_index)
             ox, oy = int(rng.integers(0, image.shape[1] - p + 1)), int(rng.integers(0, image.shape[0] - p + 1))
+            if mode == "whole":
+                # 유사 이미지는 '정상'만 배운다: 라벨된 불량이 없는 패치를 고른다 (최대 30번 다시 뽑기).
+                # 불량이 섞인 패치로 배우면 라벨 없는 불량이 든 유사 이미지가 나와, 정상 데이터로 쓰면 학습을 오염시킨다.
+                for _ in range(30):
+                    window = label[oy:oy + p, ox:ox + p]
+                    if not np.any((window > 0) & (window != 255)):
+                        break
+                    entry_index = int(rng.integers(len(self.entries)))
+                    image, label = self._load(entry_index)
+                    ox, oy = int(rng.integers(0, image.shape[1] - p + 1)), int(rng.integers(0, image.shape[0] - p + 1))
         crop = image[oy:oy + p, ox:ox + p]
         lab = label[oy:oy + p, ox:ox + p]
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.dilation + 1,) * 2)
