@@ -30,7 +30,7 @@ def test_desktop_process_review_publish_restore(tmp_path, monkeypatch):
     widget.resize(1400, 950)
     widget.show()
     seg = widget.segmentation
-    assert widget.tabs.currentWidget() is widget.project_generation
+    assert widget.tabs.currentWidget() is widget.studio   # 신규 Data Gen이 기본 탭
     widget.tabs.setCurrentWidget(seg)
     assert seg.classes.rowCount() == 5
 
@@ -167,7 +167,7 @@ def test_desktop_process_review_publish_restore(tmp_path, monkeypatch):
             "cls", "classify", str(tmp_path / "cls"), ["a", "b"]
         )
         restored.set_project(other)
-        assert restored.tabs.count() == 5
+        assert restored.tabs.count() == 6
         restored.close()
     finally:
         if seg._worker:

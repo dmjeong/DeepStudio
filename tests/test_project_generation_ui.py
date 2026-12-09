@@ -22,7 +22,8 @@ def test_worker_generate_review_save_all_tasks(tmp_path, monkeypatch, task):
     page.resize(1280, 1100)
     page.show()
     gen = page.project_generation
-    assert page.tabs.currentWidget() is gen
+    assert page.tabs.currentWidget() is page.studio   # 신규 Data Gen이 기본 탭
+    page.tabs.setCurrentWidget(gen)
     assert not page.item_bar.isVisible()
     assert gen.classes.rowCount() == (2 if task in {"segment", "anomaly"} else 3)
     row = next(i for i in range(gen.classes.rowCount()) if gen.classes.item(i, 0).text() == "코팅부족")

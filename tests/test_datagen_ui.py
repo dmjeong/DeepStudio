@@ -23,8 +23,9 @@ class DesktopDataGenTests(unittest.TestCase):
             widget.resize(1280, 720)
             widget.show()
             app.processEvents()
-            self.assertEqual(widget.tabs.count(), 5)
-            self.assertIs(widget.tabs.currentWidget(), widget.project_generation)
+            self.assertEqual(widget.tabs.count(), 6)               # 신규 Data Gen 탭 + 기존 5개
+            self.assertIs(widget.tabs.currentWidget(), widget.studio)
+            widget.tabs.setCurrentWidget(widget.project_generation)
             widget.item_name.setText("내가 학습할 모양")
             widget.class_name.setCurrentIndex(widget.class_name.findData("NG"))
             widget.save_item(False)

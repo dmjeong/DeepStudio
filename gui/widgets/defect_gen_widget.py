@@ -23,7 +23,7 @@ class DefectGenWidget(QWidget):
         self.data = {"items": [], "images": [], "datasets": [], "models": [], "samples": []}
         layout = QVBoxLayout(self)
         title = QHBoxLayout()
-        title.addWidget(QLabel("Data Gen | 프로젝트 클래스별 데이터 생성"), 1)
+        title.addWidget(QLabel("Data Gen | 데이터 생성 도구"), 1)
         self.legacy_btn = self.button("기존 규칙 증강 도구", self.show_legacy)
         title.addWidget(self.legacy_btn)
         layout.addLayout(title)
@@ -58,10 +58,15 @@ class DefectGenWidget(QWidget):
         self.project_generation = ProjectGenerationWidget(self)
         self.project_generation.generation_finished.connect(self.generation_finished)
         self.tabs.insertTab(0, self.project_generation, "프로젝트 클래스 생성")
+        # 신규 Data Gen: 어떤 이미지든 학습 → 유사 이미지·지정 불량 (작업 종류·클래스 무관). 맨 앞 기본 탭.
+        from widgets.datagen_studio import DataGenStudio
+        self.studio = DataGenStudio(self)
+        self.studio.generation_finished.connect(self.generation_finished)
+        self.tabs.insertTab(0, self.studio, "Data Gen")
         self.tabs.currentChanged.connect(self.update_tab_controls)
 
     def update_tab_controls(self, *_):
-        reference_tab = (self.tabs.currentWidget() is self.project_generation or
+        reference_tab = (self.tabs.currentWidget() in (self.project_generation, self.studio) or
                          self.segmentation is not None and self.tabs.currentWidget() is self.segmentation)
         for widget in (self.item_bar, self.progress, self.message, self.stop):
             widget.setVisible(not reference_tab)
@@ -270,6 +275,7 @@ class DefectGenWidget(QWidget):
             return
         self.project = project
         self.project_generation.set_project(project)
+        self.studio.set_project(project)
         if project and project.task == "segment":
             if self.segmentation is None:
                 from widgets.segmentation_synthesis_widget import SegmentationSynthesisWidget
@@ -283,7 +289,7 @@ class DefectGenWidget(QWidget):
             if index >= 0:
                 self.tabs.removeTab(index)
         self.tabs.setEnabled(project is not None)
-        self.tabs.setCurrentWidget(self.project_generation)
+        self.tabs.setCurrentWidget(self.studio)
         self.class_name.clear()
         self.class_name.addItem("미연결: 생성 검수만 가능", "")
         if project:

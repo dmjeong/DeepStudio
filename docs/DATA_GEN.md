@@ -1,3 +1,5 @@
+**38.07 새 Data Gen:** 작업 종류·클래스와 무관하게 어떤 이미지든 학습하는 새 생성기는 [별도 문서](DATA_GEN_STUDIO.md)를 보세요. 이 문서는 이전 SD 인페인팅 LoRA 도구입니다.
+
 # 실제 불량 학습 Data Gen
 
 **14.86 SEG 정답 기반 가상 불량:** 프로젝트의 Train/Val 마스크를 바로 사용하는 CPU 기능은 [별도 사용법](SEGMENTATION_SYNTHESIS.md)을 참고하세요. 아래의 LoRA 전용 환경·사전학습 모델 준비는 필요 없습니다.

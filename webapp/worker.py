@@ -882,6 +882,51 @@ def datagen_generate(context, payload):
 
 
 
+def _throttled_progress(context, seconds=1.0):
+    """진행률은 events.jsonl에 줄 단위로 쌓이므로 1초에 한 번(과 마지막)만 쓴다."""
+    last = [0.0]
+
+    def progress(done, total):
+        now = time.monotonic()
+        if done >= total or now - last[0] >= seconds:
+            last[0] = now
+            context.emit("progress_updated", [int(done), int(total)])
+    return progress
+
+
+def gen_studio_train(context, payload):
+    """신규 Data Gen: 작업 공간 이미지로 생성 모델 학습 (데스크톱)."""
+    import torch
+    from gen.diffgen.train import train
+    from gen.diffgen.workspace import Workspace
+    torch.set_num_threads(int(payload.get("threads", max(1, min(4, os.cpu_count() or 1)))))
+    project = restore_project(payload["project"])
+    workspace = Workspace.for_project(project)
+    run_dir = workspace.root / "runs" / payload["run"]
+    try:
+        best = train(workspace, run_dir, payload.get("settings"), log=lambda m: context.emit("log_message", [m]),
+                     progress=_throttled_progress(context), cancelled=context.cancelled, event=context.emit)
+    except InterruptedError:
+        return {"status": "cancelled", "output": {"run": str(run_dir)}}
+    return {"status": "completed", "output": {"run": str(run_dir), "best": str(best)}}
+
+
+def gen_studio_generate(context, payload):
+    """신규 Data Gen: 유사 이미지 또는 지정 영역 불량 생성 → 작업 공간 batches/ (데스크톱)."""
+    import torch
+    from gen.diffgen.generate import run_generation
+    from gen.diffgen.workspace import Workspace
+    torch.set_num_threads(int(payload.get("threads", max(1, min(4, os.cpu_count() or 1)))))
+    workspace = Workspace.for_project(restore_project(payload["project"]))
+    try:
+        output = run_generation(workspace, payload["model"], payload["request"],
+                                log=lambda m: context.emit("log_message", [m]),
+                                progress=_throttled_progress(context), cancelled=context.cancelled)
+    except InterruptedError:
+        return {"status": "cancelled", "output": {}}
+    return {"status": "completed", "output": output}
+
+
 def seg_synthesis(context, payload):
     from gen.segmentation_synthesis_store import SynthesisStore, SynthesisAnalysisError
     import cv2
@@ -919,6 +964,7 @@ def project_generation(context, payload):
 
 
 OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate,
+              "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
