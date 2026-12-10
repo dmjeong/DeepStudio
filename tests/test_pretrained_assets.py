@@ -1,7 +1,6 @@
 """Pretrained weight bundle: which weights a run needs, partial preparation, and a clear pre-start check."""
 
 import json
-import os
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -13,6 +12,11 @@ sys.path.insert(0, str(ROOT / "python"))
 
 from models.builtin_assets import (ASSET_FILES, builtin_asset_path, missing_asset_help, required_pretrained_asset,
                             user_asset_root)
+
+
+@pytest.fixture(autouse=True)
+def isolated_user_weights(tmp_path, monkeypatch):
+    monkeypatch.setenv("DVS_USER_WEIGHTS_DIR", str(tmp_path / "user-weights"))
 
 
 @pytest.mark.parametrize("task, mode, model, kwargs, expected", [
@@ -43,7 +47,7 @@ def test_missing_weights_message_says_where_to_download_and_put_the_file(tmp_pat
     assert "--only resnet34" in message and "무작위 초기화" in message
 
 
-def test_prepare_only_downloads_the_named_weights_and_merges_the_manifest(tmp_path):
+def test_prepare_only_downloads_the_named_weights_and_merges_the_manifest(tmp_path, monkeypatch):
     from models import prepare_builtin_assets as prepare
 
     def fake_download(url, cache):
@@ -58,11 +62,8 @@ def test_prepare_only_downloads_the_named_weights_and_merges_the_manifest(tmp_pa
     assert download.call_count == 2
     files = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))["files"]
     assert set(files) == {ASSET_FILES["resnet18"], ASSET_FILES["resnet34"]}
-    os.environ["DVS_BUILTIN_ASSETS_DIR"] = str(tmp_path)
-    try:
-        assert builtin_asset_path("resnet18").is_file() and builtin_asset_path("resnet34").is_file()
-    finally:
-        del os.environ["DVS_BUILTIN_ASSETS_DIR"]
+    monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path))
+    assert builtin_asset_path("resnet18").is_file() and builtin_asset_path("resnet34").is_file()
     with pytest.raises(SystemExit):
         prepare.prepare(tmp_path, ["not_a_model"])
 

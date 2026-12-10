@@ -18,6 +18,7 @@ def test_manual_sam2_is_authenticated_offline_without_manifest(tmp_path, monkeyp
     digest = hashlib.sha256(payload).hexdigest()
     monkeypatch.setitem(sam2_assets.SAM2_SHA256, model_id, digest)
     monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path))
+    monkeypatch.setenv("DVS_USER_WEIGHTS_DIR", str(tmp_path / "user-weights"))
     path = tmp_path / assets.ASSET_FILES[model_id]
     path.parent.mkdir()
     path.write_bytes(payload)
