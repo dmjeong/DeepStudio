@@ -310,8 +310,10 @@ def smoke_installed(root, work, log, *, train):
         private_python = root / "runtime/python/python.exe"
         assets = json.loads((root / "model-assets.json").read_text(encoding="utf-8"))["assets"]
         if assets["dinov2_vits14"]["status"] == "bundled_verified":
+            print("Running bundled pretrained DINOv2 with isolated private Python.", flush=True)
             run(private_python, "-B", "-c",
-                "import torch; from models.builtin_models import build_builtin_model; "
+                "import sys, torch; from models.builtin_models import build_builtin_model; "
+                "assert sys.flags.isolated, 'Portable Python did not ignore environment overrides'; "
                 "torch.set_num_threads(1); model = build_builtin_model('dinov2_vits14_cls', 2, 3, pretrained=True).eval(); "
                 "with_inference = torch.inference_mode()(model); outputs = with_inference(torch.zeros(1, 3, 224, 224)); "
                 "assert outputs.shape == (1, 2) and torch.isfinite(outputs).all(), outputs.shape; "
@@ -321,6 +323,7 @@ def smoke_installed(root, work, log, *, train):
         command = ["--smoke-test-e2e", work]
     # The application discovers its own root and portable Python with an
     # unrelated working directory and inaccessible Python/.NET overrides.
+    print(f"Launching installed WPF application: {command[0]}", flush=True)
     try:
         run(exe, *command, cwd=work, env=env, timeout=360)
     finally:
@@ -340,13 +343,24 @@ def installed_files(root):
             verify_payload(root, installed_manifest, required_paths=MINIMUM_PAYLOAD)
         finally:
             outside.rename(record)
+    print(f"Verified {installed_manifest['file_count']:,} installed files "
+          f"({installed_manifest['payload_bytes']:,} bytes).", flush=True)
 
 
 def checkout_app(output, version, previous, previous_version, log_dir):
     import winreg
 
     def action(setup, verb, log):
-        run(setup, verb, "/quiet", "/norestart", "/log", log, timeout=420)
+        print(f"{verb}: {setup.name}", flush=True)
+        try:
+            run(setup, verb, "/quiet", "/norestart", "/log", log, timeout=420)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            for diagnostic in sorted(log.parent.glob(log.stem + "*.log")):
+                print(f"Tail of {diagnostic.name}:\n"
+                      + "\n".join(diagnostic.read_text(encoding="utf-8", errors="replace").splitlines()[-20:]),
+                      flush=True)
+            raise
+        print(f"Completed {verb}: {setup.name}", flush=True)
 
     def registered_path(version_to_read):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\DeepStudio\\WPF\\{version_to_read}",
@@ -379,6 +393,7 @@ def checkout_app(output, version, previous, previous_version, log_dir):
             if not persistent.is_file() or sha256(persistent) != original:
                 raise RuntimeError("Uninstall removed or modified the user project.")
             smoke_installed(old_app, test_root, log_dir / "rollback-wpf.log", train=False)
+            print("PASS: uninstall kept the project and the previous version still launches.", flush=True)
     finally:
         if current_installed:
             action(output, "/uninstall", log_dir / "cleanup-current.log")

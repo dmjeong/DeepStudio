@@ -41,7 +41,7 @@ jobs:
           global-json-file: desktop/global.json
       - name: Install build and verification tools
         run: |
-          python -m pip install numpy pillow onnxruntime==1.29.0 truststore==0.10.4 certifi
+          python -m pip install numpy pillow onnxruntime==1.29.0 cryptography truststore==0.10.4 certifi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
