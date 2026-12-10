@@ -78,6 +78,8 @@ class StudioBridge:
         from .model_settings import model_settings
         from .vlm_settings import vlm_settings, vlm_preview, vlm_save_sample
         from .synthesis_page import synthesis_page, learned_generation
+        from .diffgen_page import diffgen_page
+        from .rule_generation import rule_generation
 
         self.tracking = TrackingViewer()
         self.commands = {
@@ -89,13 +91,17 @@ class StudioBridge:
             "project_recent": self.project_recent,
             "training_options": self.training_options,
             "inference_runs": self.inference_runs,
+            "inference_validation_images": self.inference_validation_images,
             "inference_results": self.inference_results,
             "inference_image": self.inference_image,
             "inference_compare": self.inference_compare,
             "generation_info": self.generation_info,
             "synthesis_page": lambda data: synthesis_page(self, data),
+            "diffgen_page": lambda data: diffgen_page(self, data),
+            "rule_generation": lambda data: rule_generation(self, data),
             "learned_generation": lambda data: learned_generation(self, data),
             "training_history": self.training_history,
+            "training_history_csv": self.training_history_csv,
             "mlflow_start": self.mlflow_start,
             "mlflow_status": lambda _: self.tracking.status(),
             "dataset_list": self.dataset_list,
@@ -111,10 +117,15 @@ class StudioBridge:
             "vlm_preview": lambda data: vlm_preview(self, data),
             "vlm_save_sample": lambda data: vlm_save_sample(self, data),
             "mask_save": self.mask_save,
+            "mask_properties": self.mask_properties,
+            "mask_components": self.mask_components,
             "key_create": self.key_create,
             "start": self.start,
             "read": self.read,
             "list": self.list_jobs,
+            "job_storage": lambda _: self.manager.storage(),
+            "job_archive": self.job_archive,
+            "job_delete": self.job_delete,
             "cancel": self.cancel,
             "shutdown": self.shutdown,
         }
@@ -298,13 +309,32 @@ class StudioBridge:
             project = self._load_project(data.get("project_path"), data.get("project_digest"))
             image = _path(data.get("path"), "원본 이미지")
             return save_mask(project, image, data.get("split", "train"), data.get("revision"),
-                             indices=data.get("indices_b64"), operations=data.get("operations"))
+                             indices=data.get("indices_b64"), operations=data.get("operations"),
+                             reviewed=data.get("reviewed") is True)
 
     def boxes_open(self, data):
         from .boxes import open_boxes
 
         project = self._load_project(data.get("project_path"))
         return open_boxes(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"))
+
+    def mask_properties(self, data):
+        from .annotations import update_mask_properties
+        self.manager.require_idle("dataset_edit", {})
+        with exclusive_file(self.manager.root / "compute.lock"):
+            project = self._load_project(data.get("project_path"), data.get("project_digest"))
+            return update_mask_properties(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"),
+                                          data.get("revision"), data.get("object_ids"), data.get("flag"), data.get("value"))
+
+    def mask_components(self, data):
+        from .annotations import split_mask_components
+        apply = data.get("apply") is True
+        if apply:
+            self.manager.require_idle("dataset_edit", {})
+        with exclusive_file(self.manager.root / "compute.lock"):
+            project = self._load_project(data.get("project_path"), data.get("project_digest"))
+            return split_mask_components(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"),
+                                         data.get("revision"), data.get("object_id"), apply=apply)
 
     def boxes_save(self, data):
         from .boxes import save_boxes
@@ -313,7 +343,7 @@ class StudioBridge:
         with exclusive_file(self.manager.root / "compute.lock"):
             project = self._load_project(data.get("project_path"), data.get("project_digest"))
             return save_boxes(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"),
-                              data.get("revision"), data.get("annotations"))
+                              data.get("revision"), data.get("annotations"), reviewed=data.get("reviewed") is True)
 
     def key_create(self, data):
         from export.model_crypto import create_key
@@ -322,9 +352,16 @@ class StudioBridge:
         return {"path": path, "created": True}
 
     def training_history(self, data):
-        from .tracking import history
+        from .tracking import history, history_analysis
 
-        return history(self._load_project(data.get("project_path")))
+        project = self._load_project(data.get("project_path"))
+        return history_analysis(project, data["selected"]) if "selected" in data else history(project)
+
+    def training_history_csv(self, data):
+        from .tracking import save_history_csv
+
+        return save_history_csv(self._load_project(data.get("project_path")),
+                                _path(data.get("path"), "학습 기록 CSV", ".csv"))
 
     def mlflow_start(self, data):
         return self.tracking.start(self._load_project(data.get("project_path")))
@@ -353,6 +390,11 @@ class StudioBridge:
         _number(data.get("limit", 100), "결과 단위", 1, 200)
         project, source = self._inference_source(data)
         return review(source, project_view(project), data)
+
+    def inference_validation_images(self, data):
+        from core.inference_review import validation_images
+
+        return {"images": validation_images(self._load_project(data.get("project_path")))}
 
     def inference_image(self, data):
         from .inference import review_image
@@ -402,8 +444,14 @@ class StudioBridge:
                 from .training import apply_training_options
 
                 apply_training_options(project, _object(payload.pop("options", {})))
-                payload.update(persist_project=False, class_report=True, bridge_merge=True)
+                payload.update(persist_project=False, class_report=True, bridge_merge=True, prepare_weights=True)
+            if kind == "annotation_assist":
+                payload["prepare_weights"] = True
             payload["project"] = project_view(project)
+            if kind == "defect_publish":
+                from .rule_generation import rule_generation_job
+
+                payload["source_directory"] = str(rule_generation_job(self, project, payload.pop("source_job")))
             if kind in {"train", "dataset_edit", "delete_class", "project_copy"}:
                 payload["project_digest"] = project._saved_digest
         elif kind in ("infer", "export"):
@@ -543,6 +591,19 @@ class StudioBridge:
             path = _path(path, "프로젝트", ".dvproj")
         limit = _number(data.get("limit", 30), "작업 최대 표시 수", 1, 1000)
         return {"jobs": self.manager.list(path, limit), "warnings": self.manager.warnings}
+
+    def job_archive(self, data):
+        job_id = data.get("job_id")
+        if not isinstance(job_id, str):
+            raise ValueError("작업 ID를 지정하세요.")
+        path = _path(data.get("path"), "작업 ZIP", ".zip")
+        return {"path": str(self.manager.export_archive(job_id, destination=path))}
+
+    def job_delete(self, data):
+        ids = data.get("job_ids")
+        if not isinstance(ids, list) or not ids or any(not isinstance(item, str) for item in ids):
+            raise ValueError("삭제할 작업 ID를 지정하세요.")
+        return self.manager.delete(list(dict.fromkeys(ids)))
 
     def _force_cancel(self, job_id):
         import psutil

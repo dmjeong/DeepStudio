@@ -12,11 +12,14 @@ from core.dataset_editor import annotation_revision, edit_dataset, folder_classe
 from core.dataset_links import orphan_masks
 from core.dataset_regions import class_rgb
 from core.mask_annotations import load_mask_document
+from .annotation_review import is_reviewed, mark_reviewed
 
 
 @guarded_dataset
 def list_images(project, split, offset, limit, *, search="", annotation="all"):
-    if not isinstance(search, str) or len(search) > 512 or annotation not in ("all", "labeled", "unlabeled"):
+    if not isinstance(search, str) or len(search) > 512 or annotation not in (
+        "all", "labeled", "unlabeled", "reviewed", "needs_review",
+    ):
         raise ValueError("이미지 검색이나 정답 필터를 확인하세요.")
     root = split_root(project, split)
     needle = search.strip().casefold()
@@ -32,7 +35,7 @@ def list_images(project, split, offset, limit, *, search="", annotation="all"):
                       and len(relative.parts) > 1 and relative.parts[0] in names else None)
         annotated = class_name is not None or bool(sidecars(project, path, split))
         row = {"path": str(path), "name": relative.as_posix(), "split": split,
-               "annotated": annotated, "class_name": class_name}
+               "annotated": annotated, "reviewed": annotated and is_reviewed(project, path, split), "class_name": class_name}
         if not annotated and orphans:
             row["error"] = "이미지 이름 변경 또는 정답 연결 누락. 데이터셋에서 정답 연결을 먼저 복구하세요."
         return row
@@ -42,7 +45,12 @@ def list_images(project, split, offset, limit, *, search="", annotation="all"):
         images = [row_for(path) for path in paths[offset:offset + limit]]
     else:
         filtered = (row_for(path) for path in paths)
-        matches = [row for row in filtered if row["annotated"] == (annotation == "labeled")]
+        matches = [row for row in filtered if {
+            "labeled": row["annotated"],
+            "unlabeled": not row["annotated"],
+            "reviewed": row["reviewed"],
+            "needs_review": row["annotated"] and not row["reviewed"],
+        }[annotation]]
         total = len(matches)
         images = matches[offset:offset + limit]
     classes = [{"id": class_id, "name": name, "rgb": class_rgb(class_id)}
@@ -67,11 +75,16 @@ def mask_view(project, document, image, split, revision):
     paths = [str(path) for kind, path in sidecars(project, image, split) if kind == "masks"]
     view = {"path": image, "split": split, "width": document.width, "height": document.height,
             "revision": revision, "persisted": document.persisted, "mask_path": paths[0] if paths else None,
+            "reviewed": is_reviewed(project, image, split, revision),
             "project_digest": project._saved_digest, "class_names": list(project.data.class_names),
             "indices_b64": base64.b64encode(document.render(copy_pixels=False)).decode("ascii")}
     locked = document.locked_pixels()
     if locked is not None:
         view["locked_bits_b64"] = base64.b64encode(np.packbits(locked, bitorder="little")).decode("ascii")
+    hidden = document.hidden_pixels()
+    if hidden is not None:
+        view["hidden_bits_b64"] = base64.b64encode(np.packbits(hidden, bitorder="little")).decode("ascii")
+    view["objects"] = list(document.annotation_objects())
     return view
 
 
@@ -97,7 +110,7 @@ def _apply_indices(document, indices, protected):
         raise ValueError("잠긴 영역을 변경할 수 없습니다. 초안을 보존하고 기존 정답을 확인하세요.")
 
 
-def save_mask(project, image, split, expected_revision, *, indices=None, operations=None):
+def save_mask(project, image, split, expected_revision, *, indices=None, operations=None, reviewed=False):
     if not isinstance(expected_revision, str) or (indices is None) == (operations is None):
         raise ValueError("정답 revision과 새 픽셀 또는 그리기 작업 중 하나를 지정하세요.")
     document, actual_revision = read_mask(project, image, split)
@@ -126,4 +139,85 @@ def save_mask(project, image, split, expected_revision, *, indices=None, operati
     edit = edit_dataset(project, "mask_annotations", [image], split=split,
                         annotations=document.payload(), expected_revision=expected_revision)
     document.persisted = True
-    return {**mask_view(project, document, image, split, edit["annotation_revision"]), "saved": True}
+    revision = edit["annotation_revision"]
+    result = {**mask_view(project, document, image, split, revision), "saved": True}
+    if reviewed:
+        result.update(mark_reviewed(project, image, revision, mask=document))
+    return result
+
+
+def update_mask_properties(project, image, split, expected_revision, object_ids, flag, value):
+    if (not isinstance(expected_revision, str) or not isinstance(object_ids, list)
+            or not 1 <= len(object_ids) <= 4096 or any(not isinstance(key, str) for key in object_ids)
+            or flag not in {"hidden", "locked"} or type(value) is not bool):
+        raise ValueError("선택한 분할 객체와 변경할 잠금·표시 상태를 확인하세요.")
+    document, actual_revision = read_mask(project, image, split)
+    if actual_revision != expected_revision:
+        raise ValueError("다른 창에서 이 이미지의 정답을 변경했습니다. 이미지를 다시 여세요.")
+    rows = {row["id"]: row for row in document.annotation_objects()}
+    keys = set(object_ids)
+    if not keys <= rows.keys():
+        raise ValueError("선택한 분할 객체가 사라졌습니다. 이미지를 다시 여세요.")
+    changes = [key for key in keys if bool(rows[key].get(flag)) != value]
+    if not changes:
+        return mask_view(project, document, image, split, actual_revision)
+
+    original = document.render(copy_pixels=False)
+    for key in changes:
+        document.objects.setdefault(key, {})[flag] = value
+    document.invalidate()
+    if not np.array_equal(original, document.render(copy_pixels=False)):
+        raise ValueError("객체 표시·잠금 변경 중 원본 정답 픽셀이 달라져 저장을 중지했습니다.")
+    edit = edit_dataset(project, "mask_annotations", [image], split=split,
+                        annotations=document.payload(), expected_revision=expected_revision)
+    document.persisted = True
+    return mask_view(project, document, image, split, edit["annotation_revision"])
+
+
+def split_mask_components(project, image, split, expected_revision, object_id, *, apply=False):
+    if not isinstance(expected_revision, str) or not isinstance(object_id, str):
+        raise ValueError("나눌 객체 한 개를 선택하세요.")
+    document, actual_revision = read_mask(project, image, split)
+    if actual_revision != expected_revision:
+        raise ValueError("다른 창에서 이 이미지의 정답을 변경했습니다. 이미지를 다시 여세요.")
+    objects = {row["id"]: row for row in document.annotation_objects()}
+    if object_id not in objects:
+        raise ValueError("선택한 분할 객체가 사라졌습니다. 이미지를 다시 여세요.")
+    metadata = document.objects.get(object_id, {})
+    if metadata.get("locked"):
+        raise ValueError("잠긴 객체는 나눌 수 없습니다. 먼저 잠금을 해제하세요.")
+
+    index = document.representative(object_id)
+    components = document.component_shapes(index)
+    bounds = [component["bounds"] for component in components]
+    if not apply or len(components) < 2:
+        return {"revision": actual_revision, "bounds": bounds, "split": False}
+
+    original = document.render(copy_pixels=False)
+    keys = [uuid.uuid4().hex for _ in components]
+    replacements = [{**shape, "object_id": key} for shape, key in zip(components, keys)]
+    if index < -1:
+        # Assign only the still-owned pixels of a legacy PNG layer to new IDs.
+        document.shapes.extend(replacements)
+    else:
+        shapes = []
+        for i, shape in enumerate(document.shapes):
+            if i == index:
+                shapes.extend(replacements)
+            if document.key(i) != object_id and shape.get("scope_object") != object_id:
+                if object_id in shape.get("protected_objects", []):
+                    protected = [key for key in shape["protected_objects"] if key != object_id]
+                    shape = {**shape, "protected_objects": [*protected, *keys]}
+                shapes.append(shape)
+        document.shapes = shapes
+    document.objects.pop(object_id, None)
+    for key in keys:
+        document.objects[key] = dict(metadata)
+    document.invalidate()
+    if not np.array_equal(original, document.render(copy_pixels=False)):
+        raise ValueError("다른 객체와 겹쳐 원본 마스크 픽셀이 바뀝니다. 분리를 취소했습니다.")
+    edit = edit_dataset(project, "mask_annotations", [image], split=split,
+                        annotations=document.payload(), expected_revision=expected_revision)
+    document.persisted = True
+    return {**mask_view(project, document, image, split, edit["annotation_revision"]),
+            "split": True, "bounds": bounds, "object_ids": keys}

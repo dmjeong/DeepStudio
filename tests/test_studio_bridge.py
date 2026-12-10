@@ -206,6 +206,8 @@ def test_partial_frames_and_bad_json(tmp_path, monkeypatch):
 
 def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "python"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-settings"))
+    from core.annotation_tools import AnnotationDraftStore, fingerprint
     from core.mask_annotations import MaskDocument
 
     with connection(tmp_path / "state") as call:
@@ -262,11 +264,24 @@ def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
         assert call("mask_open", request)["indices_b64"] == encoded
         assert call("dataset_list", {**request, "annotation": "labeled"})["images"][0]["annotated"]
         assert call("dataset_list", {**request, "annotation": "unlabeled"})["total"] == 0
+        assert call("dataset_list", {**request, "annotation": "needs_review"})["total"] == 1
+        reviewed = call("mask_save", {**request, "revision": edited["revision"], "indices_b64": encoded, "reviewed": True})
+        assert reviewed["reviewed"] and reviewed["indices_b64"] == encoded
+        assert call("mask_open", request)["reviewed"]
+        assert call("dataset_list", {**request, "annotation": "reviewed"})["total"] == 1
+        assert call("dataset_list", {**request, "annotation": "needs_review"})["total"] == 0
+        baseline = fingerprint({"width": retained.width, "height": retained.height, "classes": retained.classes,
+                                "base": retained.base_digest, "shapes": retained.shapes, "objects": retained.objects})
+        store = AnnotationDraftStore()
+        draft = store.load(request["path"], "segment", baseline, reviewed["class_names"])
+        assert draft["state"] == "saved" and draft["label_revision"] == reviewed["revision"]
+        assert draft["reviewed"] and draft["payload"] == retained.payload()
 
         # The WPF editor receives existing locks in their original pixel coordinates.
         retained.objects[retained.shapes[0]["object_id"]] = {"locked": True}
         Path(edited["mask_path"]).write_bytes(retained.encode())
         protected = call("mask_open", request)
+        assert not protected["reviewed"]
         locks = np.unpackbits(np.frombuffer(base64.b64decode(protected["locked_bits_b64"]), np.uint8),
                               bitorder="little").reshape(48, 96)
         assert locks[20, 48] and not locks[24, 48] and not locks[0, 0]
@@ -275,6 +290,115 @@ def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
         with pytest.raises(RemoteError, match="잠긴 영역"):
             call("mask_save", {**request, "revision": protected["revision"],
                  "indices_b64": base64.b64encode(attempt.tobytes()).decode("ascii")})
+        store.save(request["path"], "segment", baseline, retained.payload(),
+                   names=reviewed["class_names"], label_revision=protected["revision"])
+        draft_file = store.path(request["path"], "segment")
+        original_draft = draft_file.read_bytes()
+        denied = call("mask_save", {**request, "revision": protected["revision"],
+                      "indices_b64": encoded, "reviewed": True})
+        assert denied["saved"] and not denied["reviewed"] and denied["review_error"]
+        assert draft_file.read_bytes() == original_draft
+
+
+def test_mask_object_flags_preserve_overlapping_training_pixels(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-settings"))
+    with connection(tmp_path / "state") as call:
+        opened = call("project_create", {"name": "객체 검증", "task": "segment", "path": str(tmp_path / "project"),
+                      "class_names": ["background", "crack", "foreign"]})
+        image = tmp_path / "source.png"
+        Image.new("L", (16, 16), 150).save(image)
+        request = {"project_path": opened["project"]["filepath"], "split": "train"}
+        importer = call("start", {"kind": "dataset_edit", **request,
+                        "edit": {"action": "import", "paths": [str(image)], "target_split": "train"}})
+        imported, _ = wait_for_job(call, importer["id"])
+        assert imported["job"]["status"] == "completed"
+        request["path"] = call("dataset_list", request)["images"][0]["path"]
+        empty = call("mask_open", request)
+        assert empty["objects"] == [] and not empty["persisted"]
+        with pytest.raises(RemoteError, match="선택한 분할 객체가 사라졌습니다"):
+            call("mask_properties", {**request, "revision": empty["revision"], "object_ids": ["missing"],
+                 "flag": "hidden", "value": True})
+        assert call("mask_open", request)["revision"] == empty["revision"]
+        drawn = call("mask_save", {**request, "revision": empty["revision"], "operations": [
+            {"kind": "polygon", "class_id": 1, "points": [.1, .1, .65, .1, .65, .65, .1, .65], "object_id": "lower"},
+            {"kind": "polygon", "class_id": 2, "points": [.4, .4, .85, .4, .85, .85, .4, .85], "object_id": "upper"},
+        ]})
+        assert [item["id"] for item in drawn["objects"]] == ["lower", "upper"]
+        indices = np.frombuffer(base64.b64decode(drawn["indices_b64"]), np.uint8).reshape(16, 16)
+        assert indices[3, 3] == 1 and indices[8, 8] == 2
+        hidden = call("mask_properties", {**request, "revision": drawn["revision"], "object_ids": ["upper"],
+                      "flag": "hidden", "value": True})
+        flags = np.unpackbits(np.frombuffer(base64.b64decode(hidden["hidden_bits_b64"]), np.uint8),
+                             bitorder="little").reshape(16, 16)
+        assert not flags[3, 3] and flags[8, 8] and hidden["indices_b64"] == drawn["indices_b64"]
+        assert not hidden["objects"][0].get("hidden") and hidden["objects"][1]["hidden"]
+        locked = call("mask_properties", {**request, "revision": hidden["revision"], "object_ids": ["lower", "upper"],
+                      "flag": "locked", "value": True})
+        assert all(item["locked"] for item in locked["objects"])
+        opened = call("mask_open", request)
+        assert opened["indices_b64"] == drawn["indices_b64"] and opened["objects"] == locked["objects"]
+        with Image.open(opened["mask_path"]) as training_mask:
+            np.testing.assert_array_equal(np.asarray(training_mask), indices)
+        with pytest.raises(RemoteError, match="다른 창"):
+            call("mask_properties", {**request, "revision": hidden["revision"], "object_ids": ["upper"],
+                 "flag": "hidden", "value": False})
+        shown = call("mask_properties", {**request, "revision": locked["revision"], "object_ids": ["upper"],
+                     "flag": "hidden", "value": False})
+        assert "hidden_bits_b64" not in shown and shown["indices_b64"] == drawn["indices_b64"]
+
+
+def test_mask_connected_split_preserves_holes_and_overlap(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-settings"))
+    with connection(tmp_path / "state") as call:
+        opened = call("project_create", {"name": "분리 검증", "task": "segment", "path": str(tmp_path / "project"),
+                      "class_names": ["background", "crack", "foreign"]})
+        image = tmp_path / "source.png"
+        Image.new("L", (16, 16), 150).save(image)
+        request = {"project_path": opened["project"]["filepath"], "split": "train"}
+        importer = call("start", {"kind": "dataset_edit", **request,
+                        "edit": {"action": "import", "paths": [str(image)], "target_split": "train"}})
+        imported, _ = wait_for_job(call, importer["id"])
+        assert imported["job"]["status"] == "completed"
+        request["path"] = call("dataset_list", request)["images"][0]["path"]
+        empty = call("mask_open", request)
+        pixels = np.zeros((16, 16), np.uint8)
+        pixels[2:10, 2:10] = 1
+        pixels[4:6, 4:6] = 0
+        pixels[11:15, 11:15] = 1
+        drawn = call("mask_save", {**request, "revision": empty["revision"],
+                     "indices_b64": base64.b64encode(pixels.tobytes()).decode("ascii")})
+        source = drawn["objects"][0]["id"]
+        overlap = call("mask_save", {**request, "revision": drawn["revision"], "operations": [
+            {"kind": "polygon", "class_id": 2, "points": [.53, .13, .64, .13, .64, .27, .53, .27], "object_id": "upper"},
+        ]})
+        expected = np.frombuffer(base64.b64decode(overlap["indices_b64"]), np.uint8).reshape(16, 16)
+        assert expected[4, 4] == 0 and expected[3, 8] == 2
+        params = {**request, "revision": overlap["revision"]}
+        preview = call("mask_components", {**params, "object_id": source})
+        assert preview["bounds"] == [[2, 2, 8, 8], [11, 11, 4, 4]] and not preview["split"]
+        no_change = call("mask_components", {**params, "object_id": "upper", "apply": True})
+        assert not no_change["split"] and no_change["revision"] == overlap["revision"]
+        locked = call("mask_properties", {**params, "object_ids": [source], "flag": "locked", "value": True})
+        with pytest.raises(RemoteError, match="잠긴 객체"):
+            call("mask_components", {**params, "revision": locked["revision"], "object_id": source, "apply": True})
+        with pytest.raises(RemoteError, match="다른 창"):
+            call("mask_components", {**params, "object_id": source, "apply": True})
+        unlocked = call("mask_properties", {**params, "revision": locked["revision"], "object_ids": [source],
+                        "flag": "locked", "value": False})
+        result = call("mask_components", {**params, "revision": unlocked["revision"], "object_id": source, "apply": True})
+        assert result["split"] and len(result["object_ids"]) == 2 and source not in result["object_ids"]
+        assert [row["id"] for row in result["objects"]] == [*result["object_ids"], "upper"]
+        assert call("mask_open", request)["indices_b64"] == overlap["indices_b64"]
+        with Image.open(result["mask_path"]) as training_mask:
+            np.testing.assert_array_equal(np.asarray(training_mask), expected)
+        # A legacy raster has no vector IDs. Split its still-owned foreground without
+        # changing the image's other foreground classes or making a hole trainable.
+        Image.fromarray(expected).save(result["mask_path"])
+        legacy = call("mask_open", request)
+        assert [row["id"] for row in legacy["objects"]] == ["base:1", "base:2"]
+        migrated = call("mask_components", {**request, "revision": legacy["revision"], "object_id": "base:1", "apply": True})
+        assert migrated["split"] and migrated["indices_b64"] == legacy["indices_b64"]
+        assert [row["id"] for row in migrated["objects"]] == [*migrated["object_ids"], "base:2"]
 
 
 def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
@@ -345,6 +469,8 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert len(call("list", {"project_path": str(path)})["jobs"]) == 1
         assert call("read", {"job_id": training["id"]})["project_digest"] == saved["project_digest"]
         image = str(Path(project["data"]["val_dir"]) / "원본 0.png")
+        validation = call("inference_validation_images", {"project_path": str(path)})["images"]
+        assert validation[0] == image and len(validation) == 2
         inference = call("start", {"kind": "infer", "weights": checkpoint, "project_path": str(path),
                                    "images": [image], "device": "cpu", "gradcam": False, "threads": 1,
                                    "capture_masks": True, "segment_review": {"capture_masks": True}})
@@ -358,14 +484,24 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         query = {"project_path": str(path), "run_id": inference["id"]}
         batch = call("inference_results", query)
         assert batch["total"] == 1 and batch["results"][0]["filename"] == "원본 0.png"
+        assert "thumbnail_png" not in batch["results"][0]
+        tile = call("inference_results", {**query, "thumbnails": True})["results"][0]
+        assert base64.b64decode(tile["thumbnail_png"]) == (Path(inferred["result_dir"]) / "0.thumb.png").read_bytes()
         shown = call("inference_image", {**query, "index": 0})
         assert shown["path"] == image and shown["original_png"] and shown["result_png"]
         assert shown["ground_truth_png"] and shown["ground_truth_png"] != shown["original_png"]
         archive = call("start", {"kind": "inference_archive", "project_path": str(path), "job_id": inference["id"]})
         archived, _ = wait_for_job(call, archive["id"])
         assert archived["job"]["status"] == "completed", archived["console"]
-        import shutil
-        shutil.rmtree(state / "jobs" / inference["id"])
+        import zipfile
+        stored_jobs = call("job_storage")["jobs"]
+        assert any(job["id"] == inference["id"] and job["bytes"] > 0 for job in stored_jobs)
+        backup = tmp_path / "검사 기록.zip"
+        assert call("job_archive", {"job_id": inference["id"], "path": str(backup)})["path"] == str(backup)
+        with zipfile.ZipFile(backup) as package:
+            assert "results/0.thumb.png" in package.namelist()
+        assert call("job_delete", {"job_ids": [inference["id"], inference["id"]]})["deleted"] == 1
+        assert not (state / "jobs" / inference["id"]).exists()
         assert call("inference_runs", {"project_path": str(path)})["runs"][0]["id"] == inference["id"]
         assert call("inference_image", {**query, "saved": True, "index": 0}) == shown
 

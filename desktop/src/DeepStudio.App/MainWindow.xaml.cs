@@ -153,12 +153,6 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        if (mode.MissingAsset.Length != 0)
-        {
-            MessageBox.Show(this, $"선택한 모드의 사전학습 파일이 필요합니다. {mode.MissingAsset}", "학습",
-                MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
         if (ChannelInput.SelectedItem is not int inputChannels)
             return;
         if (mode.RequiresCheckpoint && !File.Exists(CheckpointInput.Text.Trim()))

@@ -11,7 +11,8 @@ namespace DeepStudio.App;
 public partial class ReviewPage : UserControl
 {
     private sealed record Region(int Index, string Name);
-    private sealed record Row(int Index, string File, string Source, string Decision, double? Score, double? Milliseconds);
+    private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
+                              double? Milliseconds, BitmapImage? Thumbnail);
     private sealed record Saved(string Id, string Time, int Count)
     {
         public string Label => $"{Time} · {Count}장";
@@ -25,6 +26,8 @@ public partial class ReviewPage : UserControl
     private int minArea = 1;
     private double minScore;
     private double? anomalyThreshold;
+    private int sam2Grid = 16;
+    private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
     private int offset, count, pageRevision, imageRevision;
     private const int PerPage = 60;
 
@@ -51,6 +54,7 @@ public partial class ReviewPage : UserControl
             pageRevision++;
             imageRevision++;
             Rows.ItemsSource = null;
+            TileImages.ItemsSource = null;
             originalImage = truthImage = null;
             Original.Source = Result.Source = null;
             RefreshSource();
@@ -118,6 +122,43 @@ public partial class ReviewPage : UserControl
             await RunAsync(picker.FileNames);
     }
 
+    private async void StartFolder(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFolderDialog { Title = "추론 이미지 폴더 선택" };
+        if (picker.ShowDialog(Window.GetWindow(this)) != true)
+            return;
+        try
+        {
+            var supported = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".bmp", ".jpg", ".jpeg", ".tif", ".tiff" };
+            var images = Directory.EnumerateFiles(picker.FolderName)
+                .Where(path => supported.Contains(Path.GetExtension(path))).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+            if (images.Length == 0)
+                throw new InvalidOperationException("선택한 폴더에 읽을 이미지가 없습니다.");
+            await RunAsync(images);
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void StartValidation(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || !workspace.CanEdit)
+            return;
+        try
+        {
+            string project = workspace.ProjectPath;
+            if (project.Length == 0)
+                throw new InvalidOperationException("프로젝트를 먼저 여세요.");
+            var result = await workspace.RequestAsync("inference_validation_images", new { project_path = project });
+            if (workspace.ProjectPath != project)
+                return;
+            var images = result.GetProperty("images").EnumerateArray().Select(item => item.GetString()!).ToArray();
+            if (images.Length == 0)
+                throw new InvalidOperationException("검증 데이터에 이미지가 없습니다.");
+            await RunAsync(images);
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
     internal async Task RunAsync(string[] images)
     {
         if (workspace is null || !workspace.CanEdit)
@@ -141,6 +182,7 @@ public partial class ReviewPage : UserControl
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
                 segment_review = new { min_area = minArea, min_score = minScore, capture_masks = true },
+                sam2 = new { grid = sam2Grid, min_score = sam2MinScore, max_area_percent = sam2MaxArea },
             }, "이미지 추론 중");
             archived = false;
             runId = job.Id;
@@ -191,6 +233,46 @@ public partial class ReviewPage : UserControl
             panel.Children.Add(box);
             return box;
         }
+    }
+
+    private void OpenSam2Settings(object sender, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        var grid = Add("격자 N×N (1–32)", sam2Grid);
+        var score = Add("최소 마스크 점수 (0–1)", sam2MinScore);
+        var area = Add("최대 후보 면적 (%)", sam2MaxArea);
+        var note = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
+        var apply = new Button { Content = "적용", IsDefault = true };
+        panel.Children.Add(note);
+        panel.Children.Add(apply);
+        var dialog = new Window { Title = "SAM2 체크포인트 자동 분할", Owner = Window.GetWindow(this), Content = panel,
+            Width = 390, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        apply.Click += (_, _) =>
+        {
+            if (!int.TryParse(grid.Text, CultureInfo.InvariantCulture, out var n) || n is < 1 or > 32 ||
+                !Parse(score, out var minimum) || minimum is < 0 or > 1 ||
+                !Parse(area, out var maximum) || maximum is <= 0 or > 100)
+            {
+                note.Text = "격자 1–32, 점수 0–1, 면적 0 초과 100 이하로 입력하세요.";
+                return;
+            }
+            sam2Grid = n;
+            sam2MinScore = minimum;
+            sam2MaxArea = maximum;
+            dialog.DialogResult = true;
+        };
+        dialog.ShowDialog();
+
+        TextBox Add(string label, double value)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 0) });
+            var box = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture) };
+            panel.Children.Add(box);
+            return box;
+        }
+
+        static bool Parse(TextBox box, out double value) =>
+            double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
     }
 
     internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
@@ -259,6 +341,33 @@ public partial class ReviewPage : UserControl
             new InferenceCompareWindow(workspace, attachedProject) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
+    private async void OpenJobs(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null)
+            return;
+        var dialog = new JobStorageWindow(workspace, attachedProject) { Owner = Window.GetWindow(this) };
+        dialog.ShowDialog();
+        if (dialog.InferenceId.Length > 0)
+        {
+            archived = false;
+            runId = dialog.InferenceId;
+            await ResetReviewAsync();
+        }
+        else if (!archived && dialog.DeletedJobs.Contains(runId))
+        {
+            runId = "";
+            pageRevision++;
+            imageRevision++;
+            Rows.ItemsSource = TileImages.ItemsSource = null;
+            originalImage = truthImage = null;
+            RefreshSource();
+            Result.Source = null;
+            Note.Text = "작업 기록과 미리보기를 삭제했습니다.";
+            Metrics.Text = "";
+            Regions.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private async Task ResetReviewAsync()
     {
         populating = true;
@@ -276,6 +385,31 @@ public partial class ReviewPage : UserControl
     private async void Previous(object sender, RoutedEventArgs e) { if (offset > 0) { offset -= PerPage; await LoadPageAsync(); } }
     private async void Next(object sender, RoutedEventArgs e) { if (offset + PerPage < count) { offset += PerPage; await LoadPageAsync(); } }
 
+    private async void ChangeView(object sender, RoutedEventArgs e) => await UpdateViewAsync();
+
+    private async Task UpdateViewAsync()
+    {
+        bool tiles = GridMode.IsChecked == true;
+        DetailImages.Visibility = tiles ? Visibility.Collapsed : Visibility.Visible;
+        TileImages.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
+        if (tiles)
+            await LoadPageAsync();
+        else
+            await LoadImageAsync();
+    }
+
+    private async void OpenTile(object sender, SelectionChangedEventArgs e)
+    {
+        if (populating || TileImages.SelectedItem is not Row row)
+            return;
+        populating = true;
+        Rows.SelectedItem = row;
+        TileImages.SelectedIndex = -1;
+        populating = false;
+        GridMode.IsChecked = false;
+        await UpdateViewAsync();
+    }
+
     private async Task LoadPageAsync()
     {
         if (workspace is null || runId.Length == 0)
@@ -289,6 +423,7 @@ public partial class ReviewPage : UserControl
                 class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
                 threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
                 segment_rules = rulesEdited ? new { min_area = minArea, min_score = minScore } : null,
+                thumbnails = GridMode.IsChecked == true,
             });
             if (revision != pageRevision)
                 return;
@@ -302,19 +437,27 @@ public partial class ReviewPage : UserControl
                     Classes.SelectedIndex = Decisions.SelectedIndex = 0;
                 }
                 count = page.GetProperty("filtered_total").GetInt32();
-                Rows.ItemsSource = page.GetProperty("results").EnumerateArray().Select(row =>
+                var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
-                            Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000)).ToArray();
+                            Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
+                            Decode(Text(row, "thumbnail_png")))).ToArray();
+                Rows.ItemsSource = rows;
+                TileImages.ItemsSource = rows;
                 Rows.SelectedIndex = 0;
                 Note.Text = $"{(count == 0 ? 0 : offset + 1)}–{Math.Min(offset + PerPage, count)} / {count}장";
             }
             finally { populating = false; }
-            await LoadImageAsync();
+            if (GridMode.IsChecked != true)
+                await LoadImageAsync();
         }
         catch (Exception error) { Note.Text = error.Message; }
     }
 
-    private async void ShowRow(object sender, SelectionChangedEventArgs e) { if (!populating) await LoadImageAsync(); }
+    private async void ShowRow(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating && GridMode.IsChecked != true)
+            await LoadImageAsync();
+    }
     private async void RefreshImage(object sender, RoutedEventArgs e) => await LoadImageAsync();
     private async void SelectRegion(object sender, SelectionChangedEventArgs e)
     {

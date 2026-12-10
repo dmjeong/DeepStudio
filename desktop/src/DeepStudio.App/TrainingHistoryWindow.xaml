@@ -2,10 +2,11 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="DeepStudio · 학습 기록" Width="980" Height="710" MinWidth="730" MinHeight="530" WindowStartupLocation="CenterOwner">
     <Grid Margin="16">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="150"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="132"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" x:Name="Tracking" Content="MLflow 열기" Click="OpenTracking" Margin="6,0"/>
             <Button DockPanel.Dock="Right" x:Name="Csv" Content="Best CSV 열기" Click="OpenCsv" IsEnabled="False" Margin="6,0"/>
+            <Button DockPanel.Dock="Right" x:Name="EpochCsv" Content="전체 에폭 CSV 저장" Click="SaveEpochCsv" IsEnabled="False" Margin="6,0"/>
             <TextBlock Text="학습 기록" Style="{StaticResource Heading}"/>
         </DockPanel>
         <DataGrid Grid.Row="1" x:Name="Runs" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionChanged="SelectRun">
@@ -17,25 +18,72 @@
                 <DataGridTextColumn Header="Best 지표" Binding="{Binding Metric}" Width="*"/>
             </DataGrid.Columns>
         </DataGrid>
-        <TabControl Grid.Row="2" Margin="0,8">
+        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+            <WrapPanel>
+                <TextBlock Text="실행 A는 위 표에서 선택" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <TextBlock Text="비교할 실행 B" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <ComboBox x:Name="OtherRun" MinWidth="280" DisplayMemberPath="Label" SelectionChanged="SelectRun"/>
+            </WrapPanel>
+            <TextBlock x:Name="Summary" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{StaticResource TextSecondary}"/>
+        </StackPanel>
+        <TabControl Grid.Row="3" Margin="0,8">
             <TabItem Header="학습 곡선">
-                <DockPanel Margin="12">
-                    <WrapPanel DockPanel.Dock="Top">
-                        <ComboBox x:Name="Metrics" Width="180" SelectionChanged="SelectMetric"/>
-                        <TextBlock Margin="12,0" Foreground="{StaticResource TextSecondary}" Text="가로축 · 관측한 에폭"/>
+                <Grid Margin="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="*" MinHeight="65"/></Grid.RowDefinitions>
+                    <WrapPanel>
+                        <ComboBox x:Name="Metrics" Width="200" SelectionChanged="SelectMetric"/>
+                        <TextBlock x:Name="Legend" Margin="12,0" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}"/>
                     </WrapPanel>
-                    <Viewbox Stretch="Fill">
+                    <Viewbox Grid.Row="1" Stretch="Fill">
                         <Canvas x:Name="Chart" Width="660" Height="180" Background="White" ClipToBounds="True"/>
                     </Viewbox>
-                </DockPanel>
+                    <DataGrid Grid.Row="2" x:Name="EpochValues" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="에폭" Binding="{Binding Epoch}" Width="90"/>
+                            <DataGridTextColumn x:Name="ColumnA" Header="A" Binding="{Binding A}" Width="*"/>
+                            <DataGridTextColumn x:Name="ColumnTrainA" Header="A · 학습" Binding="{Binding TrainA}" Width="*"/>
+                            <DataGridTextColumn x:Name="ColumnB" Header="B" Binding="{Binding B}" Width="*"/>
+                            <DataGridTextColumn x:Name="ColumnTrainB" Header="B · 학습" Binding="{Binding TrainB}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
             </TabItem>
             <TabItem Header="Best 클래스 지표">
-                <TextBox x:Name="ClassMetrics" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                <DataGrid x:Name="ClassMetrics" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="지표" Binding="{Binding Label}" Width="3*"/>
+                        <DataGridTextColumn Header="A" Binding="{Binding A}" Width="*"/>
+                        <DataGridTextColumn x:Name="ScoreB" Header="B" Binding="{Binding B}" Width="*"/>
+                        <DataGridTextColumn x:Name="ScoreDelta" Header="B − A" Binding="{Binding Delta}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
             </TabItem>
-            <TabItem Header="실제 설정·레이어 관찰">
-                <TextBox x:Name="Configuration" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+            <TabItem Header="학습 설정">
+                <DockPanel Margin="8">
+                    <CheckBox DockPanel.Dock="Top" x:Name="OnlyChanged" Content="서로 다른 설정만 표시" IsChecked="True"
+                              Checked="FilterSettings" Unchecked="FilterSettings" Margin="0,0,0,6"/>
+                    <DataGrid x:Name="Configuration" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="설정" Binding="{Binding Label}" Width="2*"/>
+                            <DataGridTextColumn Header="A" Binding="{Binding A}" Width="2*"/>
+                            <DataGridTextColumn x:Name="ConfigurationB" Header="B" Binding="{Binding B}" Width="2*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="실행 기록·레이어 관찰">
+                <TextBox x:Name="RawConfiguration" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+            </TabItem>
+            <TabItem Header="실행 로그">
+                <DockPanel Margin="8">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button x:Name="JournalA" Content="A 로그 폴더 열기" Click="OpenJournal" Tag="A" Margin="0,0,6,0"/>
+                        <Button x:Name="JournalB" Content="B 로그 폴더 열기" Click="OpenJournal" Tag="B"/>
+                    </WrapPanel>
+                    <TextBox x:Name="JournalText" IsReadOnly="True" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+                </DockPanel>
             </TabItem>
         </TabControl>
-        <TextBlock Grid.Row="3" x:Name="Note" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
+        <TextBlock Grid.Row="4" x:Name="Note" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
     </Grid>
 </Window>

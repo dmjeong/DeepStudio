@@ -3,6 +3,8 @@
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="190"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel>
+            <Button DockPanel.Dock="Right" Content="규칙 기반 불량 생성" Click="OpenRuleGeneration" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
+            <Button DockPanel.Dock="Right" Content="확산 생성 스튜디오" Click="OpenDiffusion" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
             <Button DockPanel.Dock="Right" Content="학습형 불량 생성" Click="OpenLearned" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
             <Button DockPanel.Dock="Right" Content="정답 참조 합성" Click="OpenReference" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
             <TextBlock Text="프로젝트 클래스 생성" Style="{StaticResource Heading}"/>

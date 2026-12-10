@@ -435,12 +435,32 @@ class MaskDocument:
 
     def locked_pixels(self):
         """Return the existing locked owners in original-image coordinates."""
-        keys = [key for key, properties in self.objects.items() if properties.get("locked")]
+        return self._owners_with_flag("locked")
+
+    def hidden_pixels(self):
+        """Return owners hidden in an overlay, separate from training pixels."""
+        return self._owners_with_flag("hidden")
+
+    def _owners_with_flag(self, flag):
+        keys = [key for key, properties in self.objects.items() if properties.get(flag)]
         if not keys:
             return None
         self._ensure_cache()
         owners = {self.representative(key) for key in keys} - {-1}
         return np.isin(self._owners, list(owners)) if owners else None
+
+    def annotation_objects(self):
+        """Stable objects exposed by the Qt segmentation workspace."""
+        seen = set()
+        for i, item in enumerate(self.shapes):
+            key = self.key(i)
+            if item.get("operation") == "erase" or item["class_id"] == 0 or key in seen:
+                continue
+            seen.add(key)
+            yield {"id": key, "class_id": item["class_id"], **self.objects.get(key, {})}
+        for class_id in self.base_classes_left():
+            key = f"base:{class_id}"
+            yield {"id": key, "class_id": class_id, **self.objects.get(key, {})}
 
     def owner_at(self, x, y):
         self._ensure_cache()

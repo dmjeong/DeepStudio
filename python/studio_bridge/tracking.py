@@ -8,10 +8,20 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
+from core.best_metrics import metric_label
 from core.project import ProjectManager
-from core.training_journal import analysis_history
+from core.run_analysis import (
+    best_results, epoch_series, evaluation_scope, export_epoch_csv,
+    history_summary, recorded_series, result_label, run_settings, value_text,
+)
+from core.training_journal import analysis_history, recent_messages
+from core.training_progress import run_model_name
 from webapp.storage import read_json
 from webapp import ROOT
+
+
+def _key(run):
+    return run.config_snapshot.get("job_id") or "", run.run_id
 
 
 def history(project):
@@ -21,9 +31,65 @@ def history(project):
         record = asdict(run)
         location = archives.get((run.config_snapshot.get("job_id"), run.run_id))
         csv = Path(run.checkpoint_path).parent / "best_result.csv" if run.checkpoint_path else None
-        rows.append({**record, "journal_path": str(location) if location else None,
+        rows.append({**record, "job_id": _key(run)[0], "model_name": run_model_name(run),
+                     "journal_path": str(location) if location else None,
                      "best_csv": str(csv) if csv and csv.is_file() else None})
     return {"runs": rows, "issues": issues}
+
+
+def history_analysis(project, selected):
+    if not isinstance(selected, list) or not 1 <= len(selected) <= 2:
+        raise ValueError("비교할 실행을 한 개 또는 두 개 선택하세요.")
+    tracks, archives, issues = analysis_history(project)
+    by_key = {_key(run): run for run in tracks}
+    runs = []
+    for row in selected:
+        if (not isinstance(row, dict) or set(row) != {"job_id", "run_id"}
+                or not all(isinstance(value, str) for value in row.values())):
+            raise ValueError("실행 ID 형식이 올바르지 않습니다.")
+        run = by_key.get((row["job_id"], row["run_id"]))
+        if run is None or run in runs:
+            raise ValueError("이 프로젝트에 있는 서로 다른 실행을 선택하세요.")
+        runs.append(run)
+
+    comparison, scores, settings, labels = [], [], [], {}
+    for run in runs:
+        directory = archives.get((run.config_snapshot.get("job_id"), run.run_id))
+        try:
+            series = recorded_series(run, directory)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            series = epoch_series(run)
+            issues.append(f"{run.run_id} 클래스별 기록 읽기 오류: {exc}")
+        try:
+            messages = recent_messages(directory) if directory is not None else "이 실행의 원문 로그가 없습니다."
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            messages = f"로그를 읽을 수 없습니다. {exc}"
+        labels.update({metric: metric_label(metric, project.task) for metric in series})
+        comparison.append({"summary": history_summary(run, series), "scope": evaluation_scope(run, project.task),
+                           "series": {metric: sorted(points.items()) for metric, points in series.items()},
+                           "best_epoch": run.best_epoch, "messages": messages})
+        scores.append(best_results(run, project.task))
+        settings.append(run_settings(run))
+
+    score_rows = []
+    for key in sorted(set().union(*(value.keys() for value in scores))):
+        values = [value.get(key) for value in scores]
+        delta = values[1] - values[0] if len(values) == 2 and all(type(value) in (int, float) for value in values) else None
+        score_rows.append({"label": result_label(key, project.task), "values": list(map(value_text, values)),
+                           "delta": value_text(delta)})
+    setting_rows = []
+    for key in sorted(set().union(*(value.keys() for value in settings))):
+        same = len(settings) == 2 and all(key in value for value in settings) and settings[0][key] == settings[1][key]
+        setting_rows.append({"label": key, "same": same,
+                             "values": [value_text(value[key]) if key in value else "미기록" for value in settings]})
+    return {"comparison": comparison, "score_rows": score_rows, "setting_rows": setting_rows,
+            "metric_labels": labels, "issues": issues}
+
+
+def save_history_csv(project, path):
+    tracks, archives, _ = analysis_history(project)
+    export_epoch_csv(path, list(reversed(tracks)), archives)
+    return {"path": path, "runs": len(tracks)}
 
 
 class TrackingViewer:

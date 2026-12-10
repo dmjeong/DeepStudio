@@ -1,0 +1,155 @@
+name: WPF real model acceptance
+
+on:
+  push:
+    branches: [wpf]
+    paths:
+      - ".github/workflows/wpf-model-matrix.yml"
+      - "gui/**"
+      - "python/**"
+      - "webapp/**"
+      - "tools/verify_wpf_models.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  QT_QPA_PLATFORM: offscreen
+  HF_HUB_OFFLINE: "1"
+  SAM2_BUILD_CUDA: "0"
+  OMP_NUM_THREADS: "2"
+  ORT_DISABLE_TELEMETRY: "1"
+
+jobs:
+  model-acceptance:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: standard-1
+            group: standard
+            partitions: 4
+            partition: 0
+          - name: standard-2
+            group: standard
+            partitions: 4
+            partition: 1
+          - name: standard-3
+            group: standard
+            partitions: 4
+            partition: 2
+          - name: standard-4
+            group: standard
+            partitions: 4
+            partition: 3
+          - name: anomaly
+            group: anomaly
+            partitions: 1
+            partition: 0
+            assets: resnet18,wide_resnet50_2,dinov2_vits14
+          - name: sam2
+            group: sam2
+            partitions: 2
+            partition: 0
+            assets: sam2_hiera_tiny,sam2_hiera_base_plus
+          - name: sam2-large
+            group: sam2
+            partitions: 2
+            partition: 1
+            assets: sam2_hiera_small,sam2_hiera_large
+          - name: large
+            group: large
+            partitions: 1
+            partition: 0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - name: Isolate all model downloads and fixtures
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP "dvs-acceptance"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Value @(
+            "DVS_BUILTIN_ASSETS_DIR=$scratch/assets"
+            "DVS_USER_WEIGHTS_DIR=$scratch/user-weights"
+            "HF_HOME=$scratch/hf"
+            "TORCH_HOME=$scratch/torch"
+          )
+      - name: Install the Windows CPU engine
+        shell: pwsh
+        run: |
+          python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -r desktop/installer/requirements-cpu.txt
+      - name: Install official SAM2 runtime
+        if: matrix.group == 'sam2'
+        shell: pwsh
+        run: |
+          python -m pip install setuptools wheel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --no-build-isolation -r gui/requirements-upstream-models.txt
+      - name: Prepare pinned verification assets
+        if: matrix.assets != ''
+        env:
+          MATRIX_ASSETS: ${{ matrix.assets }}
+        run: python python/prepare_builtin_assets.py --output "$env:DVS_BUILTIN_ASSETS_DIR" --only "$env:MATRIX_ASSETS" --strict
+      - name: Train, infer, export, and run the exported ONNX graph
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/dvs-acceptance/scratch" | Out-Null
+          python tools/verify_wpf_models.py --group ${{ matrix.group }} --partitions ${{ matrix.partitions }} --partition ${{ matrix.partition }} --threads 2 --timeout 900 --scratch "$env:RUNNER_TEMP/dvs-acceptance/scratch" --report model-acceptance.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wpf-model-${{ matrix.name }}
+          path: model-acceptance.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove verification images, checkpoints, and weight downloads
+        if: always()
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP "dvs-acceptance"
+          if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+
+  model-coverage:
+    needs: model-acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wpf-model-*
+          path: model-acceptance
+      - name: Require a complete record for every catalog model
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          import json
+          import os
+          from pathlib import Path
+
+          catalog = json.loads(Path("packaging/windows/models/default-model-catalog.json").read_text(encoding="utf-8"))
+          expected = Counter(row["model_id"] for row in catalog["models"])
+          results = [row for path in Path("model-acceptance").rglob("model-acceptance.json")
+                     for row in json.loads(path.read_text(encoding="utf-8"))["models"]]
+          recorded = Counter(row["model_id"] for row in results)
+          if expected != recorded:
+              raise SystemExit(f"Missing or duplicate records: missing={expected - recorded}, extra={recorded - expected}")
+          stages = ("train", "checkpoint_inference", "export", "onnx_inference")
+          failures = [row["model_id"] for row in results
+                      if any(row.get(stage, {}).get("status") != "passed" for stage in stages)]
+          if failures:
+              raise SystemExit(f"Model stages failed: {failures}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"All {len(results)} catalog models passed real training, checkpoint inference, "
+                            "FP32 export, and ONNX Runtime inference on Windows CPU.\n")
+          PY

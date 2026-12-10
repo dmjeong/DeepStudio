@@ -3,7 +3,8 @@ from pathlib import Path
 from PIL import Image
 import pytest
 
-from core.dataset_editor import edit_dataset
+from core.annotation_tools import AnnotationDraftStore, fingerprint
+from core.dataset_editor import edit_dataset, encode_annotations
 from core.project import ProjectManager
 from studio_bridge.annotations import list_images
 from studio_bridge.boxes import open_boxes, save_boxes
@@ -13,7 +14,8 @@ from studio_bridge.boxes import open_boxes, save_boxes
     ("detect", [.5, .45, .3, .4]),
     ("obb", [.3, .2, .7, .3, .6, .6, .2, .5]),
 ])
-def test_wpf_box_edits_keep_source_dimensions_revision_and_split(tmp_path, task, coordinates):
+def test_wpf_box_edits_keep_source_dimensions_revision_and_split(tmp_path, monkeypatch, task, coordinates):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-settings"))
     project = ProjectManager.create_new("검사 작업", task, str(tmp_path / "프로젝트"), ["기판", "흠집"])
     ProjectManager.save(project)
     external = tmp_path / "비정사각 검사 영상.png"
@@ -36,12 +38,22 @@ def test_wpf_box_edits_keep_source_dimensions_revision_and_split(tmp_path, task,
         save_boxes(project, image, "train", saved["revision"],
                    [{"class_id": 3, "coordinates": coordinates}])
     assert open_boxes(project, image, "train")["annotations"] == annotations
+    baseline = fingerprint(encode_annotations(annotations).decode("utf-8"))
+    store = AnnotationDraftStore()
+    store.save(image, task, baseline, {"items": annotations, "ids": ["box-1"], "objects": {"box-1": {"locked": True}}},
+               names=project.data.class_names, state="saved", label_revision=saved["revision"])
+    reviewed = save_boxes(project, image, "train", saved["revision"], annotations, reviewed=True)
+    assert reviewed["reviewed"] and open_boxes(project, image, "train")["reviewed"]
+    assert list_images(project, "train", 0, 200, annotation="reviewed")["total"] == 1
+    qt_state = store.load(image, task, baseline, project.data.class_names)
+    assert qt_state["reviewed"] and qt_state["payload"]["objects"]["box-1"]["locked"]
 
     edit_dataset(project, "move", [image], split="train", target_split="val")
     assert not image.exists()
     validation = list_images(project, "val", 0, 200)
     moved = Path(validation["images"][0]["path"])
     assert validation["images"][0]["annotated"] and open_boxes(project, moved, "val")["annotations"] == annotations
+    assert not validation["images"][0]["reviewed"]
     annotated = open_boxes(project, moved, "val")
     save_boxes(project, moved, "val", annotated["revision"], [])
     assert open_boxes(project, moved, "val")["annotations"] == []

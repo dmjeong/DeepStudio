@@ -88,11 +88,16 @@ class DeployedInference:
                 from core.segment_defects import judge, summary_text
 
                 mask, defects = prediction
+                if cfg["backend"] == "sam2":
+                    from core.sam2_automatic import mask_class_names
+
+                    details["class_names"] = mask_class_names(cfg.get("foreground_label"))
                 details.update(defects)
                 x, y, right, bottom = center_crop_box(original.shape[1::-1], self.input_region["center_crop"])
                 region = original[y:bottom, x:right]
                 labels = segmentation_labels(mask, region.shape[1], region.shape[0])
-                painted, counts = segmentation_preview(mask, region, cfg["num_classes"], class_names=details["class_names"],
+                num_classes = 2 if cfg["backend"] == "sam2" else cfg["num_classes"]
+                painted, counts = segmentation_preview(mask, region, num_classes, class_names=details["class_names"],
                                                         details_out=details, labels=labels)
                 overlay = original.copy()
                 overlay[y:bottom, x:right] = painted

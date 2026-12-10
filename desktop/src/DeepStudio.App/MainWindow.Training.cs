@@ -43,6 +43,7 @@ public partial class MainWindow
                 return;
             updatingTraining = true;
             trainingProject = path;
+            TrainingAdvice.Visibility = workspace.DatasetTask == "segment" ? Visibility.Visible : Visibility.Collapsed;
             if (modelId is null)
             {
                 TrainingModel.ItemsSource = data.GetProperty("models").EnumerateArray()
@@ -119,7 +120,7 @@ public partial class MainWindow
         var mode = TrainingMode.SelectedItem as ModeOption;
         TrainingHelp.Text = mode?.Help ?? "이 프로젝트에서 사용할 학습 모드를 확인하세요.";
         if (mode is not null && mode.MissingAsset.Length != 0)
-            TrainingHelp.Text += $" 사전학습 파일 필요 · {mode.MissingAsset}";
+            TrainingHelp.Text += $" 사전학습 파일이 없으면 학습을 시작할 때 자동으로 받습니다 · {mode.MissingAsset}";
         OriginalSize.IsEnabled = mode is not null && Enabled(mode.Capabilities, "original_size_training");
         PatchTraining.IsEnabled = mode is not null && Enabled(mode.Capabilities, "patch_training");
         SizeInput.IsEnabled = OriginalSize.IsChecked != true || !OriginalSize.IsEnabled;
@@ -139,6 +140,98 @@ public partial class MainWindow
         if (PatchTraining.IsChecked == true)
             OriginalSize.IsChecked = false;
         ApplyMode();
+    }
+
+    private async void OpenTrainingAdvice(object sender, RoutedEventArgs e)
+    {
+        if (workspace.DatasetTask != "segment" || recipeDefaults.ValueKind != JsonValueKind.Object ||
+            TrainingModel.SelectedItem is not ModelOption model || TrainingMode.SelectedItem is not ModeOption mode)
+            return;
+        try
+        {
+            if (Dataset.IsDirty)
+                await Dataset.SaveAnnotationAsync();
+            if (Dataset.IsDirty)
+                return;
+            if (!int.TryParse(SizeInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) || size < 1)
+                throw new InvalidOperationException("입력 크기를 양의 정수로 입력하세요.");
+
+            var draft = new Dictionary<string, object?>
+            {
+                ["model_id"] = model.Id, ["training_mode"] = mode.Id, ["input_size"] = size,
+                ["patch_training"] = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
+                ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
+            };
+            foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss", "patchcore_crop_enabled",
+                                        "patchcore_crop_width", "patchcore_crop_height" })
+                if (recipeOverrides.TryGetValue(key, out var value))
+                    draft[key] = value;
+                else if (recipeDefaults.TryGetProperty(key, out var fallback))
+                    draft[key] = fallback;
+
+            var job = await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "training_advice", project_path = workspace.ProjectPath, draft
+            }, "데이터셋 결함 크기 분석 중");
+            if (job.Status == "cancelled")
+                return;
+            if (!Enabled(job.Output, "ok"))
+            {
+                MessageBox.Show(this, Get(job.Output, "message"), "데이터에 맞게 자동 설정");
+                return;
+            }
+
+            var dialog = new TrainingAdviceWindow(job.Output, TrainingModel.ItemsSource is ModelOption[] models
+                ? models.ToDictionary(item => item.Id, item => item.Name) : new Dictionary<string, string>()) { Owner = this };
+            if (dialog.ShowDialog() != true)
+                return;
+            await ApplyTrainingAdvice(dialog.Selection, model, mode);
+        }
+        catch (Exception error) { TrainingHelp.Text = error.Message; }
+    }
+
+    private async Task ApplyTrainingAdvice(IReadOnlyDictionary<string, JsonElement> values, ModelOption model, ModeOption mode)
+    {
+        var previous = new { Epochs = EpochsInput.Text, Batch = BatchInput.Text, Size = SizeInput.Text,
+            Channel = ChannelInput.SelectedItem, Device = DeviceInput.SelectedValue, Amp = AmpInput.IsChecked,
+            Original = OriginalSize.IsChecked, Patch = PatchTraining.IsChecked, Checkpoint = CheckpointInput.Text,
+            Teacher = TeacherInput.Text, Recipe = recipeOverrides };
+        if (values.TryGetValue("model_id", out var id) && id.GetString() is { } modelId && modelId != model.Id)
+        {
+            if (TrainingModel.ItemsSource is not ModelOption[] models || !models.Any(item => item.Id == modelId))
+                throw new InvalidOperationException("추천 모델을 현재 프로젝트에서 선택할 수 없습니다.");
+            updatingTraining = true;
+            try { TrainingModel.SelectedValue = modelId; }
+            finally { updatingTraining = false; }
+            await RefreshTrainingFormAsync(modelId);
+        }
+        var targetMode = values.TryGetValue("training_mode", out var selectedMode) ? selectedMode.GetString() : mode.Id;
+        if (TrainingMode.ItemsSource is ModeOption[] modes && modes.Any(item => item.Id == targetMode))
+            TrainingMode.SelectedValue = targetMode;
+
+        EpochsInput.Text = previous.Epochs;
+        BatchInput.Text = previous.Batch;
+        SizeInput.Text = values.TryGetValue("input_size", out var size) ? size.ToString() : previous.Size;
+        if (ChannelInput.Items.Contains(previous.Channel))
+            ChannelInput.SelectedItem = previous.Channel;
+        DeviceInput.SelectedValue = previous.Device;
+        AmpInput.IsChecked = previous.Amp;
+        CheckpointInput.Text = previous.Checkpoint;
+        TeacherInput.Text = previous.Teacher;
+        OriginalSize.IsChecked = previous.Original;
+        PatchTraining.IsChecked = previous.Patch;
+        if (values.TryGetValue("patch_training", out var patch))
+        {
+            PatchTraining.IsChecked = patch.GetBoolean();
+            if (PatchTraining.IsChecked == true)
+                OriginalSize.IsChecked = false;
+        }
+        recipeOverrides = previous.Recipe;
+        foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss" })
+            if (values.TryGetValue(key, out var value))
+                recipeOverrides[key] = value;
+        ApplyMode();
+        TrainingHelp.Text += $" 자동 설정 {values.Count}개를 적용했습니다.";
     }
 
     private void OpenRecipe(object sender, RoutedEventArgs e)

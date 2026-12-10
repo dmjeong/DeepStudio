@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 
 namespace DeepStudio.App;
 
@@ -15,7 +14,7 @@ public partial class DatasetPage
     private void OpenAnnotationAssist(object sender, RoutedEventArgs e)
     {
         if (workspace is null || loading || WorkspaceBusy() || stroking || polygonPoints.Count != 0 ||
-            mask is not { } editor || loadedImage is not { } image || ImageSource.Source is not BitmapSource original)
+            mask is not { } editor || loadedImage is not { } image || originalPhoto is not { } original)
             return;
         if (Classes.SelectedItem is not Label label)
         {

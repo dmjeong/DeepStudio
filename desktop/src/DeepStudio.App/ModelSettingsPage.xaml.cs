@@ -109,6 +109,12 @@ public partial class ModelSettingsPage : UserControl
             await UpdateWeightAsync(selected, "verify", null);
     }
 
+    private async void PrepareWeight(object sender, RoutedEventArgs e)
+    {
+        if (WeightRows.SelectedItem is WeightRow selected && selected.Source.Length != 0)
+            await UpdateWeightAsync(selected, "weights_prepare", null);
+    }
+
     private async void ImportWeight(object sender, RoutedEventArgs e)
     {
         if (WeightRows.SelectedItem is not WeightRow selected || workspace?.CanEdit != true || loading)
@@ -130,7 +136,7 @@ public partial class ModelSettingsPage : UserControl
         {
             var result = await workspace.RunWorkspaceJobAsync(
                 new { kind = "model_settings_job", action, path, asset_id = selected.Id },
-                "사전학습 가중치 확인 중");
+                action == "weights_prepare" ? "공식 사전학습 가중치 준비 중" : "사전학습 가중치 확인 중");
             var updated = ReadWeight(result.Output.GetProperty("assets")[0]);
             int index = weights.IndexOf(selected);
             if (index >= 0)

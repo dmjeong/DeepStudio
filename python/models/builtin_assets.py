@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 
 
 ASSET_FILES = {
@@ -354,32 +355,61 @@ def asset_status(model_id: str) -> tuple[str, Path | None, str]:
         return "invalid", None, str(exc)
 
 
+def _write_manifest(root: Path, files: dict) -> None:
+    """Publish only complete manifest contents, including on Windows."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
+                                         prefix=".manifest-", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump({"schema_version": 1, "files": files}, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, root / "manifest.json")
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def import_asset(model_id: str, source: str | Path) -> Path:
     """사용자가 직접 받은 파일을 검증해 사용자 가중치 폴더에 넣고 해시를 기록한다.
 
     파일 이름은 달라도 된다(브라우저가 '(1)'을 붙이는 경우). torchvision 파일은 해시 앞자리를 확인한다.
     """
+    from filelock import FileLock
+
     relative = ASSET_FILES[model_id]
     source = Path(source).expanduser().resolve()
     if not source.is_file() or source.stat().st_size <= 0:
         raise ValueError(f"가져올 파일이 없습니다: {source}")
     root = user_asset_root()
     target = root / relative
-    _check_file(source, Path(relative).name)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(target.name + ".importing")
-    shutil.copyfile(source, temporary)
-    digest = _sha256(temporary)
-    os.replace(temporary, target)
-    manifest = root / "manifest.json"
-    try:
-        value = json.loads(manifest.read_text(encoding="utf-8"))
-        files = value.get("files") if isinstance(value, dict) else None
-        files = files if isinstance(files, dict) else {}
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        files = {}
-    files[relative] = {"sha256": digest, "bytes": target.stat().st_size}
-    manifest.write_text(json.dumps({"schema_version": 1, "files": files}, indent=2) + "\n", encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix=".import-", dir=target.parent) as directory:
+        temporary = Path(directory) / target.name
+        shutil.copyfile(source, temporary)
+        _check_file(temporary, target.name)
+        entry = {"sha256": _sha256(temporary), "bytes": temporary.stat().st_size}
+        with FileLock(root / ".manifest.lock", timeout=15):
+            manifest = root / "manifest.json"
+            try:
+                files = dict(_manifest(root)["files"]) if manifest.exists() else {}
+            except (OSError, UnicodeError, RuntimeError, ValueError):
+                files = {}
+            files[relative] = entry
+            backup = temporary.with_suffix(".previous")
+            if target.is_file():
+                os.replace(target, backup)
+            try:
+                os.replace(temporary, target)
+                _write_manifest(root, files)
+            except OSError:
+                if backup.exists():
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
+                raise
     return target.resolve()
 
 

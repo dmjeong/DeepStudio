@@ -55,4 +55,43 @@ var batch = new BoxEditing([oriented]);
 Require(batch.AddCopies(copies) && batch.Rows.Length == 4 && batch.Rows[0] == oriented, "One edit adds all grid copies");
 Require(batch.Undo() && batch.Rows.Length == 1 && !batch.CanUndo && batch.Redo() && batch.Rows.Length == 4,
     "The grid has one undo/redo transaction");
+
+static bool Near(GridPoint a, GridPoint b) => (a - b).Length < 1e-8;
+
+GridPoint origin = new(30, 30), columnEnd = new(120, 55), rowEnd = new(48, 155), far = new(106, 145);
+var slanted = AnchoredGrid.Create(3, 3, origin, columnEnd, rowEnd);
+Require(Near(slanted[0].Center, origin) && Near(slanted[2].Center, columnEnd) &&
+    Near(slanted[6].Center, rowEnd) && Near(slanted[8].Center, columnEnd + rowEnd - origin),
+    "Three pixel anchors preserve slanted row and column directions.");
+var perspective = AnchoredGrid.Create(3, 3, origin, columnEnd, rowEnd, far);
+Require(Near(perspective[0].Center, origin) && Near(perspective[2].Center, columnEnd) &&
+    Near(perspective[6].Center, rowEnd) && Near(perspective[8].Center, far) &&
+    !Near(perspective[4].Center, slanted[4].Center), "The fourth corner controls the perspective interior.");
+GridPoint source = new(36, 39);
+Require(Near(perspective[4].InverseMap(perspective[4].Map(source, origin), origin), source),
+    "Perspective footprint coordinates round-trip in the original pixel space.");
+var singleColumn = AnchoredGrid.Create(2, 1, origin, origin, rowEnd);
+Require(Near(singleColumn[1].Center, rowEnd) &&
+    Math.Abs(GridPoint.Cross(singleColumn[1].Right, singleColumn[1].Down) - 1) < 1e-8,
+    "A one-column grid keeps a unit perpendicular footprint axis.");
+try
+{
+    AnchoredGrid.Create(2, 2, origin, columnEnd, rowEnd, new(25, 25));
+    throw new InvalidOperationException("Crossed perspective anchors must be rejected.");
+}
+catch (ArgumentException) { }
+
+var anchored = BoxLabel.Rectangle(1, new(22 / width, 22 / height), new(38 / width, 38 / height));
+var anchoredSeed = anchored.AnchoredCopy(perspective[0], origin, (int)width, (int)height, 2)
+    ?? throw new InvalidOperationException("Expected valid seed.");
+var anchoredCopy = anchored.AnchoredCopy(perspective[4], origin, (int)width, (int)height, 1)
+    ?? throw new InvalidOperationException("Expected valid perspective copy.");
+var outside = perspective[2] with { Center = new(width, 30) };
+Require(anchored.AnchoredCopy(outside, origin, (int)width, (int)height, 1) is null,
+    "A perspective box extending beyond an image edge must be skipped.");
+var anchoredBatch = new BoxEditing([anchored]);
+Require(anchoredBatch.ApplyGrid(0, true, [anchoredSeed, anchoredCopy]) &&
+    anchoredBatch.Rows[0].ClassId == 2 && anchoredBatch.Rows.Length == 2 &&
+    anchoredBatch.Undo() && anchoredBatch.Rows[0] == anchored && anchoredBatch.Rows.Length == 1 &&
+    anchoredBatch.Redo() && anchoredBatch.Rows.Length == 2, "The anchored grid commits and restores its replacement and copies together.");
 Console.WriteLine("Axis-aligned and oriented box geometry and edit history passed.");

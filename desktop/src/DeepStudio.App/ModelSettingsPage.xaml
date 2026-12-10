@@ -43,6 +43,8 @@
                         <TextBlock x:Name="SelectedWeightLabel" TextWrapping="Wrap" />
                         <WrapPanel Margin="0,6,0,0">
                             <Button Content="선택 파일 확인" Click="VerifyWeight" Margin="0,0,8,0" />
+                            <Button Content="공식 가중치 받기" Click="PrepareWeight" Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="PrepareModelWeights" />
                             <Button Content="가중치 가져오기" Click="ImportWeight" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ImportModelWeights" />
                             <Button Content="공식 주소 복사" Click="CopySource" Margin="0,0,8,0" />

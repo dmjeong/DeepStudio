@@ -110,11 +110,15 @@ def _configure_selection(project, model_id, spec):
         cfg.anomaly_method = "dinomaly"
 
 
-def _mode_asset(project, mode):
+def training_asset_id(project, mode):
     cfg, model = project.training, project.model
-    key = required_pretrained_asset(project.task, mode, model.model_id, efficientnet_model=cfg.efficientnet_model,
-                                    anomaly_method=cfg.anomaly_method, patchcore_source=cfg.patchcore_weight_source,
-                                    patchcore_backbone=cfg.patchcore_backbone)
+    return required_pretrained_asset(project.task, mode, model.model_id, efficientnet_model=cfg.efficientnet_model,
+                                     anomaly_method=cfg.anomaly_method, patchcore_source=cfg.patchcore_weight_source,
+                                     patchcore_backbone=cfg.patchcore_backbone)
+
+
+def _mode_asset(project, mode):
+    key = training_asset_id(project, mode)
     if not key:
         return None
     try:

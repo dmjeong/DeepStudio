@@ -29,6 +29,8 @@
                         <ComboBoxItem Content="모든 이미지" Tag="all"/>
                         <ComboBoxItem Content="정답 있음" Tag="labeled"/>
                         <ComboBoxItem Content="정답 없음" Tag="unlabeled"/>
+                        <ComboBoxItem x:Name="NeedsReviewFilter" Content="검수 대기" Tag="needs_review"/>
+                        <ComboBoxItem x:Name="ReviewedFilter" Content="검수 완료" Tag="reviewed"/>
                     </ComboBox>
                     <Button Content="검색 적용" Click="ApplyImageFilter" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -44,7 +46,9 @@
             </DockPanel>
             <Border Grid.Column="1" BorderBrush="{StaticResource Divider}" BorderThickness="1" Background="#E7ECF0">
                 <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                              PreviewMouseWheel="ZoomWithWheel" Focusable="False">
+                              PreviewMouseWheel="ZoomWithWheel" Focusable="False"
+                              PreviewMouseDown="BeginViewportPan" PreviewMouseMove="MoveViewportPan"
+                              PreviewMouseUp="EndViewportPan" LostMouseCapture="ViewportCaptureLost">
                     <Grid x:Name="Canvas" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Focusable="True"
                           MouseLeftButtonDown="BeginStroke" MouseMove="ContinueStroke" MouseLeftButtonUp="EndStroke"
                           LostMouseCapture="CaptureLost" PreviewKeyDown="CanvasKey"
@@ -80,14 +84,48 @@
                                 IsEnabled="False" Margin="0,5,0,0" AutomationProperties.AutomationId="CloseMaskPolygon" />
                         <RadioButton x:Name="FillTool" GroupName="MaskTool" Content="연결 영역 채우기" Checked="MaskToolChanged"
                                      Margin="0,6,0,0" AutomationProperties.AutomationId="FillMaskArea" />
+                        <RadioButton x:Name="SelectMaskTool" GroupName="MaskTool" Content="연결된 불량 선택" Checked="MaskToolChanged"
+                                     Margin="0,6,0,0" AutomationProperties.AutomationId="SelectMaskComponent" />
+                        <StackPanel x:Name="MaskSelectionTools" Visibility="Collapsed">
+                            <TextBlock x:Name="MaskSelectionDescription" TextWrapping="Wrap" Margin="0,5,0,0" />
+                            <Button x:Name="ReclassifyMaskButton" Content="선택 영역 클래스 변경" Click="ReclassifyMaskComponent"
+                                    Margin="0,4,0,0"/>
+                            <Button x:Name="DeleteMaskButton" Content="선택 영역 지우기" Click="DeleteMaskComponent" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <Expander Header="마스크 객체" Margin="0,6,0,0">
+                            <StackPanel>
+                                <ListBox x:Name="MaskObjectsList" DisplayMemberPath="Caption" SelectionMode="Extended"
+                                         SelectionChanged="ChangeMaskObjectSelection" MinHeight="44" MaxHeight="144"
+                                         AutomationProperties.AutomationId="MaskObjects" />
+                                <TextBlock Text="Ctrl·Shift로 여러 객체 선택" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <WrapPanel x:Name="MaskObjectActions" Margin="0,4,0,0" IsEnabled="False">
+                                    <Button Content="잠금" Click="ChangeMaskObjectFlag" Tag="lock"/>
+                                    <Button Content="잠금 해제" Click="ChangeMaskObjectFlag" Tag="unlock"/>
+                                    <Button Content="숨기기" Click="ChangeMaskObjectFlag" Tag="hide"/>
+                                    <Button Content="표시" Click="ChangeMaskObjectFlag" Tag="show"/>
+                                </WrapPanel>
+                                <Button x:Name="SplitMaskObjectButton" Content="연결 부분 나누기" Click="SplitMaskObject"
+                                        IsEnabled="False" Margin="0,4,0,0" AutomationProperties.AutomationId="SplitMaskObject" />
+                            </StackPanel>
+                        </Expander>
                         <TextBlock Text="브러시 모양" Style="{StaticResource FieldLabel}" />
                         <ComboBox x:Name="BrushTip" SelectedIndex="0" AutomationProperties.Name="브러시 모양">
                             <ComboBoxItem Content="원형"/><ComboBoxItem Content="사각형"/>
+                        </ComboBox>
+                        <CheckBox x:Name="BrushBackgroundOnly" Content="브러시는 배경에만 적용" Margin="0,6,0,0"
+                                  AutomationProperties.AutomationId="MaskBrushBackgroundOnly" />
+                        <TextBlock Text="지우기 대상" Style="{StaticResource FieldLabel}" />
+                        <ComboBox x:Name="EraseScope" SelectedIndex="0" AutomationProperties.AutomationId="MaskEraseScope">
+                            <ComboBoxItem Content="모든 편집 가능 영역"/>
+                            <ComboBoxItem Content="선택한 클래스"/>
+                            <ComboBoxItem Content="누른 픽셀과 연결된 영역"/>
                         </ComboBox>
                         <Button x:Name="MaskAssistButton" Content="SAM2 라벨 보조" Margin="0,6,0,0"
                                 Click="OpenAnnotationAssist" AutomationProperties.AutomationId="OpenMaskAssist" />
                         <Button x:Name="MaskGridButton" Content="격자 복제" Margin="0,6,0,0" Click="OpenAnnotationGrid"
                                 AutomationProperties.AutomationId="OpenMaskGrid" />
+                        <Button x:Name="MaskGridAnchorsButton" Content="기준점 격자" Margin="0,6,0,0" Click="OpenAnnotationGrid"
+                                Tag="anchored" AutomationProperties.AutomationId="OpenMaskGridAnchors" />
                         <TextBlock Text="브러시 반경 (px)" Style="{StaticResource FieldLabel}" />
                         <Slider x:Name="BrushRadius" Minimum="1" Maximum="100" Value="7" IsSnapToTickEnabled="True" TickFrequency="1"
                                 AutomationProperties.Name="브러시 반경" />
@@ -105,6 +143,8 @@
                         <Button x:Name="DeleteBoxButton" Content="선택 박스 삭제" Click="DeleteBox" Margin="0,5,0,0" />
                         <Button x:Name="BoxGridButton" Content="격자 복제" Margin="0,5,0,0" Click="OpenAnnotationGrid"
                                 AutomationProperties.AutomationId="OpenBoxGrid" />
+                        <Button x:Name="BoxGridAnchorsButton" Content="기준점 격자" Margin="0,5,0,0" Click="OpenAnnotationGrid"
+                                Tag="anchored" AutomationProperties.AutomationId="OpenBoxGridAnchors" />
                     </StackPanel>
                     <StackPanel x:Name="ImageClassTools" Visibility="Collapsed">
                         <TextBlock x:Name="CurrentImageClass" TextWrapping="Wrap" Margin="0,8,0,4" />
@@ -112,6 +152,20 @@
                     </StackPanel>
                     <CheckBox x:Name="ShowOverlay" Content="정답 오버레이 표시" IsChecked="True" Margin="0,10,0,0"
                               Checked="ToggleOverlay" Unchecked="ToggleOverlay" />
+                    <Expander Header="화면 표시" Margin="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Text="정답 불투명도" Style="{StaticResource FieldLabel}" />
+                            <Slider x:Name="OverlayOpacity" Minimum="0" Maximum="100" Value="100"
+                                    ValueChanged="ToggleOverlay" AutomationProperties.Name="정답 오버레이 불투명도" />
+                            <TextBlock Text="밝기" Style="{StaticResource FieldLabel}" />
+                            <Slider x:Name="DisplayBrightness" Minimum="-100" Maximum="100" Value="0"
+                                    ValueChanged="AdjustDisplay" AutomationProperties.Name="화면 밝기" />
+                            <TextBlock Text="대비" Style="{StaticResource FieldLabel}" />
+                            <Slider x:Name="DisplayContrast" Minimum="-100" Maximum="100" Value="0"
+                                    ValueChanged="AdjustDisplay" AutomationProperties.Name="화면 대비" />
+                            <Button Content="표시 설정 초기화" Click="ResetDisplay" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Expander>
                     <TextBlock Text="다른 분할로 이동" Style="{StaticResource FieldLabel}" />
                     <ComboBox x:Name="TargetSplit" SelectedIndex="0" SelectedValuePath="Tag"
                               AutomationProperties.Name="이동 대상 분할">
@@ -121,11 +175,17 @@
                     </ComboBox>
                     <Button x:Name="MoveImageButton" Content="이미지 이동" Click="MoveImage" Margin="0,5,0,0" />
                     <TextBlock Text="확대" Style="{StaticResource FieldLabel}" />
+                    <TextBlock Text="Ctrl+휠 확대 · 가운데 버튼으로 이동" TextWrapping="Wrap" Margin="0,0,0,5" />
+                    <CheckBox x:Name="SnapGuides" Content="기존 라벨 경계에 스냅" Margin="0,0,0,5"
+                              AutomationProperties.AutomationId="AnnotationSnap" />
                     <WrapPanel>
                         <Button Content="−" Click="ZoomOut" AutomationProperties.Name="축소" />
                         <Button Content="+" Click="ZoomIn" AutomationProperties.Name="확대" />
                         <Button Content="맞춤" Click="Fit" />
+                        <Button Content="1:1" Click="ActualSize" ToolTip="이미지 픽셀 1개를 화면 픽셀 1개로 표시" />
                     </WrapPanel>
+                    <Button x:Name="ShortcutSettingsButton" Content="라벨링 단축키" Click="EditCanvasShortcuts" Margin="0,6,0,0" Visibility="Collapsed"
+                            AutomationProperties.AutomationId="EditCanvasShortcuts" />
                     <TextBlock Text="편집 저장" Style="{StaticResource FieldLabel}" />
                     <WrapPanel x:Name="DraftActions" Visibility="Collapsed" Margin="0,0,0,5">
                         <Button Content="초안 복원" Click="RestoreDraft" AutomationProperties.AutomationId="RestoreDraft"/>
@@ -135,6 +195,15 @@
                     <Button x:Name="RedoButton" Content="다시 적용" Click="Redo" IsEnabled="False" />
                     <Button x:Name="SaveButton" Content="정답 저장" Click="Save" Style="{StaticResource PrimaryButton}" IsEnabled="False"
                             Margin="0,8,0,0" AutomationProperties.AutomationId="SaveMask" />
+                    <StackPanel x:Name="ReviewTools" Visibility="Collapsed" Margin="0,4,0,0">
+                        <TextBlock x:Name="ReviewState" Style="{StaticResource FieldLabel}" />
+                        <Button x:Name="SaveNextButton" Content="정답 저장 후 다음" Click="SaveAndNext" Margin="0,0,0,4"
+                                AutomationProperties.AutomationId="SaveLabelsAndNext" />
+                        <Button x:Name="ReviewButton" Content="검수 완료" Click="Review" Margin="0,0,0,4"
+                                AutomationProperties.AutomationId="ReviewLabels" />
+                        <Button x:Name="ReviewNextButton" Content="검수 완료 후 다음" Click="ReviewAndNext"
+                                AutomationProperties.AutomationId="ReviewLabelsAndNext" />
+                    </StackPanel>
                     <Expander x:Name="DatasetManagement" Header="데이터셋 관리" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock Text="원본 이름 (확장자 제외)" Style="{StaticResource FieldLabel}" />

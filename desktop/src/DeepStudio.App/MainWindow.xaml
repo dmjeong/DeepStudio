@@ -134,6 +134,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource PrimaryButton}" Content="학습 시작" Click="Train" IsEnabled="{Binding CanTrain}"
                                         AutomationProperties.AutomationId="StartTraining" />
+                                <Button x:Name="TrainingAdvice" Content="데이터에 맞게 자동 설정" Margin="8,0,0,0" Click="OpenTrainingAdvice" IsEnabled="{Binding CanTrain}" Visibility="Collapsed" />
                                 <Button Content="학습 상세 설정" Margin="8,0,0,0" Click="OpenRecipe" IsEnabled="{Binding CanTrain}" />
                                 <Button Content="학습 기록·MLflow" Margin="8,0,0,0" Click="OpenTrainingHistory" IsEnabled="{Binding CanTrain}" />
                                 <Button Content="중지" Margin="8,0,0,0" Click="Cancel" IsEnabled="{Binding CanCancel}"

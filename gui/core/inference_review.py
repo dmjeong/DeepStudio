@@ -11,6 +11,20 @@ def finite(value):
         return False
 
 
+def validation_images(project):
+    data = getattr(project, "data", None)
+    if data is None or not getattr(data, "root", ""):
+        return []
+    root = Path(data.root)
+    default = root / "images" if project.task in {"segment", "detect", "obb"} else root
+    folder = Path(getattr(data, "val_dir", "") or default / "val")
+    train = getattr(data, "train_dir", "")
+    if project.task == "anomaly" and train and folder.is_dir() and folder.resolve() == Path(train).resolve():
+        folder = Path(getattr(data, "test_dir", "") or root / "test")
+    extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+    return sorted(str(path) for path in folder.rglob("*") if path.suffix.lower() in extensions and path.is_file())
+
+
 def source_class(image_path, project=None):
     """Only known dataset split roots establish ground-truth classes."""
     task = project.get("task") if isinstance(project, dict) else getattr(project, "task", None)

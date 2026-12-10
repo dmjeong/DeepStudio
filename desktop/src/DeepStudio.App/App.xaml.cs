@@ -74,6 +74,7 @@ public partial class ApplicationHost : Application
             await workspace.ImportSegmentationImagesAsync("test", [import]);
             Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
+            DatasetPage.VerifyShortcutConfiguration();
             WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, draft restore and exact canonical reopen");
             await window.VerifyTrainingFormAsync();
             WriteSmokeLog("WPF training form: U-Net Lite scratch/transfer/resume capabilities");
@@ -83,6 +84,11 @@ public partial class ApplicationHost : Application
                 workspace.Training.BestEpoch == 1 && workspace.Training.BestMetrics.Any(row => row.Name == "mIoU") &&
                 workspace.Training.BestValidation.Any(row => row.Name == "crack"), workspace);
             WriteSmokeLog("WPF live training dashboard: epoch duration, learning rate, losses and persisted Best metrics");
+            await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));
+            var history = new TrainingHistoryWindow(workspace) { Owner = window };
+            await history.VerifyAsync(Path.Combine(project, "training-history.csv"));
+            history.Close();
+            WriteSmokeLog("WPF training analysis: two runs, epoch curves, archived logs and statistics CSV");
             await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
             Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
 

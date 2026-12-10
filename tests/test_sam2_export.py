@@ -144,6 +144,19 @@ class Sam2ExportTests(unittest.TestCase):
             self.assertEqual([row["status"] for row in rows], ["완료"] * len(backends), rows)
             self.assertTrue(all(row["model_p50_ms"] > 0 and row.get("operator_ms") for row in rows), rows)
 
+            from core.deployed_inference import DeployedInference
+
+            # Old SAM2 packages declare one prompt mask and no class names.
+            # A foreground pixel still has semantic ID 1 in the UI.
+            sample = str(Path(directory) / "검사.png")
+            Image.new("RGB", (3, 2), "white").save(sample)
+            runner = DeployedInference(result["config_path"], threads=1)
+            inspection = runner.infer(sample)
+            self.assertEqual(inspection.status, "ok", inspection.error)
+            self.assertEqual(inspection.details["class_names"], ["background", "결함"])
+            self.assertEqual(inspection.details["pixel_counts"][1], 6)
+            self.assertEqual(inspection.details["segmentation_regions"][0]["area_px"], 6)
+
     def test_multi_feature_encoder_exports_contract_consumed_by_cpp_runtime(self):
         checkpoint = {
             "backend": "sam2", "task": "segment", "variant": "Hiera Base+",

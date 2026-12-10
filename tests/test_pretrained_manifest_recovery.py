@@ -133,7 +133,7 @@ def test_atomic_manifest_write_failure_preserves_previous_file(tmp_path, monkeyp
     _official_fixture(monkeypatch, tmp_path, 'resnet34', b'new model')
     def fail_replace(*args):
         raise OSError('disk full')
-    monkeypatch.setattr(prepare.os, 'replace', fail_replace)
+    monkeypatch.setattr(assets.os, 'replace', fail_replace)
     with pytest.raises(OSError, match='disk full'):
         prepare.prepare(tmp_path, ['resnet34'], register_existing=True)
     assert (tmp_path / 'manifest.json').read_bytes() == original

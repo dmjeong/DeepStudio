@@ -2,6 +2,69 @@ namespace DeepStudio.App;
 
 internal readonly record struct MaskSpan(int Row, int Left, int Right);
 internal sealed record MaskGridSeed(byte ClassId, MaskRect Bounds, IReadOnlyList<MaskSpan> Spans);
+internal sealed record MaskGridPlacement(AnchoredGridCell Cell, IReadOnlyList<MaskSpan> Spans);
+
+internal sealed class MaskGridFootprint
+{
+    private readonly MaskRect bounds;
+    private readonly System.Collections.BitArray foreground;
+
+    internal MaskGridFootprint(MaskGridSeed seed)
+    {
+        bounds = seed.Bounds;
+        foreground = new(bounds.Width * bounds.Height);
+        foreach (var span in seed.Spans)
+        {
+            int start = (span.Row - bounds.Y) * bounds.Width - bounds.X;
+            for (int x = span.Left; x <= span.Right; x++)
+                foreground[start + x] = true;
+        }
+    }
+
+    internal GridPoint Center => new(bounds.X + bounds.Width / 2.0, bounds.Y + bounds.Height / 2.0);
+    internal GridPoint[] Corners(AnchoredGridCell cell) => cell.Corners(Center, bounds.Width, bounds.Height);
+
+    internal bool Contains(int x, int y)
+    {
+        int column = x - bounds.X, row = y - bounds.Y;
+        return (uint)column < bounds.Width && (uint)row < bounds.Height && foreground[row * bounds.Width + column];
+    }
+
+    internal MaskGridPlacement? Place(AnchoredGridCell cell, int width, int height, Func<int, int, bool>? allowed = null)
+    {
+        var corners = Corners(cell);
+        if (!AnchoredGrid.Inside(corners, width, height))
+            return null;
+
+        int top = Math.Clamp((int)Math.Floor(corners.Min(p => p.Y)), 0, height);
+        int bottom = Math.Clamp((int)Math.Ceiling(corners.Max(p => p.Y)), 0, height);
+        int left = Math.Clamp((int)Math.Floor(corners.Min(p => p.X)), 0, width);
+        int right = Math.Clamp((int)Math.Ceiling(corners.Max(p => p.X)), 0, width);
+        var spans = new List<MaskSpan>();
+        for (int y = top; y < bottom; y++)
+        {
+            int start = -1;
+            for (int x = left; x < right; x++)
+            {
+                var source = cell.InverseMap(new(x + .5, y + .5), Center);
+                if (Contains((int)Math.Floor(source.X), (int)Math.Floor(source.Y)))
+                {
+                    if (allowed is not null && !allowed(x, y))
+                        return null;
+                    if (start < 0) start = x;
+                }
+                else if (start >= 0)
+                {
+                    spans.Add(new(y, start, x - 1));
+                    start = -1;
+                }
+            }
+            if (start >= 0)
+                spans.Add(new(y, start, right - 1));
+        }
+        return spans.Count > 0 ? new(cell, spans) : null;
+    }
+}
 
 internal readonly record struct MaskRect(int X, int Y, int Width, int Height)
 {
@@ -61,7 +124,8 @@ internal sealed class MaskEditing
     /// <summary>Bounds of pixels changed by the latest editing call, in source coordinates.</summary>
     internal MaskRect? DirtyRegion { get; private set; }
 
-    internal void BeginStroke(int x, int y, int radius, byte classId, bool square = false)
+    internal void BeginStroke(int x, int y, int radius, byte classId, bool square = false,
+        byte? existingClass = null, MaskGridFootprint? region = null)
     {
         if (active is not null)
             throw new InvalidOperationException("End or cancel the previous stroke first.");
@@ -74,7 +138,11 @@ internal sealed class MaskEditing
         for (int yOffset = 0; yOffset < reachByRow.Length; yOffset++)
             reachByRow[yOffset] = square ? radius : (int)Math.Sqrt(radiusSquared - (long)yOffset * yOffset);
 
-        active = new Stroke(classId, revision, reachByRow, x, y);
+        active = new Stroke(classId, revision, reachByRow, x, y)
+        {
+            ExistingClass = existingClass,
+            Region = region,
+        };
         DirtyRegion = null;
         Stamp(active, x, y, initial: true);
     }
@@ -226,6 +294,109 @@ internal sealed class MaskEditing
         return added;
     }
 
+    internal bool CanReplaceSeed(MaskGridSeed seed)
+    {
+        foreach (var span in seed.Spans)
+        for (int x = span.Left; x <= span.Right; x++)
+        {
+            int index = span.Row * Width + x;
+            if (pixels[index] != seed.ClassId || IsProtected(index))
+                return false;
+        }
+        return true;
+    }
+
+    internal bool CanPlaceGridMask(MaskGridPlacement candidate, MaskGridFootprint? replaced = null)
+    {
+        foreach (var span in candidate.Spans)
+        for (int x = span.Left; x <= span.Right; x++)
+        {
+            if (!CanPaintGridPixel(x, span.Row, replaced))
+                return false;
+        }
+        return true;
+    }
+
+    internal MaskGridPlacement? DescribeGridMask(AnchoredGridCell cell, MaskGridFootprint footprint, bool replaceSeed) =>
+        footprint.Place(cell, Width, Height, (x, y) => CanPaintGridPixel(x, y, replaceSeed ? footprint : null));
+
+    private bool CanPaintGridPixel(int x, int y, MaskGridFootprint? replaced)
+    {
+        int index = y * Width + x;
+        return !IsProtected(index) && (pixels[index] == 0 || replaced?.Contains(x, y) == true);
+    }
+
+    internal bool ReclassifyComponent(MaskGridSeed seed, byte classId)
+    {
+        if (active is not null || seed.ClassId == classId || !CanReplaceSeed(seed))
+            return false;
+        DirtyRegion = null;
+        var stroke = active = new Stroke(classId, revision, [], 0, 0);
+        foreach (var span in seed.Spans)
+            Paint(stroke, span.Row, span.Left, span.Right);
+        return CommitAreaEdit();
+    }
+
+    internal MaskPoint SnapToBoundary(MaskPoint point, double radius)
+    {
+        int top = Math.Max(0, (int)Math.Floor(point.Y - radius));
+        int bottom = Math.Min(Height - 1, (int)Math.Floor(point.Y + radius));
+        int left = Math.Max(0, (int)Math.Floor(point.X - radius));
+        int right = Math.Min(Width - 1, (int)Math.Floor(point.X + radius));
+        double best = radius * radius;
+        var nearest = point;
+        for (int y = top; y <= bottom; y++)
+        for (int x = left; x <= right; x++)
+        {
+            int index = y * Width + x;
+            byte id = pixels[index];
+            if (id is 0 or Ignore)
+                continue;
+            double onRow = Math.Clamp(point.Y, y, y + 1.0);
+            double onColumn = Math.Clamp(point.X, x, x + 1.0);
+            if (x == 0 || pixels[index - 1] != id) Consider(x, onRow);
+            if (x == Width - 1 || pixels[index + 1] != id) Consider(x + 1.0, onRow);
+            if (y == 0 || pixels[index - Width] != id) Consider(onColumn, y);
+            if (y == Height - 1 || pixels[index + Width] != id) Consider(onColumn, y + 1.0);
+        }
+        return nearest;
+
+        void Consider(double x, double y)
+        {
+            double dx = x - point.X, dy = y - point.Y;
+            double distance = dx * dx + dy * dy;
+            if (distance < best)
+            {
+                best = distance;
+                nearest = new(x, y);
+            }
+        }
+    }
+
+    internal int ApplyGrid(MaskGridSeed seed, MaskGridFootprint footprint, byte classId, bool replaceSeed,
+        IEnumerable<MaskGridPlacement> candidates)
+    {
+        if (active is not null)
+            throw new InvalidOperationException("End or cancel the previous stroke first.");
+        var stroke = active = new Stroke(classId, revision, [], 0, 0);
+        DirtyRegion = null;
+        int added = 0;
+        foreach (var candidate in candidates.OrderBy(item => item.Cell.Row).ThenBy(item => item.Cell.Column))
+        {
+            bool replacing = replaceSeed && candidate.Cell.IsSeed && CanReplaceSeed(seed);
+            if ((candidate.Cell.IsSeed && !replacing) || !CanPlaceGridMask(candidate, replacing ? footprint : null))
+                continue;
+            if (replacing)
+                foreach (var span in seed.Spans)
+                    Paint(stroke, span.Row, span.Left, span.Right, 0);
+            foreach (var span in candidate.Spans)
+                Paint(stroke, span.Row, span.Left, span.Right);
+            added++;
+        }
+        CommitAreaEdit();
+        return added;
+    }
+
     internal byte[] BackgroundProposal(ReadOnlySpan<byte> proposal)
     {
         if (proposal.Length != pixels.Length || proposal.IndexOfAnyExcept((byte)0, (byte)255) >= 0)
@@ -357,7 +528,7 @@ internal sealed class MaskEditing
             return false;
         Stroke stroke = history[historyCount++];
         foreach (var entry in stroke.Changes)
-            pixels[entry.Index] = stroke.ClassId;
+            pixels[entry.Index] = entry.Value;
         DirtyRegion = stroke.Bounds;
         revision = stroke.ResultRevision;
         return true;
@@ -389,8 +560,11 @@ internal sealed class MaskEditing
 
     private void RestoreBefore(Stroke stroke)
     {
-        foreach (var entry in stroke.Changes)
+        for (int offset = stroke.Changes.Count - 1; offset >= 0; offset--)
+        {
+            var entry = stroke.Changes[offset];
             pixels[entry.Index] = entry.Previous;
+        }
         DirtyRegion = stroke.Bounds;
     }
 
@@ -421,18 +595,21 @@ internal sealed class MaskEditing
         }
     }
 
-    private void Paint(Stroke stroke, int row, int left, int right)
+    private void Paint(Stroke stroke, int row, int left, int right, byte? overrideClass = null)
     {
+        byte value = overrideClass ?? stroke.ClassId;
         int first = -1;
         int last = -1;
         for (int x = left; x <= right; x++)
         {
             int index = row * Width + x;
             byte previous = pixels[index];
-            if (previous == stroke.ClassId || IsProtected(index))
+            if (previous == value || IsProtected(index) ||
+                (stroke.ExistingClass is byte existing && previous != existing) ||
+                (stroke.Region is { } region && !region.Contains(x, row)))
                 continue;
-            stroke.Changes.Add(new(index, previous));
-            pixels[index] = stroke.ClassId;
+            stroke.Changes.Add(new(index, previous, value));
+            pixels[index] = value;
             if (first == -1)
                 first = x;
             last = x;
@@ -449,7 +626,7 @@ internal sealed class MaskEditing
     private bool IsProtected(int index) => pixels[index] == Ignore ||
         (lockedBits.Length != 0 && (lockedBits[index >> 3] & (1 << (index & 7))) != 0);
 
-    private readonly record struct PixelChange(int Index, byte Previous);
+    private readonly record struct PixelChange(int Index, byte Previous, byte Value);
 
     private sealed class Stroke(byte classId, long baseRevision, int[] reachByRow, int x, int y)
     {
@@ -459,6 +636,8 @@ internal sealed class MaskEditing
         internal int[] ReachByRow { get; } = reachByRow;
         internal int LastX { get; set; } = x;
         internal int LastY { get; set; } = y;
+        internal byte? ExistingClass { get; init; }
+        internal MaskGridFootprint? Region { get; init; }
         internal List<PixelChange> Changes { get; } = [];
         internal MaskRect? Bounds { get; set; }
     }

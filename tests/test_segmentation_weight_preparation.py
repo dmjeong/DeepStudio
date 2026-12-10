@@ -67,8 +67,10 @@ def test_sam2_mirror_errors_preserve_both_download_causes(tmp_path, monkeypatch)
 
 def test_segmentation_group_covers_every_builtin_pretrained_model():
     from core.model_registry import builtin_model_specs
-    # Each model's public catalog contract must be represented in preparation.
+    # DINOv3 advertises an authorized, user-provided checkpoint in the catalog.
     ids = {spec.model_id for spec in builtin_model_specs() if spec.task == 'segment' and spec.pretrained_asset}
+    assert 'dinov3_vitb16_seg' in ids and 'dinov3_vitb16_seg' not in assets.ASSET_FILES
+    ids.remove('dinov3_vitb16_seg')
     expected = {assets.BUILTIN_BACKBONE_ASSETS.get(model, model) for model in ids}
     assert expected == set(assets.SEGMENTATION_ASSET_IDS)
 

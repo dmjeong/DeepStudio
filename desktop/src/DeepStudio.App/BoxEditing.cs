@@ -85,6 +85,20 @@ internal sealed record BoxLabel(int ClassId, ImmutableArray<double> Coordinates)
             : new(ClassId, [Coordinates[0] + dx, Coordinates[1] + dy, Coordinates[2], Coordinates[3]]);
     }
 
+    internal BoxLabel? AnchoredCopy(AnchoredGridCell cell, GridPoint sourceCenter, int width, int height, int classId)
+    {
+        var corners = Corners.Select(point => cell.Map(new(point.X * width, point.Y * height), sourceCenter)).ToArray();
+        if (!AnchoredGrid.Inside(corners, width, height))
+            return null;
+        if (Rotated)
+            return new(classId, [.. corners.SelectMany(point => new[]
+            {
+                Math.Clamp(point.X / width, 0, 1), Math.Clamp(point.Y / height, 0, 1)
+            })]);
+        return Rectangle(classId, new(corners.Min(point => point.X) / width, corners.Min(point => point.Y) / height),
+            new(corners.Max(point => point.X) / width, corners.Max(point => point.Y) / height));
+    }
+
     internal bool Contains(BoxPoint location)
     {
         const double epsilon = 1e-12;
@@ -131,6 +145,15 @@ internal sealed class BoxEditing
     {
         var next = Rows.AddRange(copies);
         if (next.Length == Rows.Length)
+            return false;
+        ReplaceRows(next);
+        return true;
+    }
+
+    internal bool ApplyGrid(int seedIndex, bool replaceSeed, IEnumerable<BoxLabel> copies)
+    {
+        var next = replaceSeed ? Rows.RemoveAt(seedIndex).AddRange(copies) : Rows.AddRange(copies);
+        if (next.SequenceEqual(Rows))
             return false;
         ReplaceRows(next);
         return true;

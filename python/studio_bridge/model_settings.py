@@ -202,6 +202,13 @@ def model_settings_job(context, data):
         asset_id = data.get("asset_id")
         assets = [_read_asset(asset_id, verify=True)]
         return {"status": "completed", "output": {"assets": assets}}
+    if action == "weights_prepare":
+        from .weights import prepare_weight
+
+        asset_id = data.get("asset_id")
+        if prepare_weight(context, asset_id) is None:
+            return {"status": "cancelled"}
+        return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
     if action == "weights_import":
         asset_id = data.get("asset_id")
         if asset_id not in ASSET_FILES:

@@ -392,10 +392,15 @@ class _Runner:
         mask = (logit > 0).astype(np.uint8)
         if defects:
             from scipy.special import expit
+            from core.sam2_automatic import mask_class_names
 
             offset = center_crop_box(image.shape[1::-1], cfg["preprocessing"].get("center_crop"))[:2]
             foreground = expit(logit.astype(np.float32))
-            return mask, _defect_findings(mask, np.stack([1 - foreground, foreground]), cfg, (width, height), offset)
+            # The SAM2 bundle counts foreground labels, but mask IDs also include background.
+            labels = mask_class_names(cfg.get("foreground_label"))
+            return mask, _defect_findings(mask, np.stack([1 - foreground, foreground]),
+                                         {**cfg, "class_names": labels, "num_classes": len(labels)},
+                                         (width, height), offset)
         return mask, None
 
     def _classification_logits(self, tensor):

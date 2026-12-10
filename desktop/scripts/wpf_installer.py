@@ -50,6 +50,13 @@ PLACEMENTS = {
     "packaging/windows/models": "packaging/windows/models", "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
 }
 PRIVATE_SITE = "runtime/python/Lib/site-packages"
+# These exact publisher checkpoints have redistribution terms documented in
+# THIRD_PARTY_NOTICES.md. The local preparation manifest cannot grant a license.
+ASSET_LICENSES = {
+    **dict.fromkeys(("dinov2_vits14", "dinov2_vitb14", "dinov2_vitb14_reg", "dinov2_vitl14"), "DINOv2-APACHE-2.0.txt"),
+    **dict.fromkeys(("sam2_hiera_tiny", "sam2_hiera_small", "sam2_hiera_base_plus", "sam2_hiera_large"), "SAM2-APACHE-2.0.txt"),
+    "efficientvit_b1": "EfficientViT-LICENSE.txt",
+}
 
 
 def run(*args, **kwargs):
@@ -92,8 +99,9 @@ def stage_source(payload):
 
 
 def stage_assets(payload, source, approved):
-    if set(approved) - ASSET_FILES.keys():
-        raise ValueError(f"Unknown pretrained asset IDs: {sorted(set(approved) - ASSET_FILES.keys())}")
+    unapproved = set(approved) - ASSET_LICENSES.keys()
+    if unapproved:
+        raise ValueError(f"Pretrained assets lack checked redistribution terms: {sorted(unapproved)}")
     if source is None and approved:
         raise ValueError("--approved-asset requires --assets-dir.")
     root = payload / "gui" / "builtin_assets"
@@ -104,12 +112,16 @@ def stage_assets(payload, source, approved):
             original = source / relative
             if original.is_symlink() or not original.resolve().is_relative_to(source.resolve()):
                 raise ValueError(f"Unsafe asset location: {relative}")
-            entry = verify_local_asset(model_id, source)
+            entry = verify_local_asset(model_id, source, files={})
+            license_file = Path("licenses") / ASSET_LICENSES[model_id]
+            (payload / license_file.parent).mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / license_file, payload / license_file)
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(original, target)
             files[relative] = entry
-            details[model_id] = {"status": "bundled_verified", "path": relative, "source": SOURCE_URLS[model_id], **entry}
+            details[model_id] = {"status": "bundled_verified", "path": relative, "source": SOURCE_URLS[model_id],
+                                 "license": "Apache-2.0", "license_path": license_file.as_posix(), **entry}
         else:
             details[model_id] = {"status": "not_bundled", "path": relative, "source": SOURCE_URLS[model_id]}
     write_json(root / "manifest.json", {"schema_version": 1, "files": files})
@@ -194,7 +206,7 @@ def install_python(payload, archive):
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
     env.pop("VIRTUAL_ENV", None)
-    installed = ["numpy", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
+    installed = ["numpy", "scipy.optimize", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
                  "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2",
                  "model_runtime.worker_protocol", "webapp.worker"]
     run(exe, "-m", "pip", "install", "--no-compile", "--only-binary=:all:", "setuptools", "wheel",
@@ -309,7 +321,8 @@ def isolated_environment(work):
                 "PYTHONPATH": str(work / "absent-python-modules"), "HF_HUB_OFFLINE": "1",
                 "TRANSFORMERS_OFFLINE": "1", "DVS_USER_WEIGHTS_DIR": str(work / "weights"),
                 "DEEPSTUDIO_STATE_DIR": str(work / "workspace-state"),
-                "MPLCONFIGDIR": str(work / "mpl"), "HF_HOME": str(work / "models")})
+                "MPLCONFIGDIR": str(work / "mpl"), "HF_HOME": str(work / "models"),
+                "TORCH_HOME": str(work / "torch-cache")})
     return env
 
 
@@ -330,6 +343,20 @@ def smoke_installed(root, work, log, *, train):
                 "with_inference = torch.inference_mode()(model); outputs = with_inference(torch.zeros(1, 3, 224, 224)); "
                 "assert outputs.shape == (1, 2) and torch.isfinite(outputs).all(), outputs.shape; "
                 "print('PASS: installed DINOv2 ViT-S/14 pretrained checkpoint inference')", cwd=work, env=env, timeout=90)
+        if assets["efficientvit_b1"]["status"] == "bundled_verified":
+            run(private_python, "-B", "-c",
+                "import torch; from models.builtin_models import build_builtin_model; "
+                "torch.set_num_threads(1); model = build_builtin_model('efficientvit_b1_seg', 2, pretrained=True).eval(); "
+                "outputs = torch.inference_mode()(model)(torch.zeros(1, 3, 64, 64)); "
+                "assert outputs.shape == (1, 2, 64, 64) and torch.isfinite(outputs).all(); "
+                "print('PASS: installed EfficientViT B1 pretrained checkpoint inference')", cwd=work, env=env, timeout=90)
+        if assets["sam2_hiera_tiny"]["status"] == "bundled_verified":
+            run(private_python, "-B", "-c",
+                "import torch; from PIL import Image; from core.annotation_assist import LocalSamAssist; "
+                "torch.set_num_threads(1); Image.new('RGB', (64, 48), (120, 100, 80)).save('sam2-fixture.png'); "
+                "mask = LocalSamAssist(device='cpu').predict('sam2-fixture.png', box=(8, 8, 40, 38)); "
+                "assert mask.shape == (48, 64) and mask.dtype.name == 'bool'; "
+                "print('PASS: installed SAM2.1 Tiny pretrained checkpoint inference')", cwd=work, env=env, timeout=90)
 
         make_fixture(work / "fixture")
         command = ["--smoke-test-e2e", work]

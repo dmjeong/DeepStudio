@@ -79,6 +79,11 @@ def review(root, project, data):
     page = review_page(records, project=project, offset=data.get("offset", 0), limit=data.get("limit", 100), **options)
     columns = ("index", "filename", "source_class", "task", "summary", "decision", "display_score", "inference_sec", "elapsed_sec", "error")
     page["results"] = [{key: row.get(key) for key in columns} for row in page["results"]]
+    if data.get("thumbnails"):
+        for row in page["results"]:
+            thumb = root / f"{row['index']}.thumb.png"
+            if thumb.is_file():
+                row["thumbnail_png"] = base64.b64encode(thumb.read_bytes()).decode("ascii")
     return page
 
 

@@ -12,13 +12,16 @@ public partial class DatasetPage
     }
 
     private MaskEditing? gridPickMask;
+    private bool gridPickAnchored;
 
     private void UpdateGridControls(bool ready)
     {
-        if (FindName("MaskGridButton") is Button maskButton)
-            maskButton.IsEnabled = ready && mask is not null;
-        if (FindName("BoxGridButton") is Button boxButton)
-            boxButton.IsEnabled = ready && boxEditing is not null && (uint)selectedBox < boxEditing.Rows.Length;
+        foreach (var name in new[] { "MaskGridButton", "MaskGridAnchorsButton" })
+            if (FindName(name) is Button maskButton)
+                maskButton.IsEnabled = ready && mask is not null;
+        foreach (var name in new[] { "BoxGridButton", "BoxGridAnchorsButton" })
+            if (FindName(name) is Button boxButton)
+                boxButton.IsEnabled = ready && boxEditing is not null && (uint)selectedBox < boxEditing.Rows.Length;
         if (gridPickMask is not null && (!ready || !ReferenceEquals(gridPickMask, mask)))
             EndGridPick();
     }
@@ -33,9 +36,15 @@ public partial class DatasetPage
             Note.Text = "격자 기준 선택을 취소했습니다.";
             return;
         }
+        bool anchored = sender is Button { Tag: "anchored" };
         if (boxEditing is { } boxes && (uint)selectedBox < boxes.Rows.Length)
         {
             var seed = boxes.Rows[selectedBox];
+            if (anchored)
+            {
+                ShowAnchoredBoxes(boxes, selectedBox, seed);
+                return;
+            }
             var corners = seed.Corners;
             double width = (corners.Max(point => point.X) - corners.Min(point => point.X)) * imageWidth;
             double height = (corners.Max(point => point.Y) - corners.Min(point => point.Y)) * imageHeight;
@@ -53,6 +62,7 @@ public partial class DatasetPage
         else if (mask is not null)
         {
             gridPickMask = mask;
+            gridPickAnchored = anchored;
             Canvas.PreviewMouseLeftButtonDown += PickGridMask;
             Canvas.PreviewKeyDown += CancelGridPick;
             Canvas.Focus();
@@ -91,7 +101,13 @@ public partial class DatasetPage
             Note.Text = "배경이 아닌 결함 마스크를 클릭하세요.";
             return;
         }
+        bool anchored = gridPickAnchored;
         EndGridPick();
+        if (anchored)
+        {
+            ShowAnchoredMask(editor, seed);
+            return;
+        }
         var bounds = seed.Bounds;
         ShowGrid(bounds.Width, bounds.Height, (copy, pitchX, pitchY) =>
         {
@@ -110,6 +126,67 @@ public partial class DatasetPage
             UpdateControls();
             return count;
         });
+    }
+
+    private void ShowAnchoredBoxes(BoxEditing editor, int seedIndex, BoxLabel seed)
+    {
+        if (ImageSource.Source is not { } photo)
+            return;
+        var corners = seed.Corners;
+        double width = (corners.Max(point => point.X) - corners.Min(point => point.X)) * imageWidth;
+        double height = (corners.Max(point => point.Y) - corners.Min(point => point.Y)) * imageHeight;
+        var center = new GridPoint(corners.Average(point => point.X) * imageWidth,
+            corners.Average(point => point.Y) * imageHeight);
+        int classId = (Classes.SelectedItem as Label)?.Id ?? seed.ClassId;
+        var initialRows = editor.Rows;
+        var dialog = new AnchoredGridWindow(photo, null, imageWidth, imageHeight, center, width, height, seed, true,
+            (cell, replace) => seed.AnchoredCopy(cell, center, imageWidth, imageHeight, classId) is { } label &&
+                !initialRows.Where((_, index) => !(cell.IsSeed && replace && index == seedIndex))
+                    .Any(row => row.ClassId == label.ClassId && row.Coordinates.Length == label.Coordinates.Length &&
+                        row.Coordinates.Zip(label.Coordinates).All(pair => Math.Abs(pair.First - pair.Second) < 1e-9))
+                ? new(cell, label) : null)
+        { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() != true || !ReferenceEquals(boxEditing, editor) || editor.Rows != initialRows)
+            return;
+        if (editor.ApplyGrid(seedIndex, dialog.ReplaceSelectedSeed, dialog.Selected.Select(item => item.Outline)))
+        {
+            selectedBox = editor.Rows.Length - dialog.Selected.Count;
+            RedrawBoxes();
+            Note.Text = $"격자 라벨 {dialog.Selected.Count}개를 적용했습니다.";
+        }
+    }
+
+    private void ShowAnchoredMask(MaskEditing editor, MaskGridSeed seed)
+    {
+        if (ImageSource.Source is not { } photo)
+            return;
+        var footprint = new MaskGridFootprint(seed);
+        var bounds = seed.Bounds;
+        var initial = editor.EditRevision;
+        var seedOutline = BoxLabel.Rectangle(seed.ClassId, new((double)bounds.X / imageWidth, (double)bounds.Y / imageHeight),
+            new((double)(bounds.X + bounds.Width) / imageWidth, (double)(bounds.Y + bounds.Height) / imageHeight));
+        byte classId = Classes.SelectedItem is Label { Id: > 0 and < 255 } selected ? (byte)selected.Id : seed.ClassId;
+        var dialog = new AnchoredGridWindow(photo, MaskOverlay.Source, imageWidth, imageHeight,
+            footprint.Center, bounds.Width, bounds.Height, seedOutline, editor.CanReplaceSeed(seed),
+            (cell, replace) =>
+            {
+                var placement = editor.DescribeGridMask(cell, footprint, replace && cell.IsSeed);
+                if (placement is null)
+                    return null;
+                var corners = footprint.Corners(cell);
+                var outline = new BoxLabel(classId, [.. corners.SelectMany(point => new[]
+                    { Math.Clamp(point.X / imageWidth, 0, 1), Math.Clamp(point.Y / imageHeight, 0, 1) })]);
+                return new(cell, outline, placement);
+            })
+        { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() != true || !ReferenceEquals(mask, editor) || editor.EditRevision != initial)
+            return;
+        int added = editor.ApplyGrid(seed, footprint, classId, dialog.ReplaceSelectedSeed,
+            dialog.Selected.Select(item => item.Mask).OfType<MaskGridPlacement>());
+        if (added > 0)
+            RenderChanges();
+        UpdateControls();
+        Note.Text = $"격자 라벨 {added}개를 적용했습니다.";
     }
 
     private void ShowGrid(double seedWidth, double seedHeight, Func<GridCopy, int, int, BoxLabel?> outline,

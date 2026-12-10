@@ -1,12 +1,13 @@
 """웹 서버와 메모리를 공유하지 않는 계산 프로세스. GUI 모듈을 로드하지 않는다."""
 
 from dataclasses import asdict
-from contextlib import suppress
+from contextlib import chdir, suppress
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import time
 import traceback
@@ -352,16 +353,18 @@ def _train_upstream_project(context, project, device):
         ])
     context.emit("log_message", [f"기본 native 모델 학습: {spec.family}/{spec.size}"])
     from dataset.center_crop import configured_center_crop
-    result = train_upstream_model(
-        model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
-        epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
-        device=str(device), weights=source, pretrained=mode == "upstream_finetune", resume=mode == "upstream_resume",
-        use_amp=cfg.use_amp, patience=cfg.early_stop_patience,
-        val_split=data.val_split, seed=0, emit=progress,
-        center_crop=configured_center_crop(cfg),
-        augmentation={key: getattr(cfg.augmentation, key) for key in ("horizontal_flip", "rotation", "color_jitter")},
-        patch_training=cfg.patch_training, patch_scale=cfg.patch_scale, patches_per_image=cfg.patches_per_image,
-        small_object_coverage=getattr(cfg, "small_object_coverage", False))
+    # LibreYOLO creates temporary validation config under relative runs/val.
+    with TemporaryDirectory(prefix="native-val-", dir=context.directory) as validation_dir, chdir(validation_dir):
+        result = train_upstream_model(
+            model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
+            epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
+            device=str(device), weights=source, pretrained=mode == "upstream_finetune", resume=mode == "upstream_resume",
+            use_amp=cfg.use_amp, patience=cfg.early_stop_patience,
+            val_split=data.val_split, seed=0, emit=progress,
+            center_crop=configured_center_crop(cfg),
+            augmentation={key: getattr(cfg.augmentation, key) for key in ("horizontal_flip", "rotation", "color_jitter")},
+            patch_training=cfg.patch_training, patch_scale=cfg.patch_scale, patches_per_image=cfg.patches_per_image,
+            small_object_coverage=getattr(cfg, "small_object_coverage", False))
     checkpoint = result.get("best_checkpoint")
     if not checkpoint and spec.task != "detect":
         checkpoint = result.get("last_checkpoint")
@@ -553,6 +556,13 @@ def train(context, payload):
             f"{container_spec.display_name}은 일반 train 작업에서 실행할 수 없습니다. "
             "설치된 모델 팩 경로로 pack_train 작업을 사용하세요."
         )
+    if payload.get("prepare_weights"):
+        from studio_bridge.training import training_asset_id
+        from studio_bridge.weights import prepare_weight
+
+        asset_id = training_asset_id(project, project.training.training_mode)
+        if asset_id and prepare_weight(context, asset_id) is None:
+            return {"status": "cancelled", "output": {"runs": []}}
     from core.device_manager import get_device_manager
     from core.accelerator import runtime_report
     device = get_device_manager().get_device(project.training.device)
@@ -1000,7 +1010,50 @@ def annotation_assist(context, payload):
     return propose(context, payload)
 
 
-OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
+def gen_studio_train(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_train as train
+
+    return train(context, payload)
+
+
+def gen_studio_generate(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_generate as generate
+
+    return generate(context, payload)
+
+
+def gen_studio_manage(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_manage as manage
+
+    return manage(context, payload)
+
+
+def training_advice(context, payload):
+    from core.dataset_editor import scan_dataset
+    from core.training_advisor import advise
+    from studio_bridge.training import OPTION_DEFAULTS, _validated
+
+    project = restore_project(payload["project"])
+    draft = payload.get("draft", {})
+    fields = {"training_mode", "input_size", "patch_training", "patch_scale", "original_size_training",
+              "class_weights", "segmentation_loss", "patchcore_crop_enabled", "patchcore_crop_width",
+              "patchcore_crop_height", "model_id"}
+    if not isinstance(draft, dict) or set(draft) - fields:
+        raise ValueError("자동 설정에 사용할 학습 조건이 올바르지 않습니다.")
+    draft = {key: _validated(value, OPTION_DEFAULTS[key], key) for key, value in draft.items()}
+    try:
+        index = scan_dataset(project, context.cancelled)
+    except InterruptedError:
+        return {"status": "cancelled", "output": {}}
+    if context.cancelled():
+        return {"status": "cancelled", "output": {}}
+    for key, value in draft.items():
+        setattr(project.model if key == "model_id" else project.training, key, value)
+    return {"status": "completed", "output": advise(project, index)}
+
+
+OPERATIONS = {"training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+              "gen_studio_manage": gen_studio_manage, "project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,

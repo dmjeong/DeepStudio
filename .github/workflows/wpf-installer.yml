@@ -48,12 +48,13 @@ jobs:
           wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2
       - name: Validate installer archive and package inventory
         run: python -B -m unittest discover -s desktop/tests -p test_wpf_installer.py -v
-      - name: Prepare a redistributable pretrained model asset
-        run: python python/prepare_builtin_assets.py --output "$env:RUNNER_TEMP/assets" --only dinov2_vits14 --strict
+      - name: Prepare redistributable starter checkpoints
+        run: python python/prepare_builtin_assets.py --output "$env:RUNNER_TEMP/assets" --only "dinov2_vits14,sam2_hiera_tiny,efficientvit_b1" --strict
       - name: Stage offline Python runtime and WPF
         run: >-
           python desktop/scripts/wpf_installer.py stage --output "$env:RUNNER_TEMP/p6"
           --assets-dir "$env:RUNNER_TEMP/assets" --approved-asset dinov2_vits14
+          --approved-asset sam2_hiera_tiny --approved-asset efficientvit_b1
       - name: Test the staged private Python and WPF bridge before packaging
         timeout-minutes: 4
         run: >-

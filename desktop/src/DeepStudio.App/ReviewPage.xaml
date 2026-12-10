@@ -9,9 +9,12 @@
             <WrapPanel HorizontalAlignment="Right">
                 <Button Content="모델 선택" Click="ChooseModel" Margin="4,0"/>
                 <Button Content="이미지 선택 및 추론" Click="Start" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="폴더 추론" Click="StartFolder" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="검증 데이터 평가" Click="StartValidation" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="중지" Click="Stop" Margin="4,0" IsEnabled="{Binding CanCancel}"/>
                 <Button Content="결과 보관" Click="Archive" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="보관 열기" Click="OpenRuns" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="작업 기록" Click="OpenJobs" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="모델 비교" Click="CompareRuns" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
             </WrapPanel>
         </DockPanel>
@@ -35,15 +38,31 @@
                     <ComboBoxItem Content="CPU" Tag="cpu"/><ComboBoxItem Content="NVIDIA" Tag="cuda"/>
                 </ComboBox>
                 <Button Content="판정 기준" Click="OpenRules" Margin="4,0"/>
+                <Button Content="SAM2 격자 설정" Click="OpenSam2Settings" Margin="4,0"/>
+                <CheckBox x:Name="GridMode" Content="격자 보기" VerticalAlignment="Center" Margin="6,0" Click="ChangeView"/>
             </WrapPanel>
             <TextBlock x:Name="CropDescription" Text="판정 영역 · 모델 설정" TextTrimming="CharacterEllipsis"
                        Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="InferenceCropMode"/>
         </StackPanel>
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="2" x:Name="DetailImages">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
             <DockPanel Margin="0,0,6,0"><TextBlock x:Name="SourceCaption" DockPanel.Dock="Top" Text="원본" Margin="0,0,0,4"/><Border Background="#E7ECF0"><Image x:Name="Original"/></Border></DockPanel>
             <DockPanel Grid.Column="1" Margin="6,0,0,0"><TextBlock DockPanel.Dock="Top" Text="추론 결과" Margin="0,0,0,4"/><Border Background="#E7ECF0"><Image x:Name="Result"/></Border></DockPanel>
         </Grid>
+        <ListBox Grid.Row="2" x:Name="TileImages" Visibility="Collapsed"
+                 SelectionChanged="OpenTile" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 AutomationProperties.Name="추론 결과 격자">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Width="150" Margin="4">
+                        <Image Height="98" Source="{Binding Thumbnail}"/>
+                        <TextBlock Text="{Binding File}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}"/>
+                        <TextBlock Text="{Binding Decision}" Foreground="{StaticResource TextSecondary}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
         <DockPanel Grid.Row="3" Margin="0,8,0,0">
             <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                 <ComboBox x:Name="Classes" Width="128" SelectionChanged="ApplyFilters" AutomationProperties.Name="정답 클래스 필터"/>

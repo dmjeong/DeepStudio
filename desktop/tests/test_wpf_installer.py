@@ -31,17 +31,36 @@ class WpfInstaller(unittest.TestCase):
         with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
             work = Path(temporary)
             origin, payload = work / "assets", work / "payload"
-            asset = origin / "torchvision/resnet18-f37072fd.pth"
+            relative = installer.ASSET_FILES["dinov2_vits14"]
+            asset = origin / relative
             asset.parent.mkdir(parents=True)
             asset.write_bytes(b"test model")
             expected = {"sha256": installer.sha256(asset), "bytes": asset.stat().st_size}
             with patch.object(installer, "verify_local_asset", return_value=expected) as validate:
-                installer.stage_assets(payload, origin, ["resnet18"])
-            validate.assert_called_once_with("resnet18", origin)
+                installer.stage_assets(payload, origin, ["dinov2_vits14"])
+            validate.assert_called_once_with("dinov2_vits14", origin, files={})
             data = json.loads((payload / "model-assets.json").read_text(encoding="utf-8"))["assets"]
-            self.assertEqual(data["resnet18"]["status"], "bundled_verified")
-            self.assertEqual(data["dinov2_vits14"]["status"], "not_bundled")
-            self.assertEqual((payload / "gui/builtin_assets" / "torchvision/resnet18-f37072fd.pth").read_bytes(), b"test model")
+            self.assertEqual(data["dinov2_vits14"]["status"], "bundled_verified")
+            self.assertEqual(data["resnet18"]["status"], "not_bundled")
+            self.assertEqual(data["dinov2_vits14"]["license"], "Apache-2.0")
+            self.assertTrue((payload / data["dinov2_vits14"]["license_path"]).is_file())
+            self.assertEqual((payload / "gui/builtin_assets" / relative).read_bytes(), b"test model")
+
+    def test_asset_manifest_cannot_change_origin_hash_or_redistribution_terms(self):
+        with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
+            work = Path(temporary)
+            origin, payload = work / "assets", work / "payload"
+            relative = installer.ASSET_FILES["dinov2_vits14"]
+            asset = origin / relative
+            asset.parent.mkdir(parents=True)
+            asset.write_bytes(b"different model")
+            entry = {"sha256": installer.sha256(asset), "bytes": asset.stat().st_size}
+            installer.write_json(origin / "manifest.json", {"schema_version": 1, "files": {relative: entry}})
+            with self.assertRaisesRegex(RuntimeError, "SHA256"):
+                installer.stage_assets(payload, origin, ["dinov2_vits14"])
+            for asset_id in ("dinov3_vitb16_seg", "resnet18"):
+                with self.subTest(asset=asset_id), self.assertRaisesRegex(ValueError, "redistribution terms"):
+                    installer.stage_assets(payload, origin, [asset_id])
 
     def test_archive_hash_and_paths_are_checked_before_extraction(self):
         with TemporaryDirectory(prefix="wpf-package-test-") as temporary:

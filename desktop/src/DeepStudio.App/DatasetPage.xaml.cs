@@ -12,9 +12,10 @@ namespace DeepStudio.App;
 
 public partial class DatasetPage : UserControl
 {
-    private sealed record DatasetImage(string Path, string Name, bool Annotated, string? ClassName)
+    private sealed record DatasetImage(string Path, string Name, bool Annotated, string? ClassName, bool Reviewed)
     {
-        public string Caption => ClassName is not null ? Name : Annotated ? $"{Name} · 정답" : Name;
+        public string Status => Reviewed ? "검수 완료" : Annotated ? "정답 있음" : "정답 없음";
+        public string Caption => ClassName is not null ? Name : $"{Name} · {Status}";
     }
 
     private sealed record Label(int Id, string Name, SolidColorBrush Swatch);
@@ -121,6 +122,7 @@ public partial class DatasetPage : UserControl
         await ReadAnnotationAsync(image);
         if (mask is null || !mask.Pixels.Span.SequenceEqual(expected))
             throw new InvalidDataException("저장하고 다시 연 마스크가 편집 픽셀과 다릅니다.");
+        await VerifyMaskObjectFlagsAsync(14, 2);
 
         var origin = draftOrigin ?? throw new InvalidDataException("초안의 원본 상태를 확인하지 못했습니다.");
         var recovered = expected.ToArray();
@@ -239,7 +241,7 @@ public partial class DatasetPage : UserControl
             }
             foreach (var row in list.GetProperty("images").EnumerateArray())
                 source.Add(new(Text(row, "path"), Text(row, "name"), row.GetProperty("annotated").GetBoolean(),
-                    row.GetProperty("class_name").GetString()));
+                    row.GetProperty("class_name").GetString(), IsReviewed(row)));
             int total = list.GetProperty("total").GetInt32();
             More.Visibility = source.Count < total ? Visibility.Visible : Visibility.Collapsed;
             Note.Text = total == 0 ? "선택한 분할에 이미지가 없습니다." : $"{total:N0}장 · 이미지를 선택해 정답을 편집하세요.";
@@ -250,7 +252,7 @@ public partial class DatasetPage : UserControl
 
     private async void LoadMask(object sender, SelectionChangedEventArgs e)
     {
-        if (loading || workspace is null || Images.SelectedItem is not DatasetImage image || image == loadedImage)
+        if (loading || workspace is null || Images.SelectedItem is not DatasetImage image || image.Path == loadedImage?.Path)
             return;
         if (!CanLeaveImage())
         {
@@ -280,7 +282,7 @@ public partial class DatasetPage : UserControl
             loadedImage = image;
             Canvas.Width = imageWidth;
             Canvas.Height = imageHeight;
-            ImageSource.Source = photo;
+            SetAnnotationPhoto(photo);
             ImageName.Text = Path.GetFileNameWithoutExtension(image.Path);
             SetImageClassLabel(image);
             FitToViewport();
@@ -291,18 +293,12 @@ public partial class DatasetPage : UserControl
                 if (imageWidth != record.GetProperty("width").GetInt32() || imageHeight != record.GetProperty("height").GetInt32())
                     throw new InvalidDataException("원본 이미지와 정답의 크기가 다릅니다.");
                 revision = Text(record, "revision");
+                loadedImage = image with { Reviewed = IsReviewed(record) };
                 draftClassContract = record.GetProperty("class_names").GetRawText();
                 if (IsBoxTask)
                     LoadBoxes(record);
                 else
-                {
-                    var locked = record.TryGetProperty("locked_bits_b64", out var bits) ? bits.GetString() : null;
-                    mask = new(imageWidth, imageHeight, Convert.FromBase64String(Text(record, "indices_b64")),
-                        locked is null ? [] : Convert.FromBase64String(locked));
-                    overlay = new(imageWidth, imageHeight, 96, 96, PixelFormats.Bgra32, null);
-                    MaskOverlay.Source = overlay;
-                    Render(0, 0, imageWidth, imageHeight);
-                }
+                    LoadMaskObjects(record, replaceEditor: true);
             }
             BeginDraftTracking();
             Note.Text = $"{image.Name} · {imageWidth} × {imageHeight} px";
@@ -316,31 +312,33 @@ public partial class DatasetPage : UserControl
         finally { SetLoading(false); }
     }
 
-    private async Task SaveMaskAsync()
+    private async Task<bool> SaveMaskAsync(bool reviewed = false)
     {
-        if (workspace is null || loadedImage is null || mask is null || loading || stroking || WorkspaceBusy() || polygonPoints.Count != 0 || !mask.IsDirty)
-            return;
+        if (workspace is null || loadedImage is null || mask is null || loading || stroking || WorkspaceBusy() ||
+            polygonPoints.Count != 0 || (!reviewed && !mask.IsDirty))
+            return false;
         SetLoading(true);
         try
         {
             var record = await workspace.RequestAsync("mask_save", new
             {
                 project_path = loadedProject, split = loadedSplit, path = loadedImage.Path, revision,
-                indices_b64 = Convert.ToBase64String(mask.Pixels.Span),
+                project_digest = workspace.DatasetDigest, indices_b64 = Convert.ToBase64String(mask.Pixels.Span), reviewed,
             });
             revision = Text(record, "revision");
             mask.MarkSaved();
             workspace.AcceptDatasetRevision(record);
-            Note.Text = $"{loadedImage.Name} 정답을 저장했습니다.";
+            LoadMaskObjects(record, replaceEditor: false);
             await FinishDraftAsync();
+            return ApplySavedReview(record, reviewed);
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { Note.Text = error.Message; return false; }
         finally { SetLoading(false); }
     }
 
     private async void Save(object sender, RoutedEventArgs e) => await SaveAnnotationAsync();
 
-    internal Task SaveAnnotationAsync() => IsBoxTask ? SaveBoxesAsync() : SaveMaskAsync();
+    internal Task<bool> SaveAnnotationAsync(bool reviewed = false) => IsBoxTask ? SaveBoxesAsync(reviewed) : SaveMaskAsync(reviewed);
 
     private void BeginStroke(object sender, MouseButtonEventArgs e)
     {
@@ -354,13 +352,20 @@ public partial class DatasetPage : UserControl
         var point = e.GetPosition(Canvas);
         if (point.X < 0 || point.Y < 0 || point.X >= mask.Width || point.Y >= mask.Height)
             return;
+        if (SelectMaskTool.IsChecked == true)
+        {
+            SelectMaskComponent((int)point.X, (int)point.Y);
+            e.Handled = true;
+            return;
+        }
         if (PolygonTool.IsChecked == true)
         {
             AddPolygonPoint(point, e.ClickCount);
             e.Handled = true;
             return;
         }
-        byte id = EraseTool.IsChecked == true ? (byte)0 : checked((byte)((Label)Classes.SelectedItem).Id);
+        bool erasing = EraseTool.IsChecked == true;
+        byte id = erasing ? (byte)0 : checked((byte)((Label)Classes.SelectedItem).Id);
         Canvas.Focus();
         if (FillTool.IsChecked == true)
         {
@@ -372,9 +377,31 @@ public partial class DatasetPage : UserControl
             e.Handled = true;
             return;
         }
+        int x = (int)point.X, y = (int)point.Y;
+        byte? existingClass = !erasing && BrushBackgroundOnly.IsChecked == true ? (byte)0 : null;
+        MaskGridFootprint? region = null;
+        if (erasing && EraseScope.SelectedIndex == 1)
+        {
+            if (Classes.SelectedItem is not Label selectedClass)
+            {
+                Note.Text = "지울 클래스를 먼저 선택하세요.";
+                return;
+            }
+            existingClass = checked((byte)selectedClass.Id);
+        }
+        else if (erasing && EraseScope.SelectedIndex == 2)
+        {
+            if (mask.GridSeed(x, y) is not { } seed)
+            {
+                Note.Text = "지울 라벨 영역 안에서 시작하세요.";
+                return;
+            }
+            region = new MaskGridFootprint(seed);
+        }
         if (!Canvas.CaptureMouse())
             return;
-        mask.BeginStroke((int)point.X, (int)point.Y, (int)BrushRadius.Value, id, square: BrushTip.SelectedIndex == 1);
+        mask.BeginStroke(x, y, (int)BrushRadius.Value, id, square: BrushTip.SelectedIndex == 1,
+            existingClass: existingClass, region: region);
         stroking = true;
         RenderChanges();
         e.Handled = true;
@@ -447,7 +474,11 @@ public partial class DatasetPage : UserControl
         {
             int from = (y + row) * mask.Width + x;
             for (var column = 0; column < width; column++)
-                patch[row * width + column] = colors[indices[from + column]];
+            {
+                int index = from + column;
+                byte classId = indices[index];
+                patch[row * width + column] = IsMaskObjectHidden(index, classId) ? 0 : colors[classId];
+            }
         }
         overlay.WritePixels(new Int32Rect(x, y, width, height), patch, width * 4, 0);
     }
@@ -457,12 +488,14 @@ public partial class DatasetPage : UserControl
         draftTimer?.Stop();
         draftOrigin = null;
         ShowDraftActions();
+        ClearMaskSelection();
+        ClearMaskObjects();
         mask = null;
         ClearPolygon();
         ClearBoxes();
         loadedImage = null;
         imageWidth = imageHeight = 0;
-        ImageSource.Source = null;
+        SetAnnotationPhoto(null);
         MaskOverlay.Source = null;
         overlay = null;
         UpdateControls();
@@ -497,6 +530,9 @@ public partial class DatasetPage : UserControl
         QueueDraft(ready);
         UpdateGridControls(ready);
         UpdateAssistControls(ready);
+        UpdateReviewControls(ready);
+        UpdateMaskSelectionControls(ready);
+        UpdateMaskObjectControls(ready);
         Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox && polygonPoints.Count == 0;
     }
 
@@ -522,7 +558,7 @@ public partial class DatasetPage : UserControl
     {
         if (loading || stroking)
             return;
-        if (polygonPoints.Count != 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
+        if (polygonPoints.Count != 0 && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Escape or Key.Back or Key.Enter)
         {
             if (e.Key == Key.Escape)
                 ClearPolygon();
@@ -543,40 +579,48 @@ public partial class DatasetPage : UserControl
             e.Handled = true;
             return;
         }
-        if (e.Key == Key.Delete && DeleteBoxButton.IsEnabled)
+        if (e.Key == Key.Escape && selectedComponent is not null)
         {
-            DeleteBox(sender, e);
+            ClearMaskSelection();
+            UpdateControls();
             e.Handled = true;
             return;
         }
-        if (Keyboard.Modifiers != ModifierKeys.Control)
+        if (Keyboard.Modifiers == ModifierKeys.None && TryClassShortcut(e.Key))
+        {
+            e.Handled = true;
             return;
-        if (e.Key == Key.Z) Undo(sender, e);
-        else if (e.Key == Key.Y) Redo(sender, e);
-        else if (e.Key == Key.S) await SaveAnnotationAsync();
-        else return;
-        e.Handled = true;
+        }
+        await RunCanvasShortcut(sender, e);
     }
 
     private void ToggleOverlay(object sender, RoutedEventArgs e)
     {
+        double opacity = ShowOverlay?.IsChecked == true ? (OverlayOpacity?.Value ?? 100) / 100 : 0;
         if (MaskOverlay is not null)
-            MaskOverlay.Opacity = ShowOverlay.IsChecked == true ? 1 : 0;
+            MaskOverlay.Opacity = opacity;
         if (BoxOverlay is not null)
-            BoxOverlay.Opacity = ShowOverlay.IsChecked == true ? 1 : 0;
+            BoxOverlay.Opacity = opacity;
     }
 
     private void ZoomWithWheel(object sender, MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers != ModifierKeys.Control || loadedImage is null)
             return;
+        Point anchor = e.GetPosition(Canvas);
+        Point cursor = e.GetPosition(Viewport);
         SetZoom(Scale.ScaleX * (e.Delta > 0 ? 1.25 : .8));
+        Viewport.UpdateLayout();
+        Point translated = Canvas.TranslatePoint(anchor, Viewport);
+        Viewport.ScrollToHorizontalOffset(Viewport.HorizontalOffset + translated.X - cursor.X);
+        Viewport.ScrollToVerticalOffset(Viewport.VerticalOffset + translated.Y - cursor.Y);
         e.Handled = true;
     }
 
     private void ZoomIn(object sender, RoutedEventArgs e) => SetZoom(Scale.ScaleX * 1.25);
     private void ZoomOut(object sender, RoutedEventArgs e) => SetZoom(Scale.ScaleX * .8);
     private void Fit(object sender, RoutedEventArgs e) => FitToViewport();
+    private void ActualSize(object sender, RoutedEventArgs e) => SetZoom(1 / VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
 
     private void FitToViewport()
     {

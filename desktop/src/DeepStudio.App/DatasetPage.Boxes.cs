@@ -46,6 +46,7 @@ public partial class DatasetPage
                 TargetSplit.SelectedValue = "train";
         }
         ShowOverlay.Visibility = task == "segment" || IsBoxTask ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutSettingsButton.Visibility = ShowOverlay.Visibility;
         DatasetHeading.Text = task switch
         {
             "segment" => "분할 정답 편집",
@@ -212,6 +213,7 @@ public partial class DatasetPage
         }
         else if (Classes.SelectedItem is Label label)
         {
+            point = SnapBoxPoint(point, -1);
             if (datasetTask == "obb")
                 AddOrientedPoint(point, label.Id);
             else
@@ -287,7 +289,7 @@ public partial class DatasetPage
     {
         if (boxEditing is null || !IsDrawingBox)
             return;
-        var point = Position(e);
+        var point = SnapBoxPoint(Position(e), dragIndex);
         if (boxDragging)
         {
             boxDraft = dragIndex >= 0 && resizeAnchor is null
@@ -371,10 +373,11 @@ public partial class DatasetPage
         RedrawBoxes();
     }
 
-    private async Task SaveBoxesAsync()
+    private async Task<bool> SaveBoxesAsync(bool reviewed = false)
     {
-        if (workspace is null || loadedImage is null || boxEditing is null || !SaveButton.IsEnabled)
-            return;
+        if (workspace is null || loadedImage is null || boxEditing is null || loading || WorkspaceBusy() ||
+            IsDrawingBox || (!reviewed && !boxEditing.IsDirty))
+            return false;
         SetLoading(true);
         try
         {
@@ -382,15 +385,15 @@ public partial class DatasetPage
             {
                 project_path = loadedProject, split = loadedSplit, path = loadedImage.Path, revision,
                 project_digest = workspace.DatasetDigest,
-                annotations = boxEditing.Rows.Select(row => new { class_id = row.ClassId, coordinates = row.Coordinates }),
+                annotations = boxEditing.Rows.Select(row => new { class_id = row.ClassId, coordinates = row.Coordinates }), reviewed,
             });
             revision = Text(record, "revision");
             workspace.AcceptDatasetRevision(record);
             boxEditing.MarkSaved();
-            Note.Text = $"{loadedImage.Name} 정답을 저장했습니다.";
             await FinishDraftAsync();
+            return ApplySavedReview(record, reviewed);
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { Note.Text = error.Message; return false; }
         finally { SetLoading(false); }
     }
 

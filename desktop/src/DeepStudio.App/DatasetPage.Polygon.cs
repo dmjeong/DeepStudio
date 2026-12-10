@@ -24,7 +24,7 @@ public partial class DatasetPage
         }
         if (polygonPoints.Count == 0)
             polygonClass = checked((byte)label.Id);
-        var vertex = new MaskPoint(Math.Clamp(point.X, 0, imageWidth), Math.Clamp(point.Y, 0, imageHeight));
+        var vertex = MaskPolygonPoint(point);
         if (polygonPoints.Count == 0 || polygonPoints[^1] != vertex)
             polygonPoints.Add(vertex);
         PreviewPolygon(null);
@@ -40,7 +40,10 @@ public partial class DatasetPage
             return;
         var points = polygonPoints.Select(point => new BoxPoint(point.X / imageWidth, point.Y / imageHeight));
         if (cursor is Point tip)
-            points = points.Append(new BoxPoint(tip.X / imageWidth, tip.Y / imageHeight).Clamp());
+        {
+            var snapped = MaskPolygonPoint(tip);
+            points = points.Append(new(snapped.X / imageWidth, snapped.Y / imageHeight));
+        }
         ImmutableArray<BoxPoint> guides = [.. points];
         BoxOverlay.Show([], -1, null, -1, guides, boxColors);
     }
@@ -62,10 +65,12 @@ public partial class DatasetPage
 
     private void MaskToolChanged(object sender, RoutedEventArgs e)
     {
-        if (polygonPoints.Count == 0 || PolygonTool?.IsChecked == true)
-            return;
-        ClearPolygon();
-        UpdateControls();
+        if (polygonPoints.Count > 0 && PolygonTool?.IsChecked != true)
+            ClearPolygon();
+        if (SelectMaskTool?.IsChecked != true)
+            ClearMaskSelection();
+        if (MaskSelectionTools is not null)
+            UpdateControls();
     }
 
     private void ClearPolygon()

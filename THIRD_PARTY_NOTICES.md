@@ -46,12 +46,17 @@ The LibreYOLO 1.5.0 and SAM2 1.0 runtimes are shipped dependencies of the Window
 Its distribution LICENSE and applicable NOTICE entries must be copied into the
 installer payload with this notice. Re-DETRv4 remains a source candidate until
 its source revision, license/NOTICE, Windows worker and ONNX acceptance tests
-are all present. SAM2 pretrained weights are obtained only from Meta's published
-`facebook/sam2.1-*` repositories during the controlled Windows build; they are
-not committed to this repository. A user-added `.dvmodel` must carry its own `license` object, source
+are all present. SAM2 pretrained weights are obtained from Meta's published
+`facebook/sam2.1-*` repositories during installation staging or on first use in WPF.
+The [SAM2.1 model cards](https://huggingface.co/facebook/sam2.1-hiera-tiny) identify
+the weights as Apache-2.0; the pinned upstream license is `licenses/SAM2-APACHE-2.0.txt`.
+A user-added `.dvmodel` must carry its own `license` object, source
 revision, asset hashes, and required notices before release signing.
 Every bundled pretrained weight requires review against its exact model card
-before redistribution.
+before redistribution. WPF's verified redistributable list also covers the base
+[DINOv2 releases](https://github.com/facebookresearch/dinov2#license) and the
+[revision-pinned EfficientViT B1 checkpoint](https://huggingface.co/timm/efficientvit_b1.r224_in1k/tree/cebc58510738e196c3cce3c3077dc8737973b7ba)
+with their included Apache-2.0 terms.
 
 ## DINOv2 adaptation
 

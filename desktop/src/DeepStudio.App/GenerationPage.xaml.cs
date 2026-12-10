@@ -159,6 +159,26 @@ public partial class GenerationPage : UserControl
         new SegSynthesisWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
+    private void OpenRuleGeneration(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || workspace.ProjectPath.Length == 0)
+        {
+            Note.Text = "먼저 프로젝트를 여세요.";
+            return;
+        }
+        new RuleGenerationWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
+    private void OpenDiffusion(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || workspace.ProjectPath.Length == 0)
+        {
+            Note.Text = "먼저 프로젝트를 여세요.";
+            return;
+        }
+        new DiffusionGenerationWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private void OpenLearned(object sender, RoutedEventArgs e)
     {
         if (workspace is null || workspace.ProjectPath.Length == 0)

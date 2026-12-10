@@ -6,8 +6,11 @@ CheckLineGeometry();
 CheckLargeStroke();
 CheckConnectedFill();
 CheckSquareBrush();
+CheckBrushScope();
+CheckComponentEditing();
 CheckDraftRecovery();
 CheckMaskGrid();
+CheckAnchoredMaskGrid();
 CheckMaskProposal();
 Console.WriteLine("Mask editing checks passed.");
 
@@ -140,6 +143,41 @@ static void CheckSquareBrush()
     Require(mask.Undo() && mask.Pixels.Span.IndexOfAnyExcept((byte)0) == -1, "square brush undo restores every pixel");
 }
 
+static void CheckBrushScope()
+{
+    byte[] initial = [0, 1, 1, 0, 2, 255, 0, 1, 0, 0, 0, 0];
+    var mask = new MaskEditing(6, 2, initial, [1 << 2, 0]);
+    mask.BeginStroke(3, 0, 6, 3, existingClass: 0);
+    Require(mask.EndStroke() && mask.Pixels.Span[..6].SequenceEqual(new byte[] { 3, 1, 1, 3, 2, 255 }),
+        "background brush leaves other classes, locked pixels, and ignore labels untouched");
+    mask.BeginStroke(3, 0, 6, 0, existingClass: 2);
+    Require(mask.EndStroke() && mask.Pixels.Span[..6].SequenceEqual(new byte[] { 3, 1, 1, 3, 0, 255 }),
+        "class eraser changes only the selected class");
+    var seed = mask.GridSeed(1, 0) ?? throw new InvalidOperationException("expected a connected region");
+    mask.BeginStroke(1, 0, 6, 0, region: new MaskGridFootprint(seed));
+    Require(mask.EndStroke() && mask.Pixels.Span[1] == 0 && mask.Pixels.Span[2] == 1 &&
+        mask.Pixels.Span[7] == 0 && mask.Pixels.Span[3] == 3,
+        "connected eraser retains surrounding classes and locked pixels");
+    Require(mask.Undo() && mask.Undo() && mask.Undo() && mask.Pixels.Span.SequenceEqual(initial),
+        "scoped brush and erase operations preserve the original undo state");
+}
+
+static void CheckComponentEditing()
+{
+    byte[] original = [1, 1, 0, 1, 255, 0, 1, 0, 0, 2, 2, 0];
+    var editor = new MaskEditing(6, 2, original, [1 << 3, 0]);
+    var selected = editor.GridSeed(0, 0) ?? throw new InvalidOperationException("expected an editable component");
+    Require(editor.ReclassifyComponent(selected, 3) && editor.Pixels.Span[0] == 3 &&
+        editor.Pixels.Span[6] == 3 && editor.Pixels.Span[3] == 1, "only the exact selected component is reclassified");
+    var locked = editor.GridSeed(3, 0) ?? throw new InvalidOperationException("expected a locked component");
+    Require(!editor.ReclassifyComponent(locked, 0) && editor.Pixels.Span[3] == 1, "locked components cannot be removed");
+    Require(editor.Undo() && editor.Pixels.Span.SequenceEqual(original) && !editor.CanUndo,
+        "selection edit preserves the entire one-step undo history");
+    Require(editor.SnapToBoundary(new(2.2, .5), .4) == new MaskPoint(2, .5) &&
+        editor.SnapToBoundary(new(2.7, 1.35), .2) == new MaskPoint(2.7, 1.35),
+        "guide lock snaps to the nearest original-pixel foreground edge within its radius");
+}
+
 static void CheckMaskGrid()
 {
     byte[] initial = new byte[7 * 5];
@@ -156,6 +194,28 @@ static void CheckMaskGrid()
         "mask grid leaves an entire copy unapplied when it overlaps protected pixels");
     Require(mask.Undo() && !mask.CanUndo && mask.Pixels.Span.SequenceEqual(initial), "mask grid uses one undo");
     Require(mask.Redo() && mask.Pixels.Span[4] == 1, "mask grid uses one redo");
+}
+
+static void CheckAnchoredMaskGrid()
+{
+    const int width = 20;
+    byte[] original = new byte[width * width];
+    original[width + 1] = original[width + 2] = original[2 * width + 1] = 1;
+    original[width + 11] = 255;
+    var mask = new MaskEditing(width, width, original);
+    var seed = mask.GridSeed(1, 1) ?? throw new InvalidOperationException("foreground component missing");
+    var footprint = new MaskGridFootprint(seed);
+    var center = footprint.Center;
+    var cells = AnchoredGrid.Create(2, 2, center, center + new GridPoint(10, 0), center + new GridPoint(0, 10));
+    var placements = cells.Select(cell => footprint.Place(cell, width, width)
+        ?? throw new InvalidOperationException("expected mask placement")).ToArray();
+    Require(mask.ApplyGrid(seed, footprint, 2, true, placements) == 3,
+        "anchored grid replaces the seed and copies only to unoccupied cells");
+    Require(mask.Pixels.Span[width + 1] == 2 && mask.Pixels.Span[width + 11] == 255 &&
+        mask.Pixels.Span[width + 12] == 0 && mask.Pixels.Span[11 * width + 2] == 2 &&
+        mask.Pixels.Span[12 * width + 2] == 0, "seed class, original protection and empty corner are preserved");
+    Require(mask.Undo() && mask.Pixels.Span.SequenceEqual(original) && !mask.CanUndo &&
+        mask.Redo() && mask.Pixels.Span[11 * width + 2] == 2, "replacement and copies use one exact undo/redo transaction");
 }
 
 static void CheckMaskProposal()

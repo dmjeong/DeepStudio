@@ -4,6 +4,7 @@ from pathlib import Path
 from core.annotation_journal import guarded_dataset
 from core.dataset_editor import annotation_revision, annotation_view, edit_dataset, sidecars, split_root
 from dataset.obb import require_unrotated_image
+from .annotation_review import is_reviewed, mark_reviewed
 
 
 @guarded_dataset
@@ -20,11 +21,12 @@ def open_boxes(project, image, split):
     if project.task == "obb":
         require_unrotated_image(path)
     record = annotation_view(project, path, split)
-    return {**record, "task": project.task, "revision": annotation_revision(project, path, split),
+    revision = annotation_revision(project, path, split)
+    return {**record, "task": project.task, "revision": revision, "reviewed": is_reviewed(project, path, split, revision),
             "project_digest": project._saved_digest, "class_names": list(project.data.class_names)}
 
 
-def save_boxes(project, image, split, revision, annotations):
+def save_boxes(project, image, split, revision, annotations, *, reviewed=False):
     if not isinstance(revision, str) or not revision:
         raise ValueError("편집을 시작한 이미지 개정 정보를 지정하세요.")
     if not isinstance(annotations, list) or any(
@@ -42,5 +44,9 @@ def save_boxes(project, image, split, revision, annotations):
         raise ValueError("편집을 시작한 뒤 정답 또는 클래스가 다른 곳에서 변경됐습니다. 초안을 보존하고 이미지를 다시 여세요.")
     result = edit_dataset(project, "annotations", [original["path"]], split=split,
                           annotations=annotations, expected_revision=revision)
-    return {"saved": True, "revision": result["annotation_revision"],
-            "project_digest": project._saved_digest, "class_names": list(project.data.class_names)}
+    revision = result["annotation_revision"]
+    response = {"saved": True, "revision": revision, "reviewed": is_reviewed(project, original["path"], split, revision),
+                "project_digest": project._saved_digest, "class_names": list(project.data.class_names)}
+    if reviewed:
+        response.update(mark_reviewed(project, original["path"], revision, rows=annotations))
+    return response

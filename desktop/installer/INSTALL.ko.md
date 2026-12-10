@@ -8,13 +8,13 @@
 
 ## 설치본의 모델과 환경
 
-- 설치 폴더의 `model-assets.json`에 내장 모델별 사전학습 파일 포함 여부와 출처가 기록됩니다. `bundled_verified` 파일은 빌드 시 기존 모델 로더와 같은 방식으로 검증합니다. `not_bundled`로 표시된 항목의 사전학습 모드에는 별도 자산이 필요합니다. 모델별 학습 모드와 선택 가능한 파일은 앱에서 확인합니다.
+- 기본 배포 빌드는 DINOv2-S, SAM2.1 Tiny, EfficientViT B1 공식 가중치를 포함합니다. 설치 폴더의 `model-assets.json`에서 포함 여부, SHA-256, 출처, 라이선스를 확인할 수 있습니다. 다른 공개 가중치는 사전학습 모드의 첫 학습이나 SAM2 라벨링 제안 실행 시 필요한 파일만 받아 사용자 폴더에 저장합니다. 인터넷을 사용할 수 없는 PC에서는 `모델 관리 → 사전학습 가중치 → 가중치 가져오기`를 사용합니다. DINOv3는 모델별 약관에 따라 공식 파일을 직접 받은 뒤 `전이학습`에서 지정합니다.
 - 이 패키지에는 CPU 학습·추론용 PyTorch와 ONNX Runtime, OpenVINO CPU 실행기, MLflow를 포함합니다. CUDA·생성형 VLM은 기존 전용 환경과 해당 모델 파일이 필요합니다. GPU 실행은 대상 PC의 그래픽카드와 드라이버에서 검증합니다.
 - 배포 파일 검토에는 `release-manifest.json`, 전용 Python의 `installed-packages.json`, `THIRD_PARTY_NOTICES.md`, 각 패키지 라이선스와 모델 사용 조건을 사용합니다. CI 아티팩트는 서명하기 전의 사내 검증 빌드입니다.
 
 ## 설치본 제작
 
-Visual Studio의 Windows x64 C++ 도구와 .NET 11, WiX 5.0.2, Python 3.11 빌드 환경에서 저장소 루트 기준으로 실행합니다. 빌드 과정에서만 필요한 의존성을 다운로드합니다. 기존 Python 압축 파일을 재사용하려면 `stage`에 `--python-archive`를 지정합니다. 가중치가 필요한 사내 배포판은 확인한 로컬 자산 폴더를 `--assets-dir`로 넘기고, 재배포 가능한 자산 ID마다 `--approved-asset`을 지정합니다.
+Visual Studio의 Windows x64 C++ 도구와 .NET 11, WiX 5.0.2, Python 3.11 빌드 환경에서 저장소 루트 기준으로 실행합니다. 빌드 과정에서 필요한 의존성을 다운로드합니다. 기존 Python 압축 파일을 재사용하려면 `stage`에 `--python-archive`를 지정합니다. 사전학습 파일을 포함하려면 로컬 자산 폴더를 `--assets-dir`로 넘기고, `ASSET_LICENSES`에 있는 ID마다 `--approved-asset`을 지정합니다. 패키지는 배포처가 제공한 가중치 해시로 검증합니다.
 
 ```bat
 python desktop\scripts\wpf_installer.py stage --output C:\dvs\payload

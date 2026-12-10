@@ -87,6 +87,11 @@ def annotation_assist(context, payload):
     points, box = _prompts(payload, width, height)
     if context.cancelled():
         return {"status": "cancelled"}
+    if payload.get("prepare_weights"):
+        from .weights import prepare_weight
+
+        if prepare_weight(context, model_id) is None:
+            return {"status": "cancelled"}
 
     context.emit("log_message", [f"로컬 SAM2 제안 계산 · {model_id} · {device}"])
     engine = LocalSamAssist(model_id, device=device)

@@ -113,6 +113,9 @@ def export_official_sam2_checkpoint(model_id: str, checkpoint_path, output_dir: 
         "encoder_output_names": list(SAM2_ENCODER_OUTPUTS),
         "decoder_input_order": [*SAM2_ENCODER_OUTPUTS, *SAM2_PROMPT_INPUTS],
     }
+    foreground = getattr(model, "dvs_foreground_label", None)
+    if foreground:
+        checkpoint["foreground_label"] = foreground
     if getattr(model, "dvs_original_size_region", None) is not None:
         region = model.dvs_original_size_region
         checkpoint.update(original_size_region=list(region), input_size=list(reversed(region)),
@@ -445,6 +448,8 @@ def export_sam2_model(checkpoint: dict, output_dir: str | Path, *, verify: bool 
     }
     if native_region is not None:
         config["preprocessing"]["original_size_region"] = native_region
+    if checkpoint.get("foreground_label"):
+        config["foreground_label"] = checkpoint["foreground_label"]
     from export.model_version import stamp_model_version
     stamp_model_version(config)
     config_file.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")

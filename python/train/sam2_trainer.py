@@ -134,13 +134,15 @@ def _validate_prompt_masks(loader, split: str, class_names: list[str] | None = N
 
 
 def _checkpoint_payload(model, optimizer, *, model_id: str, epoch: int, best_dice: float,
-                        history: list[dict], source_checkpoint: str | None) -> dict:
+                        history: list[dict], source_checkpoint: str | None,
+                        class_names: list[str] | None = None) -> dict:
     return {
         "format_version": 1,
         "type": "sam2_finetune",
         "backend": "sam2",
         "task": "segment",
         "model_id": model_id,
+        "class_names": list(class_names or []),
         "training_contract": "semantic-mask-positive-negative-point-v2",
         "unlabeled_policy": "background",
         "frozen_modules": ["image_encoder"],
@@ -301,7 +303,8 @@ def train_sam2(model_id: str, data_root: str | Path, *, output_dir: str | Path,
         history.append(event)
         payload = _checkpoint_payload(model, optimizer, model_id=model_id, epoch=epoch,
                                       best_dice=best_dice, history=history,
-                                      source_checkpoint=str(initial_checkpoint) if initial_checkpoint else None)
+                                      source_checkpoint=str(initial_checkpoint) if initial_checkpoint else None,
+                                      class_names=class_names)
         if original_size_training:
             payload["original_size_region"] = list(native_region)
         _save_checkpoint(last_path, payload)
