@@ -55,6 +55,16 @@ class WpfInstaller(unittest.TestCase):
                     installer.extract_python(archive, runtime)
             self.assertFalse(runtime.exists())
 
+    def test_cpu_runtime_trims_only_static_and_import_libraries(self):
+        with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
+            site = Path(temporary)
+            files = site / "torch/lib"
+            files.mkdir(parents=True)
+            for name in ("dnnl.lib", "torch_cpu.lib", "torch_cpu.dll", "LICENSE.txt", "_C.pyd"):
+                (files / name).write_text(name, encoding="utf-8")
+            installer.trim_torch_linker_inputs(site)
+            self.assertEqual({path.name for path in files.iterdir()}, {"torch_cpu.dll", "LICENSE.txt", "_C.pyd"})
+
     def test_installed_file_verification_restores_manifest_on_failure(self):
         with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
             work = Path(temporary)

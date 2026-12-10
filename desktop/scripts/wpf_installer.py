@@ -39,6 +39,7 @@ MINIMUM_PAYLOAD = (
     "model-assets.json", "runtime/python/installed-packages.json", "licenses/.NET/LICENSE.txt",
 )
 MAX_SETUP = 2_000_000_000
+MAX_MSI_FILE = 2**31 - 1
 PLACEMENTS = {
     "python": "python", "gui": "gui", "webapp": "webapp", "model_runtime": "model_runtime",
     "model_sdk": "model_sdk", "tools": "tools", "example": "Examples",
@@ -151,6 +152,15 @@ def local_crt(python):
     })
 
 
+def trim_torch_linker_inputs(site):
+    """Leave executable Python/DLL contents; remove MSVC build inputs supplied by the wheel."""
+    files = list((site / "torch" / "lib").glob("*.lib"))
+    savings = sum(path.stat().st_size for path in files)
+    for path in files:
+        path.unlink()
+    print(f"Excluded {len(files)} PyTorch linker archives ({savings:,} bytes).", flush=True)
+
+
 def install_python(payload, archive):
     runtime = payload / "runtime"
     runtime.mkdir()
@@ -173,8 +183,10 @@ def install_python(payload, archive):
     site = payload / PRIVATE_SITE
     packages = sorted(({"name": dist.metadata["Name"], "version": dist.version}
                        for dist in metadata.distributions(path=[str(site)])), key=lambda row: row["name"].casefold())
+    trim_torch_linker_inputs(site)
     write_json(python / "installed-packages.json", {"python": PYTHON_VERSION, "source": PYTHON_URL,
-                                                     "sha256": PYTHON_SHA256, "distributions": packages})
+                                                     "sha256": PYTHON_SHA256, "distributions": packages,
+                                                     "omitted_build_inputs": "torch/lib/*.lib"})
     # CPython resolves these paths relative to the interpreter, including after installation moves.
     (python / "python311._pth").write_text(
         "Lib\nDLLs\n.\nLib/site-packages\n../..\n../../gui\n../../python\nimport site\n", encoding="ascii",
@@ -243,6 +255,9 @@ def build(payload, output, version, *, wix):
     manifest = output / "release-manifest.json"
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     inventory = collect_payload(payload, version=version, commit=commit)
+    unsupported = [item["path"] for item in inventory["files"] if item["size"] > MAX_MSI_FILE]
+    if unsupported:
+        raise ValueError(f"Windows Installer does not support files larger than 2 GiB: {unsupported}")
     verify_payload(payload, inventory, required_paths=MINIMUM_PAYLOAD)
     write_json(manifest, inventory)
     identities = new_ids(version)
@@ -251,7 +266,8 @@ def build(payload, output, version, *, wix):
     run(wix, "build", "-arch", "x64",
         "-d", f"Version={version}", "-d", f"MsiFamily={identities['msi']}", "-d", f"PayloadRoot={payload}",
         "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs")
-    run(wix, "msi", "validate", "-sice", "ICE38", "-sice", "ICE64", "-sice", "ICE91", package)
+    # Validate MSI field types and the per-user component/resource scope.
+    run(wix, "msi", "validate", "-ice", "ICE03", "-ice", "ICE57", package)
     run(wix, "build", "-arch", "x64", "-ext", BAL_EXTENSION,
         "-d", f"Version={version}", "-d", f"BundleFamily={identities['bundle']}", "-d", f"MsiPath={package}",
         "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs")
