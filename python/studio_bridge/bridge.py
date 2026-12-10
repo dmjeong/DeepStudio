@@ -175,7 +175,30 @@ class StudioBridge:
         return _project(project)
 
     def project_open(self, data):
-        return _project(ProjectManager.load(_path(data.get("path"), "프로젝트", ".dvproj")))
+        path = _path(data.get("path"), "프로젝트", ".dvproj")
+        project = ProjectManager.load(path)
+        known_jobs = {run.config_snapshot.get("job_id") for run in project.runs}
+        warnings = []
+        reconciled = False
+        for job in reversed(self.manager.list(project_path=path, limit=1000)):
+            if job["kind"] != "train" or job["status"] not in TERMINAL or job["id"] in known_jobs:
+                continue
+            try:
+                directory = self.manager.directory(job["id"])
+            except FileNotFoundError:
+                continue
+            view = {"job": dict(job)}
+            self._verify_artifacts(view["job"])
+            if job["status"] == "completed" and view["job"]["status"] == "failed":
+                warnings.append(view["job"]["error"])
+                continue
+            self._merge_project_run(view, directory)
+            if "project_error" in view["job"]:
+                warnings.append(view["job"]["project_error"])
+            reconciled |= "project_digest" in view
+        if reconciled:
+            project = ProjectManager.load(path)
+        return {**_project(project), "recovery_warnings": warnings}
 
     def _load_project(self, path, expected_digest=None):
         project = ProjectManager.load(_path(path, "프로젝트", ".dvproj"))

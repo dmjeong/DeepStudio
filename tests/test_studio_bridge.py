@@ -248,6 +248,7 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         inferred, events = wait_for_job(call, inference["id"])
         assert inferred["job"]["status"] == "completed", inferred["console"]
         detail = next(e["args"][0] for e in events if e["event"] == "inference_result")
+        assert detail["image_path"] == inferred["job"]["output"]["image_path"]
         assert detail["image_path"] == image and detail["status"] == "ok"
         assert sum(detail["details"]["pixel_counts"].values()) == 48 * 64
         assert (Path(inferred["result_dir"]) / "0.thumb.png").is_file()
@@ -303,3 +304,32 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert call("cancel", {"job_id": running["id"]})["status"] == "cancelling"
         cancelled, _ = wait_for_job(call, running["id"])
         assert cancelled["job"]["status"] == "cancelled", cancelled["console"]
+
+
+def test_open_recovers_training_finished_without_a_final_read(tmp_path):
+    state = tmp_path / "state"
+    with connection(state) as call:
+        opened = call("project_create", {"name": "결과 복구", "path": str(tmp_path / "프로젝트"),
+                      "task": "segment", "class_names": ["crack"]})
+        project = opened["project"]
+        make_dataset(Path(project["data"]["root"]))
+        job = call("start", {"kind": "train", "project_path": project["filepath"],
+                    "project_digest": opened["project_digest"], "threads": 1,
+                    "options": {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+                                "device": "cpu", "epochs": 1, "batch_size": 2, "input_size": 48,
+                                "in_channels": 3, "use_amp": False}})
+        saved = read_saved_job(state / "jobs" / job["id"])
+        assert saved["status"] == "completed", saved
+        persisted = json.loads(Path(project["filepath"]).read_text(encoding="utf-8"))
+        assert not persisted["runs"]
+
+    with connection(state) as call:
+        payload = {"path": project["filepath"]}
+        recovered = call("project_open", payload)
+        assert recovered["project_digest"] != opened["project_digest"]
+        assert recovered["recovery_warnings"] == []
+        runs = recovered["project"]["runs"]
+        assert len(runs) == 1
+        assert runs[0]["config_snapshot"]["job_id"] == job["id"]
+        assert Path(runs[0]["checkpoint_path"]).is_file()
+        assert call("project_open", payload) == recovered

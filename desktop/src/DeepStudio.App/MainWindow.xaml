@@ -64,7 +64,7 @@
                             <Button Content="폴더 선택 및 만들기" Margin="0,12,0,0" HorizontalAlignment="Left"
                                     Click="CreateProject" IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="CreateProject" />
                             <TextBlock Margin="0,12,0,0" Foreground="{StaticResource TextSecondary}"
-                                       Text="기존 라벨을 쓰려면 프로젝트를 여세요. 새 프로젝트는 data/images와 data/masks의 train·val 폴더에 영상과 같은 이름의 정답 마스크를 넣은 뒤 학습할 수 있습니다." />
+                                       Text="기존 라벨을 쓰려면 프로젝트를 여세요. 새 분할 프로젝트는 분할 라벨링에서 이미지를 가져와 영역을 그린 뒤 학습할 수 있습니다." />
                         </StackPanel>
                     </ScrollViewer>
                 </Border>

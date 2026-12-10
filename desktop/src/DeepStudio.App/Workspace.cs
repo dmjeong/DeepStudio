@@ -56,7 +56,9 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
     {
         var response = await RequestAsync("project_open", new { path });
         DisplayProject(response);
-        Status = "프로젝트를 열었습니다.";
+        Status = response.TryGetProperty("recovery_warnings", out var warnings) && warnings.GetArrayLength() != 0
+            ? warnings[0].GetString() ?? "학습 이력 복구를 확인하세요."
+            : "프로젝트를 열었습니다.";
     });
 
     private void DisplayProject(JsonElement response)

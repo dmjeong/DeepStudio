@@ -8,7 +8,7 @@ internal sealed record SegmentationTraining(int Epochs, int BatchSize, int Input
 
 internal sealed record StudioJobResult(string Id, string Status, JsonElement Output, string? ResultDirectory);
 
-internal sealed class SegmentationWorkflow(EngineConnection engine)
+internal sealed class SegmentationWorkflow(EngineConnection engine, Action<bool>? activeChanged = null)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(150);
 
@@ -64,6 +64,7 @@ internal sealed class SegmentationWorkflow(EngineConnection engine)
         ActiveJobId = id;
         try
         {
+            activeChanged?.Invoke(true);
             long offset = 0;
             while (true)
             {
@@ -95,6 +96,7 @@ internal sealed class SegmentationWorkflow(EngineConnection engine)
         finally
         {
             ActiveJobId = null;
+            activeChanged?.Invoke(false);
         }
     }
 

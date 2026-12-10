@@ -67,6 +67,9 @@ public partial class ApplicationHost : Application
                 File.Copy(source, destination);
             }
 
+            string import = Path.Combine(data, "images", "val", "0.png");
+            await workspace.ImportSegmentationImagesAsync("test", [import]);
+            Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
             WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, save and exact reopen");
             await window.VerifyTrainingFormAsync();

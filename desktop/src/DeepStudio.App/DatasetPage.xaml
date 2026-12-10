@@ -22,6 +22,8 @@
                     <ComboBoxItem Content="Test" Tag="test" />
                 </ComboBox>
                 <StackPanel DockPanel.Dock="Bottom">
+                    <Button x:Name="ImportButton" Content="이미지 가져오기" Click="ImportImages" IsEnabled="False"
+                            AutomationProperties.AutomationId="ImportDatasetImages" />
                     <Button Content="새로 고침" Click="RefreshImages" Margin="0,8,0,0" />
                     <Button x:Name="More" Content="다음 이미지 불러오기" Click="MoreImages" Margin="0,6,0,0" Visibility="Collapsed" />
                 </StackPanel>

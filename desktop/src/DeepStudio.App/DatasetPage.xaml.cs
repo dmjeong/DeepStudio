@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 
 namespace DeepStudio.App;
 
@@ -51,6 +52,8 @@ public partial class DatasetPage : UserControl
         loadedSplit = "";
         ClearMask();
         source.Clear();
+        loadedProject = "";
+        UpdateControls();
     }
 
     internal bool IsDirty => mask?.IsDirty == true || stroking;
@@ -112,6 +115,34 @@ public partial class DatasetPage : UserControl
             Split.SelectedValue = loadedSplit;
             loading = false;
         }
+    }
+
+    private async void ImportImages(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || loading || WorkspaceBusy() || Split.SelectedValue is not string split)
+            return;
+        var choose = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
+        if (choose.ShowDialog(Window.GetWindow(this)) != true || !CanLeaveImage())
+            return;
+        await ImportImagesAsync(split, choose.FileNames);
+    }
+
+    private async Task ImportImagesAsync(string split, string[] paths)
+    {
+        if (workspace is null)
+            return;
+        SetLoading(true);
+        try
+        {
+            await workspace.ImportSegmentationImagesAsync(split, paths);
+        }
+        catch (Exception error)
+        {
+            Note.Text = error.Message;
+            return;
+        }
+        finally { SetLoading(false); }
+        await ReadImagesAsync(false);
     }
 
     private async void MoreImages(object sender, RoutedEventArgs e) => await ReadImagesAsync(true);
@@ -332,6 +363,7 @@ public partial class DatasetPage : UserControl
         UndoButton.IsEnabled = !loading && mask?.CanUndo == true;
         RedoButton.IsEnabled = !loading && mask?.CanRedo == true;
         SaveButton.IsEnabled = !loading && !WorkspaceBusy() && mask?.IsDirty == true;
+        ImportButton.IsEnabled = !loading && !WorkspaceBusy() && workspace?.IsSegmentationProject == true;
     }
 
     private void Undo(object sender, RoutedEventArgs e)

@@ -138,7 +138,7 @@ def smoke(args):
     env = app_environment()
     exe = args.exe.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="deepstudio-wpf-") as temporary:
-        root = Path(temporary) / "한글과 공백"
+        root = Path(temporary).resolve() / "한글과 공백"
         root.mkdir()
         env["DEEPSTUDIO_STATE_DIR"] = str(root / "작업 기록")
         env["DEEPSTUDIO_SMOKE_LOG"] = str(log)

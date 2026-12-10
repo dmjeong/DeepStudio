@@ -687,6 +687,7 @@ def infer(context, payload):
             engine._gradcam.release()
     errors = sum(result.status == "error" for result in results)
     output = {"completed": len(results), "total": len(payload["images"]), "errors": errors,
+              "image_path": payload["images"][0] if len(payload["images"]) == 1 else None,
               "input_region": engine.input_region,
               "elapsed_sec": time.perf_counter() - started,
               "inference_summary": batch_stage_summary(results, "inference"),

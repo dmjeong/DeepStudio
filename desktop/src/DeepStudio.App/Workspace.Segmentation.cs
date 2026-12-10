@@ -6,7 +6,7 @@ namespace DeepStudio.App;
 internal sealed partial class Workspace
 {
     private SegmentationWorkflow? workflow;
-    private SegmentationWorkflow Workflow => workflow ??= new(connection);
+    private SegmentationWorkflow Workflow => workflow ??= new(connection, active => CanCancel = active && !cancelRequested);
     private string projectDigest = "";
     private string projectTask = "";
     private string projectDirectory = "";
@@ -28,6 +28,7 @@ internal sealed partial class Workspace
     public string LogText { get => logText; private set => Set(ref logText, value); }
     public double JobProgress { get => jobProgress; private set => Set(ref jobProgress, value); }
     public bool CanCancel { get => canCancel; private set => Set(ref canCancel, value); }
+    public bool IsSegmentationProject => projectTask == "segment";
     public bool CanTrain => CanEdit && projectTask is "classify" or "segment" or "detect" or "anomaly";
     public bool CanDeploy => CanTrain && File.Exists(CheckpointPath);
     public bool IsBusy => busy;
@@ -86,8 +87,10 @@ internal sealed partial class Workspace
             throw new InvalidDataException("분할 추론 결과 폴더가 없습니다.");
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "0.json")));
         var record = document.RootElement;
-        if (RequiredString(record, "status") == "error" || !string.Equals(RequiredString(record, "image_path"), image, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("선택한 영상의 분할 추론 결과를 확인하지 못했습니다.");
+        string selected = RequiredString(result.Output, "image_path");
+        if (RequiredString(record, "status") == "error" || record.GetProperty("index").GetInt32() != 0 ||
+            !string.Equals(RequiredString(record, "image_path"), selected, StringComparison.Ordinal))
+            throw new InvalidDataException("작업에 제출한 원본과 추론 결과의 원본 식별자가 다릅니다.");
         PreviewPath = Path.Combine(directory, "0.thumb.png");
         var summary = RequiredString(record, "summary");
         var details = record.GetProperty("details");
@@ -119,6 +122,32 @@ internal sealed partial class Workspace
         JobProgress = 100;
         Status = "내보내기를 완료했습니다.";
     });
+
+    internal async Task ImportSegmentationImagesAsync(string split, string[] paths)
+    {
+        if (!CanEdit || !IsSegmentationProject)
+            throw new InvalidOperationException("분할 프로젝트를 열고 진행 중인 작업을 먼저 완료하세요.");
+        busy = true;
+        NotifyWorkflowOptions();
+        try
+        {
+            BeginJob("분할 이미지 가져오는 중");
+            await Workflow.RunJobAsync(new
+            {
+                kind = "dataset_edit", project_path = ProjectPath, project_digest = projectDigest,
+                edit = new { action = "import", target_split = split, paths },
+            }, ReadEvent);
+            var latest = await RequestAsync("project_open", new { path = ProjectPath });
+            projectDigest = RequiredString(latest, "project_digest");
+            JobProgress = 100;
+            Status = "이미지 가져오기를 완료했습니다.";
+        }
+        finally
+        {
+            busy = false;
+            NotifyWorkflowOptions();
+        }
+    }
 
     internal async Task<StudioJobResult> RunPrecisionBenchmarkAsync(object options, Action<JsonElement> onEvent)
     {
@@ -153,12 +182,15 @@ internal sealed partial class Workspace
 
     internal async Task CancelAsync()
     {
+        if (Workflow.ActiveJobId is not string id)
+            return;
         cancelRequested = true;
         CanCancel = false;
         try
         {
             await Workflow.CancelAsync();
-            Status = "취소를 요청했습니다.";
+            if (Workflow.ActiveJobId == id)
+                Status = "취소를 요청했습니다.";
         }
         catch (Exception error) { Status = error.Message; }
     }
@@ -181,8 +213,6 @@ internal sealed partial class Workspace
 
     private void ReadEvent(JsonElement item)
     {
-        if (Workflow.ActiveJobId is not null && !cancelRequested)
-            CanCancel = true;
         var name = RequiredString(item, "event");
         var args = item.GetProperty("args");
         if (name == "progress_updated" && args.GetArrayLength() >= 2 &&

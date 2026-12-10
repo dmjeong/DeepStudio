@@ -52,7 +52,7 @@ jobs:
         run: |
           python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install pytest pytest-timeout numpy scipy pillow psutil matplotlib onnx onnxruntime==1.29.0 opencv-python-headless cryptography shapely PySide6-Essentials
+          python -m pip install pytest pytest-timeout numpy scipy pillow psutil matplotlib onnx onnxruntime==1.29.0 openvino==2026.4.0 opencv-python-headless cryptography shapely PySide6-Essentials
       - name: Verify the Python bridge and unchanged segmentation engine
         run: >
           python -m pytest -q --timeout=180 --junitxml=wpf-engine.xml
