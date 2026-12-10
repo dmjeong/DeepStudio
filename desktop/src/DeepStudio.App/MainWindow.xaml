@@ -162,6 +162,8 @@
                                 <Button Content="암호화 모델 저장" Click="ExportEncrypted" IsEnabled="{Binding CanDeploy}"
                                         AutomationProperties.AutomationId="ExportEncrypted" Margin="0,0,8,8" />
                                 <Button Content="새 암호 키 만들기" Click="CreateKey" IsEnabled="{Binding CanEdit}" Margin="0,0,8,8" />
+                                <Button Content="정밀도 비교" Click="OpenBenchmark" IsEnabled="{Binding CanEdit}" Margin="0,0,8,8"
+                                        AutomationProperties.AutomationId="OpenPrecisionBenchmark" />
                                 <Button Content="중지" Click="Cancel" IsEnabled="{Binding CanCancel}" Margin="0,0,0,8" />
                             </WrapPanel>
                             <TextBlock Margin="0,10,0,0" Text="{Binding ExportPath}" AutomationProperties.AutomationId="ExportPath" />

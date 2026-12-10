@@ -22,6 +22,7 @@ internal sealed partial class Workspace
     public string ProjectDirectory { get => projectDirectory; private set => Set(ref projectDirectory, value); }
     public string PreviewPath { get => previewPath; private set => Set(ref previewPath, value); }
     public string InferenceSummary { get => inferenceSummary; private set => Set(ref inferenceSummary, value); }
+    internal string ExportConfigPath { get; private set; } = "";
     public string ExportPath { get => exportPath; private set => Set(ref exportPath, value); }
     public string Best { get => best; private set => Set(ref best, value); }
     public string LogText { get => logText; private set => Set(ref logText, value); }
@@ -113,9 +114,36 @@ internal sealed partial class Workspace
                                    !encrypted.GetBoolean()))
             throw new InvalidDataException("암호화 내보내기 완료 정보를 확인하지 못했습니다.");
         ExportPath = path;
+        if (result.Output.TryGetProperty("config_path", out var config) && config.ValueKind == JsonValueKind.String)
+            ExportConfigPath = config.GetString() ?? "";
         JobProgress = 100;
         Status = "내보내기를 완료했습니다.";
     });
+
+    internal async Task<StudioJobResult> RunPrecisionBenchmarkAsync(object options, Action<JsonElement> onEvent)
+    {
+        if (!CanEdit)
+            throw new InvalidOperationException("실행 중인 작업을 먼저 완료하세요.");
+        busy = true;
+        NotifyWorkflowOptions();
+        try
+        {
+            BeginJob("CPU 실행기와 정밀도 비교 중");
+            var result = await Workflow.RunJobAsync(options, onEvent);
+            Status = "정밀도 비교를 완료했습니다.";
+            return result;
+        }
+        catch (Exception error)
+        {
+            Status = error.Message;
+            throw;
+        }
+        finally
+        {
+            busy = false;
+            NotifyWorkflowOptions();
+        }
+    }
 
     internal Task CreateKeyAsync(string path) => RunAsync(async () =>
     {

@@ -61,12 +61,13 @@ python -m pytest -q tests/test_unet_lite.py::test_train_export_and_infer_end_to_
 
 ### 범위 대조 재현
 
-아래 코드는 저장소 루트에서 실행한다. 선언한 항목이 추가·삭제되면 실제 이름 차이를 출력한다.
+아래 코드는 저장소 루트에서 실행한다. 기준 커밋의 워커 키와 현재 모델·화면 목록을 대조한다. WPF에서 새로 공개한 정밀도 비교 작업은 이식 후 작업이며, 기준 Qt 화면의 비교 기능과 연결된다.
 
 ```python
 import ast
 import json
 import re
+import subprocess
 from collections import Counter
 from pathlib import Path
 from tools.export_model_catalog import build_catalog
@@ -92,7 +93,11 @@ model_rows = re.findall(r"^\| (\w+) \| ([^\n]*`[^\n]*) \|$", section(evidence, "
 declared = [(task, name) for task, row in model_rows for name in re.findall(r"`(\w+)`", row)]
 actual = [(m["task"], m["model_id"]) for m in catalog["models"]]
 same_names("models", declared, actual)
-tree = ast.parse(read("webapp/worker.py"))
+baseline_worker = subprocess.check_output(
+    ["git", "show", "b60d7be75234f3cc6289ec7cddc069a08599e48d:webapp/worker.py"],
+    text=True, encoding="utf-8",
+)
+tree = ast.parse(baseline_worker)
 mapping = next(n.value for n in tree.body if isinstance(n, ast.Assign)
                and any(isinstance(t, ast.Name) and t.id == "OPERATIONS" for t in n.targets))
 ops = [key.value for key in mapping.keys]

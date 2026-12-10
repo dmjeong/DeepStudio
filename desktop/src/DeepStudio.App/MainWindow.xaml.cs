@@ -150,6 +150,9 @@ public partial class MainWindow : Window
         new() { Filter = filter, DefaultExt = suffix, FileName = "model",
             InitialDirectory = Path.Combine(workspace.ProjectDirectory, "exports") };
 
+    private void OpenBenchmark(object sender, RoutedEventArgs e) =>
+        new BenchmarkWindow(workspace) { Owner = this }.ShowDialog();
+
     private async void Cancel(object sender, RoutedEventArgs e) => await workspace.CancelAsync();
 
     protected override void OnClosing(CancelEventArgs e)

@@ -80,6 +80,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         PreviewPath = "";
         InferenceSummary = "";
         ExportPath = "";
+        ExportConfigPath = "";
         JobProgress = 0;
         LogText = "";
         NotifyWorkflowOptions();

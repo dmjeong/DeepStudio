@@ -918,11 +918,17 @@ def project_generation(context, payload):
         return {"status": "cancelled", "output": {}}
 
 
+def precision_benchmark(context, payload):
+    from export.precision_job import precision_benchmark as compare
+    return compare(context, payload)
+
+
 OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
-              "dataset_edit": dataset_edit, "inspect_model": inspect_model}
+              "dataset_edit": dataset_edit, "inspect_model": inspect_model,
+              "precision_benchmark": precision_benchmark}
 
 
 def run_job(request_path, monitor_parent=True):

@@ -81,6 +81,12 @@ public partial class ApplicationHost : Application
             await workspace.ExportSegmentationAsync(onnx, null);
             Require(workspace.ExportPath == onnx && File.Exists(onnx), workspace);
 
+            var compare = new BenchmarkWindow(workspace) { Owner = window };
+            compare.Show();
+            await compare.VerifyAsync(Path.Combine(project, "data", "images", "val"), Path.Combine(project, "data", "masks", "val"));
+            compare.Close();
+            WriteSmokeLog("WPF precision comparison: ORT FP32 and saved HTML report");
+
             var key = Path.Combine(exports, "model.key");
             var encrypted = Path.Combine(exports, "model.dvsenc");
             await workspace.CreateKeyAsync(key);

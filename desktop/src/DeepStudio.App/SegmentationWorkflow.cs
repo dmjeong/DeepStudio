@@ -56,7 +56,7 @@ internal sealed class SegmentationWorkflow(EngineConnection engine)
             await SendAsync("cancel", new { job_id = jobId });
     }
 
-    private async Task<StudioJobResult> RunJobAsync(object options, Action<JsonElement> onEvent)
+    internal async Task<StudioJobResult> RunJobAsync(object options, Action<JsonElement> onEvent)
     {
         var created = await SendAsync("start", options);
         string id = created.GetProperty("id").GetString()
