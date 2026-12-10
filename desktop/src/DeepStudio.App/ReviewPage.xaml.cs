@@ -1,0 +1,245 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace DeepStudio.App;
+
+public partial class ReviewPage : UserControl
+{
+    private sealed record Row(int Index, string File, string Source, string Decision, double? Score, double? Milliseconds);
+    private sealed record Saved(string Id, string Time, int Count)
+    {
+        public string Label => $"{Time} · {Count}장";
+    }
+
+    private Workspace? workspace;
+    private string attachedProject = "", modelPath = "", cropPath = "", runId = "";
+    private bool archived, populating;
+    private int offset, count, pageRevision, imageRevision;
+    private const int PerPage = 60;
+
+    public ReviewPage() => InitializeComponent();
+
+    internal void Attach(Workspace value) => workspace = value;
+
+    internal void Activate()
+    {
+        if (workspace is null)
+            return;
+        if (attachedProject != workspace.ProjectPath)
+        {
+            attachedProject = workspace.ProjectPath;
+            modelPath = cropPath = runId = "";
+            archived = false;
+            pageRevision++;
+            imageRevision++;
+            Rows.ItemsSource = null;
+            Original.Source = Result.Source = null;
+            Note.Text = Metrics.Text = "";
+        }
+        Model.Text = modelPath.Length == 0 ? workspace.CheckpointPath : modelPath;
+    }
+
+    private void ChooseModel(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.onnx;*.json|모든 파일|*.*" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+            Model.Text = modelPath = picker.FileName;
+    }
+
+    private void SelectCrop(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "크롭 설정|*.json" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            cropPath = picker.FileName;
+            Full.IsChecked = false;
+            Note.Text = cropPath;
+        }
+    }
+
+    private async void Start(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+            await RunAsync(picker.FileNames);
+    }
+
+    internal async Task RunAsync(string[] images)
+    {
+        if (workspace is null || !workspace.CanEdit)
+            return;
+        try
+        {
+            Activate();
+            if (attachedProject.Length == 0 || !File.Exists(Model.Text))
+                throw new InvalidOperationException("프로젝트와 사용할 모델을 선택하세요.");
+            if (!int.TryParse(Threads.Text, CultureInfo.InvariantCulture, out int threads) || threads is < 1 or > 512)
+                throw new ArgumentException("CPU 스레드 수는 1~512 사이입니다.");
+            var job = await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "infer", project_path = attachedProject, weights = Model.Text, images,
+                runtime = Runtime.SelectedValue, threads, device = "cpu", gradcam = Cam.IsChecked == true,
+                crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
+                segment_review = new { min_area = 1, min_score = 0 },
+            }, "이미지 추론 중");
+            archived = false;
+            runId = job.Id;
+            await ResetReviewAsync();
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void Stop(object sender, RoutedEventArgs e)
+    {
+        if (workspace is not null) await workspace.CancelAsync();
+    }
+
+    private async void Archive(object sender, RoutedEventArgs e) => await ArchiveAsync();
+
+    internal async Task ArchiveAsync()
+    {
+        if (workspace is null || runId.Length == 0 || archived)
+            return;
+        try
+        {
+            await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "inference_archive", project_path = attachedProject, job_id = runId,
+            }, "추론 결과를 프로젝트에 보관 중");
+            archived = true;
+            Note.Text = "결과를 프로젝트에 보관했습니다.";
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void OpenRuns(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || attachedProject.Length == 0)
+            return;
+        try
+        {
+            var result = await workspace.RequestAsync("inference_runs", new { project_path = attachedProject });
+            var runs = result.GetProperty("runs").EnumerateArray().Select(row =>
+                new Saved(Text(row, "id"), Text(row, "finished_at"), row.GetProperty("output").GetProperty("completed").GetInt32())).ToArray();
+            var list = new ListBox { ItemsSource = runs, DisplayMemberPath = "Label", Margin = new Thickness(12), SelectedIndex = 0 };
+            var dialog = new Window { Owner = Window.GetWindow(this), Title = "보관된 추론", Width = 420, Height = 350,
+                Content = list, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is Saved) dialog.DialogResult = true; };
+            list.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && list.SelectedItem is Saved) dialog.DialogResult = true; };
+            if (dialog.ShowDialog() == true && list.SelectedItem is Saved saved)
+            {
+                archived = true;
+                runId = saved.Id;
+                await ResetReviewAsync();
+            }
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async Task ResetReviewAsync()
+    {
+        populating = true;
+        try { Classes.ItemsSource = Decisions.ItemsSource = null; Search.Text = ""; }
+        finally { populating = false; }
+        offset = 0;
+        await LoadPageAsync();
+    }
+
+    private async void SearchRows(object sender, RoutedEventArgs e) { offset = 0; await LoadPageAsync(); }
+    private async void ApplyFilters(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating) { offset = 0; await LoadPageAsync(); }
+    }
+    private async void Previous(object sender, RoutedEventArgs e) { if (offset > 0) { offset -= PerPage; await LoadPageAsync(); } }
+    private async void Next(object sender, RoutedEventArgs e) { if (offset + PerPage < count) { offset += PerPage; await LoadPageAsync(); } }
+
+    private async Task LoadPageAsync()
+    {
+        if (workspace is null || runId.Length == 0)
+            return;
+        int revision = ++pageRevision;
+        try
+        {
+            var page = await workspace.RequestAsync("inference_results", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived, offset, limit = PerPage, search = Search.Text,
+                class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
+            });
+            if (revision != pageRevision)
+                return;
+            populating = true;
+            try
+            {
+                if (Classes.ItemsSource is null)
+                {
+                    Classes.ItemsSource = new[] { "전체 클래스" }.Concat(page.GetProperty("classes").EnumerateArray().Select(item => item.GetString() ?? "").Where(item => item.Length != 0)).ToArray();
+                    Decisions.ItemsSource = new[] { "전체 판정" }.Concat(page.GetProperty("decisions").EnumerateArray().Select(item => item.GetString() ?? "")).ToArray();
+                    Classes.SelectedIndex = Decisions.SelectedIndex = 0;
+                }
+                count = page.GetProperty("filtered_total").GetInt32();
+                Rows.ItemsSource = page.GetProperty("results").EnumerateArray().Select(row =>
+                    new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
+                            Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000)).ToArray();
+                Rows.SelectedIndex = 0;
+                Note.Text = $"{(count == 0 ? 0 : offset + 1)}–{Math.Min(offset + PerPage, count)} / {count}장";
+            }
+            finally { populating = false; }
+            await LoadImageAsync();
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void ShowRow(object sender, SelectionChangedEventArgs e) { if (!populating) await LoadImageAsync(); }
+    private async void RefreshImage(object sender, RoutedEventArgs e) => await LoadImageAsync();
+
+    private async Task LoadImageAsync()
+    {
+        int revision = ++imageRevision;
+        Original.Source = Result.Source = null;
+        Metrics.Text = "";
+        if (workspace is null || runId.Length == 0 || Rows.SelectedItem is not Row row)
+            return;
+        try
+        {
+            var image = await workspace.RequestAsync("inference_image", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
+            });
+            if (revision != imageRevision)
+                return;
+            Original.Source = Decode(Text(image, "original_png"));
+            Result.Source = Decode(Text(image, "result_png"));
+            var evaluation = image.GetProperty("evaluation");
+            Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
+                ? string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
+                : Text(image, "error");
+        }
+        catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
+    }
+
+    internal int VisibleResults => Rows.Items.Count;
+    internal bool HasComparison => Original.Source is not null && Result.Source is not null;
+
+    private static BitmapImage? Decode(string data)
+    {
+        if (data.Length == 0) return null;
+        using var bytes = new MemoryStream(Convert.FromBase64String(data));
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = bytes;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private static double? Number(JsonElement row, string key) => row.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+    private static string Text(JsonElement row, string key) => row.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+}

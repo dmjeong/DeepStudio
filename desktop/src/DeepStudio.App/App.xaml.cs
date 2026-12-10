@@ -29,6 +29,9 @@ public partial class ApplicationHost : Application
                 window.Closed += (_, _) => closed.TrySetResult();
                 window.Show();
                 await workspace.ConnectAsync();
+                if (e.Args is [var input] && Path.IsPathFullyQualified(input) &&
+                    string.Equals(Path.GetExtension(input), ".dvproj", StringComparison.OrdinalIgnoreCase))
+                    await workspace.OpenProjectAsync(input);
                 await closed.Task;
             }
             Shutdown();
@@ -78,6 +81,11 @@ public partial class ApplicationHost : Application
             Require(File.Exists(workspace.CheckpointPath) && workspace.Best.StartsWith("Best epoch 1", StringComparison.Ordinal), workspace);
             await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
             Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
+
+            await window.VerifyReviewAsync([Path.Combine(project, "data", "images", "val", "0.png"),
+                                            Path.Combine(project, "data", "images", "val", "1.png")]);
+            Require(Directory.EnumerateDirectories(Path.Combine(project, "inference-runs")).Any(), workspace);
+            WriteSmokeLog("WPF batch inference: two images, original comparison, project-owned archive");
 
             var exports = Path.Combine(project, "exports");
             var onnx = Path.Combine(exports, "model.onnx");

@@ -252,6 +252,18 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert detail["image_path"] == image and detail["status"] == "ok"
         assert sum(detail["details"]["pixel_counts"].values()) == 48 * 64
         assert (Path(inferred["result_dir"]) / "0.thumb.png").is_file()
+        query = {"project_path": str(path), "run_id": inference["id"]}
+        batch = call("inference_results", query)
+        assert batch["total"] == 1 and batch["results"][0]["filename"] == "원본 0.png"
+        shown = call("inference_image", {**query, "index": 0})
+        assert shown["path"] == image and shown["original_png"] and shown["result_png"]
+        archive = call("start", {"kind": "inference_archive", "project_path": str(path), "job_id": inference["id"]})
+        archived, _ = wait_for_job(call, archive["id"])
+        assert archived["job"]["status"] == "completed", archived["console"]
+        import shutil
+        shutil.rmtree(state / "jobs" / inference["id"])
+        assert call("inference_runs", {"project_path": str(path)})["runs"][0]["id"] == inference["id"]
+        assert call("inference_image", {**query, "saved": True, "index": 0}) == shown
 
         clear = tmp_path / "exported.onnx"
         options = {"kind": "export", "weights": checkpoint, "project_path": str(path),

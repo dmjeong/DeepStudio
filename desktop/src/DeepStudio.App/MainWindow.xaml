@@ -33,7 +33,7 @@
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <ListBoxItem Content="프로젝트" AutomationProperties.AutomationId="NavProject" />
-                    <ListBoxItem Content="분할 라벨링" AutomationProperties.AutomationId="NavDataset" />
+                    <ListBoxItem Content="데이터셋" AutomationProperties.AutomationId="NavDataset" />
                     <ListBoxItem Content="학습" AutomationProperties.AutomationId="NavTrain" />
                     <ListBoxItem Content="추론" AutomationProperties.AutomationId="NavInfer" />
                     <ListBoxItem Content="내보내기" AutomationProperties.AutomationId="NavExport" />
@@ -58,6 +58,7 @@
                                 <ComboBoxItem Content="Object Detection" Tag="detect" />
                                 <ComboBoxItem Content="Segmentation" Tag="segment" />
                                 <ComboBoxItem Content="Anomaly Detection" Tag="anomaly" />
+                                <ComboBoxItem Content="Oriented Bounding Box" Tag="obb" />
                             </ComboBox>
                             <TextBlock Text="클래스 (쉼표로 구분)" Style="{StaticResource FieldLabel}" />
                             <TextBox x:Name="ProjectClassesInput" Width="360" HorizontalAlignment="Left" AutomationProperties.Name="결함 클래스" />
@@ -133,22 +134,7 @@
                     </ScrollViewer>
                 </Border>
                 <Border x:Name="InferPage" Style="{StaticResource Panel}" Visibility="Collapsed">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Top">
-                            <TextBlock Text="추론" Style="{StaticResource Heading}" />
-                            <TextBlock Text="{Binding CheckpointPath}" Foreground="{StaticResource TextSecondary}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,12">
-                                <Button Content="이미지 선택 및 추론" Click="Infer" IsEnabled="{Binding CanDeploy}"
-                                        AutomationProperties.AutomationId="RunInference" />
-                                <Button Content="중지" Margin="8,0,0,0" Click="Cancel" IsEnabled="{Binding CanCancel}" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding InferenceSummary}" Margin="0,4,0,12" AutomationProperties.AutomationId="InferenceSummary" />
-                        </StackPanel>
-                        <Border Background="#E7ECF0" Padding="8" MinHeight="110">
-                            <Image Source="{Binding PreviewPath}" Stretch="Uniform" HorizontalAlignment="Left"
-                                   AutomationProperties.Name="분할 결과 미리보기" />
-                        </Border>
-                    </DockPanel>
+                    <local:ReviewPage x:Name="Review" />
                 </Border>
                 <Border x:Name="ExportPage" Style="{StaticResource Panel}" Visibility="Collapsed">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">

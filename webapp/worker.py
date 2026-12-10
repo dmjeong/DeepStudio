@@ -919,9 +919,28 @@ def project_generation(context, payload):
         return {"status": "cancelled", "output": {}}
 
 
+def inference_archive(context, payload):
+    from studio_bridge.inference import archive_inference
+
+    if context.cancelled():
+        return {"status": "cancelled"}
+    result = archive_inference(restore_project(payload["project"]), payload["job"], Path(payload["job_dir"]))
+    return {"status": "completed", "output": result}
+
+
 def precision_benchmark(context, payload):
     from export.precision_job import precision_benchmark as compare
     return compare(context, payload)
+
+
+def model_settings_job(context, payload):
+    from studio_bridge.model_settings import model_settings_job as run_settings
+    return run_settings(context, payload)
+
+
+def vlm_job(context, payload):
+    from studio_bridge.vlm_settings import vlm_job as run_vlm
+    return run_vlm(context, payload)
 
 
 OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate,
@@ -929,7 +948,8 @@ OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_syn
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
               "dataset_edit": dataset_edit, "inspect_model": inspect_model,
-              "precision_benchmark": precision_benchmark}
+              "precision_benchmark": precision_benchmark, "inference_archive": inference_archive,
+              "model_settings_job": model_settings_job, "vlm_job": vlm_job}
 
 
 def run_job(request_path, monitor_parent=True):

@@ -17,6 +17,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = workspace;
         Dataset.Attach(workspace);
+        Review.Attach(workspace);
     }
 
     private async void Navigate(object sender, SelectionChangedEventArgs e)
@@ -28,6 +29,8 @@ public partial class MainWindow : Window
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
         if (DatasetHost.Visibility == Visibility.Visible)
             await Dataset.ActivateAsync();
+        if (InferPage.Visibility == Visibility.Visible)
+            Review.Activate();
         if (TrainPage.Visibility == Visibility.Visible && trainingProject != workspace.ProjectPath)
             await RefreshTrainingFormAsync();
     }
@@ -115,11 +118,13 @@ public partial class MainWindow : Window
         await workspace.TrainModelAsync(model.Name, options);
     }
 
-    private async void Infer(object sender, RoutedEventArgs e)
+    internal async Task VerifyReviewAsync(string[] images)
     {
-        var dialog = new OpenFileDialog { Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff|모든 파일|*.*" };
-        if (dialog.ShowDialog(this) == true)
-            await workspace.InferSegmentationAsync(dialog.FileName);
+        Navigation.SelectedIndex = 3;
+        await Review.RunAsync(images);
+        if (Review.VisibleResults != images.Length || !Review.HasComparison)
+            throw new InvalidOperationException("배치 추론과 원본 비교를 확인하지 못했습니다.");
+        await Review.ArchiveAsync();
     }
 
     private async void ExportPlain(object sender, RoutedEventArgs e)

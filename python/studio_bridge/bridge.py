@@ -79,6 +79,10 @@ class StudioBridge:
             "project_create": self.project_create,
             "project_open": self.project_open,
             "training_options": self.training_options,
+            "inference_runs": self.inference_runs,
+            "inference_results": self.inference_results,
+            "inference_image": self.inference_image,
+            "generation_info": self.generation_info,
             "dataset_list": self.dataset_list,
             "mask_open": self.mask_open,
             "mask_save": self.mask_save,
@@ -242,6 +246,59 @@ class StudioBridge:
         create_key(path)
         return {"path": path, "created": True}
 
+    def inference_runs(self, data):
+        from .inference import saved_runs
+
+        project = self._load_project(data.get("project_path"))
+        return {"runs": saved_runs(project)}
+
+    def _inference_source(self, data):
+        from .inference import archived_results
+
+        project = self._load_project(data.get("project_path"))
+        if data.get("saved"):
+            return project, archived_results(project, data.get("run_id"))
+        job = self.manager.read(data["run_id"])["job"]
+        if job["kind"] != "infer" or job["project_path"] != project._active_filepath:
+            raise ValueError("다른 프로젝트의 추론 기록입니다.")
+        return project, self.manager.directory(job["id"]) / "results"
+
+    def inference_results(self, data):
+        from .inference import review
+
+        _number(data.get("offset", 0), "결과 시작 번호", 0)
+        _number(data.get("limit", 100), "결과 단위", 1, 200)
+        project, source = self._inference_source(data)
+        return review(source, project_view(project), data)
+
+    def inference_image(self, data):
+        from .inference import review_image
+
+        _, source = self._inference_source(data)
+        return review_image(source, data.get("index"), cam=bool(data.get("cam")))
+
+    def generation_info(self, data):
+        from gen.project_generation import ProjectGenerationStore, class_options
+        from gen.defect_generator import DEFECT_INFO
+
+        project = self._load_project(data.get("project_path"))
+        store = ProjectGenerationStore(project)
+        key = data.get("batch_id")
+        if not key:
+            batches = [{"id": item["id"], "created": item["created"], "count": len(item["samples"])}
+                       for item in store.batches()[:100]]
+            return {"classes": class_options(project), "batches": batches,
+                    "methods": [{"id": method.value, "label": spec["name"]} for method, spec in DEFECT_INFO.items()]}
+        batch = store.load(key)
+        samples = []
+        for item in batch["samples"]:
+            directory = store.directory("batches", key) / item["id"]
+            samples.append({**item, "class_name": batch["classes"][item["class_id"]],
+                            "original_path": str(directory / "original.png"),
+                            "preview_path": str(directory / "image.png"),
+                            "mask_path": str(directory / "changed.png")})
+        return {"samples": samples, "batch_id": key}
+
     def _prepare(self, kind, data):
         payload = dict(data)
         payload.pop("kind", None)
@@ -264,6 +321,16 @@ class StudioBridge:
             if not isinstance(images, list) or not images:
                 raise ValueError("추론 이미지가 1장 이상 필요합니다.")
             payload["images"] = [_path(image, "추론 이미지") for image in images]
+            if len(set(payload["images"])) != len(images):
+                raise ValueError("중복 없는 추론 이미지를 선택하세요.")
+            if "crop_mode" in payload:
+                from core.inference_region import read_input_region
+
+                payload["input_region"] = read_input_region(payload.pop("crop_mode"), payload.pop("crop_json", ""))
+        if kind == "inference_archive":
+            view = self.manager.read(payload["job_id"])["job"]
+            payload["job"] = view
+            payload["job_dir"] = str(self.manager.directory(view["id"]))
         if kind in ("infer", "export"):
             payload["weights"] = _path(payload.get("weights"), "모델 또는 체크포인트")
         if kind == "export":
