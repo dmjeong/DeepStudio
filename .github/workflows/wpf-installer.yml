@@ -8,7 +8,9 @@ on:
       - 'desktop/src/**'
       - 'desktop/scripts/wpf.py'
       - 'desktop/scripts/wpf_installer.py'
-      - 'python/studio_bridge/**'
+      - 'python/**'
+      - 'gui/core/**'
+      - 'webapp/**'
       - '.github/workflows/wpf-installer.yml'
   workflow_dispatch:
 

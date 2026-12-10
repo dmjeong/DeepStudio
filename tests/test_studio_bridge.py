@@ -62,7 +62,7 @@ def connection(state):
 
 
 def wait_for_job(call, job_id):
-    events, offset = [], 0
+    events, offset, result = [], 0, {}
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         result = call("read", {"job_id": job_id, "offset": offset})
@@ -71,7 +71,76 @@ def wait_for_job(call, job_id):
         if result["job"]["status"] in TERMINAL and len(result["events"]) < 250:
             return result, events
         time.sleep(0.05)
-    pytest.fail(f"worker did not terminate: {job_id}")
+    status = result.get("job", {})
+    warnings = call("list").get("warnings", [])
+    pytest.fail(f"worker did not terminate: {job_id} ({status.get('kind')}, {status.get('status')}, "
+                f"finished={status.get('finished_at')}, offset={offset})\n"
+                f"error: {status.get('error')}\nmanager warnings: {warnings[-5:]}\n"
+                f"last worker events: {[entry.get('event') for entry in events[-5:]]}\n"
+                f"console: {result.get('console', '')}")
+
+
+def test_job_read_serializes_metadata_against_the_completion_monitor(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from webapp.jobs import JobManager
+    from webapp.storage import write_json
+
+    manager = JobManager(tmp_path)
+    job_id = "7" * 32
+    write_json(manager.root / job_id / "job.json", {"id": job_id, "kind": "project_copy", "status": "failed",
+               "created_at": "2026-12-11"})
+    original = manager._metadata
+
+    def attempt_monitor_lock():
+        acquired = manager.lock.acquire(blocking=False)
+        if acquired:
+            manager.lock.release()
+        return acquired
+
+    def probe(path):
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            assert not worker.submit(attempt_monitor_lock).result(timeout=5)
+        return original(path)
+
+    monkeypatch.setattr(manager, "_metadata", probe)
+    assert manager.read(job_id)["job"]["status"] == "failed"
+
+
+@pytest.mark.parametrize("winerror", [32, 5, 123])
+def test_job_completion_survives_windows_atomic_replace_failure(tmp_path, monkeypatch, winerror):
+    from unittest.mock import Mock
+    import psutil
+    from webapp import storage
+    from webapp.jobs import JobManager
+
+    manager = JobManager(tmp_path)
+    job_id = "a" * 32
+    path = manager.root / job_id / "job.json"
+    storage.write_json(path, {"id": job_id, "kind": "project_copy", "status": "running", "created_at": "2026-12-11",
+                             "owner_pid": os.getpid(), "owner_started": psutil.Process().create_time()})
+    storage.write_json(path.with_name("result.json"), {"status": "failed", "error": "destination exists"})
+    replace = storage.os.replace
+    attempts = []
+
+    def with_sharing_violation(staged, target):
+        attempts.append(target)
+        if len(attempts) <= 2:
+            exc = PermissionError("simulated Windows destination conflict")
+            exc.winerror = winerror
+            raise exc
+        replace(staged, target)
+
+    monkeypatch.setattr(storage.os, "replace", with_sharing_violation)
+    manager.active_id = job_id
+    manager._wait(job_id, Mock(wait=Mock(return_value=0)))
+    assert manager.active_id is None
+    view = manager.read(job_id)["job"]
+    assert view["status"] == "failed" and view["error"] == "destination exists"
+    assert manager.cancel(job_id)["status"] == "failed"
+    assert not path.with_name("cancel").exists()
+    assert attempts == [path] * (3 if winerror in (32, 5) else 1)
+    assert storage.read_json(path)["status"] == ("failed" if winerror in (32, 5) else "running")
+    assert bool(manager.warnings) == (winerror == 123)
 
 
 def read_saved_job(job_dir):

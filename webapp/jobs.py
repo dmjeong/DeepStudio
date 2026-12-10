@@ -161,8 +161,11 @@ class JobManager:
                         else:
                             job["project_error"] = message
                 if job is not None and path.is_file():
-                    write_json(path, job)
                     self._jobs[job_id] = job
+                    try:
+                        write_json(path, job)
+                    except OSError as exc:
+                        self.warnings.append(f"작업 {job_id} 종료 상태를 디스크에 기록하지 못했습니다: {exc}")
                 else:
                     self._jobs.pop(job_id, None)
             finally:
@@ -171,7 +174,7 @@ class JobManager:
     def cancel(self, job_id):
         with self.lock:
             directory = self.directory(job_id)
-            job = read_json(directory / "job.json")
+            job = self._metadata(directory / "job.json")
             if job["status"] not in TERMINAL:
                 (directory / "cancel").touch()
                 job["status"] = "cancelling"
@@ -251,6 +254,9 @@ class JobManager:
         job = self._safe_metadata(path)
         if job is None:
             raise ValueError("손상된 작업 기록. 저장 공간 화면에서 내보내기 또는 정리 가능")
+        cached = self._jobs.get(job["id"])
+        if job["status"] not in TERMINAL and cached is not None and cached["status"] in TERMINAL:
+            return dict(cached)
         result = path.parent / "result.json"
         if job["status"] not in TERMINAL and not self._owner_alive(path.parent, job):
             try:
@@ -272,8 +278,9 @@ class JobManager:
         return job
 
     def read(self, job_id, offset=0):
-        directory = self.directory(job_id)
-        job = self._metadata(directory / "job.json")
+        with self.lock:
+            directory = self.directory(job_id)
+            job = self._metadata(directory / "job.json")
         events = []
         path = directory / "events.jsonl"
         if path.exists():
