@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import runpy
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -68,6 +69,20 @@ class WpfInstaller(unittest.TestCase):
             installer.trim_torch_build_inputs(site)
             self.assertFalse(headers.exists())
             self.assertEqual({path.name for path in files.iterdir()}, {"torch_cpu.dll", "LICENSE.txt", "_C.pyd"})
+
+    def test_private_python_locates_all_import_roots_after_relocation(self):
+        with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
+            installed = Path(temporary).resolve() / "설치 폴더"
+            python = installed / "runtime/python"
+            site = python / "Lib/site-packages"
+            site.mkdir(parents=True)
+            installer.configure_private_python(python)
+            with patch.object(sys, "path", list(sys.path)), \
+                    patch.object(sys, "executable", str(python / "python.exe")), \
+                    patch.object(sys, "dont_write_bytecode"), \
+                    patch.object(sys, "stdout", None), patch.object(sys, "stderr", None):
+                runpy.run_path(str(site / "sitecustomize.py"))
+                self.assertEqual(sys.path[:3], [str(p) for p in (installed, installed / "gui", installed / "python")])
 
     def test_installed_file_verification_restores_manifest_on_failure(self):
         with TemporaryDirectory(prefix="wpf-package-test-") as temporary:

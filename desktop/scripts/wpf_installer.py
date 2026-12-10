@@ -167,6 +167,22 @@ def trim_torch_build_inputs(site):
     print(f"Excluded {len(files)} PyTorch linker archives ({savings:,} bytes) and development headers.", flush=True)
 
 
+def configure_private_python(python):
+    (python / "python311._pth").write_text(
+        "Lib\nDLLs\n.\nLib/site-packages\nimport site\n", encoding="ascii",
+    )
+    (python / "Lib/site-packages/sitecustomize.py").write_text(
+        "from pathlib import Path\nimport sys\n"
+        "root = Path(sys.executable).resolve().parents[2]\n"
+        "sys.path[:0] = [str(root), str(root / 'gui'), str(root / 'python')]\n"
+        "sys.dont_write_bytecode = True\n"
+        "for stream in (sys.stdout, sys.stderr):\n"
+        "    if stream is not None and hasattr(stream, 'reconfigure') and not stream.isatty():\n"
+        "        stream.reconfigure(encoding='utf-8', errors='backslashreplace')\n",
+        encoding="utf-8",
+    )
+
+
 def install_python(payload, archive):
     runtime = payload / "runtime"
     runtime.mkdir()
@@ -179,7 +195,8 @@ def install_python(payload, archive):
     env.pop("PYTHONHOME", None)
     env.pop("VIRTUAL_ENV", None)
     installed = ["numpy", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
-                 "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2"]
+                 "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2",
+                 "model_runtime.worker_protocol", "webapp.worker"]
     run(exe, "-m", "pip", "install", "--no-compile", "--only-binary=:all:", "setuptools", "wheel",
         "--extra-index-url", "https://download.pytorch.org/whl/cpu",
         "-r", INSTALLER / "requirements-cpu.txt", env=env)
@@ -194,18 +211,10 @@ def install_python(payload, archive):
     write_json(python / "installed-packages.json", {"python": PYTHON_VERSION, "source": PYTHON_URL,
                                                      "sha256": PYTHON_SHA256, "distributions": packages,
                                                      "omitted_build_inputs": ["torch/lib/*.lib", "torch/include"]})
-    # CPython resolves these paths relative to the interpreter, including after installation moves.
-    (python / "python311._pth").write_text(
-        "Lib\nDLLs\n.\nLib/site-packages\n../..\n../../gui\n../../python\nimport site\n", encoding="ascii",
-    )
-    (site / "sitecustomize.py").write_text(
-        "import sys\nsys.dont_write_bytecode = True\n"
-        "for stream in (sys.stdout, sys.stderr):\n"
-        "    if stream is not None and hasattr(stream, 'reconfigure') and not stream.isatty():\n"
-        "        stream.reconfigure(encoding='utf-8', errors='backslashreplace')\n",
-        encoding="utf-8",
-    )
-    import_check = f"import importlib, sys; assert sys.flags.isolated; [importlib.import_module(p) for p in {installed!r}]"
+    configure_private_python(python)
+    import_check = (f"import importlib, sys; assert sys.flags.isolated; "
+                    f"print('Private Python paths:', sys.path, flush=True); "
+                    f"[importlib.import_module(p) for p in {installed!r}]")
     run(exe, "-B", "-c", import_check, cwd=payload, env=env)
 
 
