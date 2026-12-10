@@ -100,7 +100,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         }
     }
 
-    private async Task<JsonElement> RequestAsync(string command, object? payload = null)
+    internal async Task<JsonElement> RequestAsync(string command, object? payload = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var response = await connection.SendAsync(command, payload, timeout.Token);

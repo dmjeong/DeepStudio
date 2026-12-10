@@ -16,22 +16,33 @@ public partial class MainWindow : Window
         this.workspace = workspace;
         InitializeComponent();
         DataContext = workspace;
+        Dataset.Attach(workspace);
     }
 
-    private void Navigate(object sender, SelectionChangedEventArgs e)
+    private async void Navigate(object sender, SelectionChangedEventArgs e)
     {
         if (ModelsPage is null)
             return;
-        FrameworkElement[] pages = [ProjectPage, TrainPage, InferPage, ExportPage, ModelsPage];
+        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, ModelsPage];
         for (var index = 0; index < pages.Length; index++)
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
+        if (DatasetHost.Visibility == Visibility.Visible)
+            await Dataset.ActivateAsync();
+    }
+
+    internal Task VerifyDatasetEditorAsync()
+    {
+        return Dataset.VerifyEditorAsync();
     }
 
     private async void OpenProject(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "DeepStudio 프로젝트 (*.dvproj)|*.dvproj" };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
+        {
+            Dataset.ResetDocument();
             await workspace.OpenProjectAsync(dialog.FileName);
+        }
     }
 
     private async void CreateProject(object sender, RoutedEventArgs e)
@@ -43,9 +54,12 @@ public partial class MainWindow : Window
             return;
         }
         var dialog = new OpenFolderDialog { Title = "프로젝트를 만들 상위 폴더 선택" };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
+        {
+            Dataset.ResetDocument();
             await workspace.CreateSegmentationAsync(Path.Combine(dialog.FolderName, name), name,
                 ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
     }
 
     private async void Train(object sender, RoutedEventArgs e)
@@ -57,6 +71,13 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(this, "에폭·배치·입력 크기는 정수로 입력하고 장치를 선택하세요.", "분할 학습",
                 MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (Dataset.IsDirty)
+        {
+            MessageBox.Show(this, "편집한 정답을 저장한 뒤 학습을 시작하세요.", "분할 학습",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Navigation.SelectedIndex = 1;
             return;
         }
         await workspace.TrainSegmentationAsync(new(epochs, batch, size, device, device == "cuda" && AmpInput.IsChecked == true));
@@ -101,6 +122,11 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (!Dataset.CanLeaveImage())
+        {
+            e.Cancel = true;
+            return;
+        }
         if (workspace.IsBusy && MessageBox.Show(this, "실행 중인 작업을 중지하고 닫을까요?", "DeepStudio",
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             e.Cancel = true;

@@ -21,3 +21,7 @@ Windows에서 WPF 시작 시험을 실행할 때는 `DeepStudio.App.exe --smoke-
 4. **내보내기**에서 ONNX FP32나 암호화 모델을 선택합니다. 암호화 작업에는 32바이트 키 파일이 필요합니다. 새 키 생성 버튼으로 만들 수 있고, 배포할 때는 키와 `.dvsenc`를 현장 로더에 지정합니다. [분할 SDK 예제](../example/cpp/segmentation/README.ko.md)
 
 `python desktop\scripts\wpf.py smoke-e2e --exe <게시한-exe> --log <로그파일>`은 합성 데이터로 학습·추론·내보내기를 실행합니다. 암호화·평문 FP32 모델의 ORT 출력도 비교합니다.
+
+## 분할 정답 편집
+
+**분할 라벨링**에서 Train·Validation·Test를 고르고 이미지를 선택합니다. 오른쪽 목록에서 영역 클래스를 정한 다음 브러시로 그립니다. 지우개로 칠한 픽셀은 배경으로 저장됩니다. 확대·스크롤 상태에서도 원본 픽셀 기준으로 기록합니다. 캔버스에서 Ctrl+Z, Ctrl+Y, Ctrl+S를 사용할 수 있습니다. 기존 ignore 픽셀과 잠긴 영역은 보호됩니다.

@@ -1,0 +1,106 @@
+using System.Diagnostics;
+using DeepStudio.App;
+
+CheckStrokeAndErase();
+CheckLineGeometry();
+CheckLargeStroke();
+Console.WriteLine("Mask editing checks passed.");
+
+static void CheckStrokeAndErase()
+{
+    byte[] initial = new byte[20];
+    initial[7] = 255;
+    var mask = new MaskEditing(5, 4, initial);
+    initial[0] = 9;
+    Require(mask.Pixels.Span[0] == 0, "the editor owns its pixels");
+
+    mask.BeginStroke(1, 1, 1, 3);
+    Require(mask.DirtyRegion == new MaskRect(0, 0, 2, 3), "dirty rectangle in source pixels");
+    mask.ContinueStroke(9, 1);
+    Require(mask.HasActiveStroke && mask.IsDirty && !mask.CanUndo, "live stroke state");
+    Require(mask.EndStroke(), "paint committed");
+    Require(mask.Pixels.Span[7] == 255 && mask.Pixels.Span[9] == 3, "ignore protected and right edge painted");
+    Require(mask.Undo() && !mask.IsDirty && mask.CanRedo, "undo to exact saved state");
+    Require(mask.Pixels.Span[7] == 255 && mask.Pixels.Span[9] == 0, "undo preserves ignore");
+
+    mask.BeginStroke(2, 1, 0, 0);
+    Require(!mask.EndStroke() && mask.CanRedo, "no-op erase preserves redo");
+    Require(mask.Redo(), "redo available");
+    mask.MarkSaved();
+    Require(!mask.IsDirty && mask.CanUndo, "save sets dirty baseline without clearing history");
+
+    mask.BeginStroke(4, 1, 0, 0);
+    mask.ContinueStroke(2, 1);
+    Require(mask.EndStroke(), "erase committed");
+    Require(mask.Pixels.Span[9] == 0 && mask.Pixels.Span[7] == 255, "erase restores background only");
+    Require(mask.Undo() && !mask.IsDirty && mask.CanRedo, "undo erase returns to saved state");
+
+    mask.BeginStroke(4, 1, 0, 255);
+    Require(mask.Pixels.Span[9] == 255, "new ignore index can be painted");
+    mask.CancelStroke();
+    Require(mask.Pixels.Span[9] == 3 && !mask.IsDirty && mask.CanRedo, "cancel restores interrupted stroke");
+    Require(mask.Undo() && mask.IsDirty, "moving across the save revision is dirty");
+    mask.BeginStroke(0, 0, 0, 7);
+    Require(mask.EndStroke() && mask.IsDirty && !mask.CanRedo, "branch discards redo without reusing a revision");
+}
+
+static void CheckLineGeometry()
+{
+    const int width = 15;
+    const int height = 11;
+    var random = new Random(2773);
+    for (int test = 0; test < 500; test++)
+    {
+        byte[] pixels = new byte[width * height];
+        pixels[random.Next(pixels.Length)] = 255;
+        int x0 = random.Next(width);
+        int y0 = random.Next(height);
+        int x1 = random.Next(width);
+        int y1 = random.Next(height);
+        int radius = random.Next(6);
+        var mask = new MaskEditing(width, height, pixels);
+        mask.BeginStroke(x0, y0, radius, 1);
+        mask.ContinueStroke(x1, y1);
+        mask.EndStroke();
+
+        int length = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0));
+        for (int step = 0; step <= length; step++)
+        {
+            double ratio = length == 0 ? 0.0 : (double)step / length;
+            int cx = x0 + (int)Math.Round((x1 - x0) * ratio, MidpointRounding.AwayFromZero);
+            int cy = y0 + (int)Math.Round((y1 - y0) * ratio, MidpointRounding.AwayFromZero);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int dx = x - cx;
+                int dy = y - cy;
+                int index = y * width + x;
+                if (dx * dx + dy * dy <= radius * radius && pixels[index] != 255)
+                    pixels[index] = 1;
+            }
+        }
+
+        Require(mask.Pixels.Span.SequenceEqual(pixels), $"painted outline {test}");
+    }
+}
+
+static void CheckLargeStroke()
+{
+    var mask = new MaskEditing(3840, 2160, new byte[3840 * 2160]);
+    var clock = Stopwatch.StartNew();
+    mask.BeginStroke(0, 400, 128, 4);
+    mask.ContinueStroke(3839, 400);
+    mask.EndStroke();
+    Console.WriteLine($"3840×2160, radius 128, full-width stroke: {clock.Elapsed.TotalMilliseconds:F1} ms.");
+
+    Require(mask.Pixels.Span[400 * 3840] == 4 && mask.Pixels.Span[401 * 3840 - 1] == 4, "paint spans both edges");
+    Require(mask.Pixels.Span[272 * 3840 + 1919] == 4 && mask.Pixels.Span[271 * 3840 + 1919] == 0, "exact circle radius");
+    Require(mask.Undo(), "large stroke still undoable");
+    Require(mask.Pixels.Span.IndexOfAnyExcept((byte)0) == -1, "large stroke pixels restored");
+}
+
+static void Require(bool valid, string description)
+{
+    if (!valid)
+        throw new InvalidOperationException("Failed check: " + description);
+}

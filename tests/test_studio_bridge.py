@@ -1,3 +1,4 @@
+import base64
 from contextlib import contextmanager
 import io
 import json
@@ -131,6 +132,62 @@ def test_partial_frames_and_bad_json(tmp_path, monkeypatch):
     assert Frame.read(sink).header["code"] == "invalid_request"
     assert Frame.read(sink).header["status"] == "ok"
     assert bridge.serve(PartialRead(good_frame[:-1]), io.BytesIO()) == 2
+
+
+def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "python"))
+    from core.mask_annotations import MaskDocument
+
+    with connection(tmp_path / "state") as call:
+        opened = call("project_create", {"name": "분할 편집", "task": "segment",
+                      "path": str(tmp_path / "라벨링"), "class_names": ["crack", "이물"]})
+        project = opened["project"]
+        original = tmp_path / "비정사각 원본.png"
+        Image.new("RGB", (96, 48), (170, 170, 170)).save(original)
+        imported = call("start", {"kind": "dataset_edit", "project_path": project["filepath"],
+                        "edit": {"action": "import", "paths": [str(original)], "target_split": "train"}})
+        result, _ = wait_for_job(call, imported["id"])
+        assert result["job"]["status"] == "completed", result["console"]
+        request = {"project_path": project["filepath"], "split": "train"}
+        listed = call("dataset_list", request)
+        assert [item["id"] for item in listed["classes"]] == [1, 2]
+        assert [item["name"] for item in listed["classes"]] == ["crack", "이물"]
+        assert listed["total"] == 1 and not listed["images"][0]["annotated"]
+        request["path"] = listed["images"][0]["path"]
+        loaded = call("mask_open", request)
+        assert (loaded["width"], loaded["height"], loaded["mask_path"]) == (96, 48, None)
+        assert not loaded["persisted"] and not any(base64.b64decode(loaded["indices_b64"]))
+
+        saved = call("mask_save", {**request, "revision": loaded["revision"], "operations": [
+            {"kind": "polygon", "class_id": 1, "points": [.2, .2, .8, .2, .8, .8, .2, .8]},
+            {"kind": "stroke", "class_id": 255, "width": 1, "points": [0, 0]},
+        ]})
+        pixels = np.frombuffer(base64.b64decode(saved["indices_b64"]), np.uint8).copy().reshape(48, 96)
+        assert saved["saved"] and saved["persisted"]
+        assert pixels[24, 48] == 1 and pixels[0, 0] == 255
+        with pytest.raises(RemoteError, match="다른 창"):
+            call("mask_save", {**request, "revision": loaded["revision"],
+                 "indices_b64": loaded["indices_b64"]})
+
+        pixels[24, 45:51] = 0
+        pixels[4:8, 9:13] = 2
+        encoded = base64.b64encode(pixels.tobytes()).decode("ascii")
+        edited = call("mask_save", {**request, "revision": saved["revision"], "indices_b64": encoded})
+        assert edited["revision"] != saved["revision"]
+        assert edited["indices_b64"] == encoded
+        assert call("mask_open", request)["indices_b64"] == encoded
+        with Image.open(edited["mask_path"]) as png:
+            retained = MaskDocument.from_image(png, 96, 48, 3)
+            np.testing.assert_array_equal(np.asarray(png), pixels)
+        assert [shape["kind"] for shape in retained.shapes] == ["polygon", "stroke", "raster", "raster"]
+        assert [shape["class_id"] for shape in retained.shapes] == [1, 255, 0, 2]
+
+        pixels[0, 0] = 0
+        with pytest.raises(RemoteError, match="ignore"):
+            call("mask_save", {**request, "revision": edited["revision"],
+                 "indices_b64": base64.b64encode(pixels.tobytes()).decode("ascii")})
+        assert call("mask_open", request)["indices_b64"] == encoded
+        assert call("dataset_list", {"project_path": project["filepath"], "split": "train"})["images"][0]["annotated"]
 
 
 def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):

@@ -1,0 +1,86 @@
+<UserControl x:Class="DeepStudio.App.DatasetPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="분할 라벨링" Style="{StaticResource Heading}" />
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="176" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Grid.Column="0" Margin="0,0,10,0">
+                <ComboBox x:Name="Split" DockPanel.Dock="Top" SelectedIndex="0" SelectedValuePath="Tag"
+                          SelectionChanged="RefreshImages" AutomationProperties.Name="데이터 분할">
+                    <ComboBoxItem Content="Train" Tag="train" />
+                    <ComboBoxItem Content="Validation" Tag="val" />
+                    <ComboBoxItem Content="Test" Tag="test" />
+                </ComboBox>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <Button Content="새로 고침" Click="RefreshImages" Margin="0,8,0,0" />
+                    <Button x:Name="More" Content="다음 이미지 불러오기" Click="MoreImages" Margin="0,6,0,0" Visibility="Collapsed" />
+                </StackPanel>
+                <ListBox x:Name="Images" DisplayMemberPath="Caption" Margin="0,8,0,0" SelectionChanged="LoadMask"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         AutomationProperties.AutomationId="DatasetImages" />
+            </DockPanel>
+            <Border Grid.Column="1" BorderBrush="{StaticResource Divider}" BorderThickness="1" Background="#E7ECF0">
+                <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                              PreviewMouseWheel="ZoomWithWheel" Focusable="False">
+                    <Grid x:Name="Canvas" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Focusable="True"
+                          MouseLeftButtonDown="BeginStroke" MouseMove="ContinueStroke" MouseLeftButtonUp="EndStroke"
+                          LostMouseCapture="CaptureLost" PreviewKeyDown="CanvasKey"
+                          AutomationProperties.Name="분할 마스크 캔버스">
+                        <Grid.LayoutTransform><ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" /></Grid.LayoutTransform>
+                        <Image x:Name="ImageSource" Stretch="Fill" IsHitTestVisible="False"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <Image x:Name="MaskOverlay" Stretch="Fill" IsHitTestVisible="False"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Grid>
+                </ScrollViewer>
+            </Border>
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" Margin="10,0,0,0">
+                <StackPanel>
+                    <TextBlock Text="클래스" Style="{StaticResource FieldLabel}" />
+                    <ComboBox x:Name="Classes" AutomationProperties.Name="영역 클래스">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="12" Height="12" Background="{Binding Swatch}" Margin="0,0,8,0" />
+                                    <TextBlock Text="{Binding Name}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="도구" Style="{StaticResource FieldLabel}" />
+                    <RadioButton x:Name="BrushTool" Content="브러시" IsChecked="True" Margin="0,0,0,6" />
+                    <RadioButton x:Name="EraseTool" Content="지우개" />
+                    <TextBlock Text="브러시 반경 (px)" Style="{StaticResource FieldLabel}" />
+                    <Slider x:Name="BrushRadius" Minimum="1" Maximum="100" Value="7" IsSnapToTickEnabled="True" TickFrequency="1"
+                            AutomationProperties.Name="브러시 반경" />
+                    <TextBlock Text="{Binding ElementName=BrushRadius, Path=Value, StringFormat={}{0:0} px}" />
+                    <CheckBox x:Name="ShowOverlay" Content="마스크 표시" IsChecked="True" Margin="0,10,0,0"
+                              Checked="ToggleOverlay" Unchecked="ToggleOverlay" />
+                    <TextBlock Text="확대" Style="{StaticResource FieldLabel}" />
+                    <WrapPanel>
+                        <Button Content="−" Click="ZoomOut" AutomationProperties.Name="축소" />
+                        <Button Content="+" Click="ZoomIn" AutomationProperties.Name="확대" />
+                        <Button Content="맞춤" Click="Fit" />
+                    </WrapPanel>
+                    <TextBlock Text="편집 저장" Style="{StaticResource FieldLabel}" />
+                    <Button x:Name="UndoButton" Content="되돌리기" Click="Undo" IsEnabled="False" Margin="0,0,0,5" />
+                    <Button x:Name="RedoButton" Content="다시 적용" Click="Redo" IsEnabled="False" />
+                    <Button x:Name="SaveButton" Content="정답 저장" Click="Save" Style="{StaticResource PrimaryButton}" IsEnabled="False"
+                            Margin="0,8,0,0" AutomationProperties.AutomationId="SaveMask" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        <TextBlock x:Name="Note" Grid.Row="2" Margin="0,9,0,0" Foreground="{StaticResource TextSecondary}"
+                   AutomationProperties.AutomationId="DatasetStatus" />
+    </Grid>
+</UserControl>

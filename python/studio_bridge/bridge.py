@@ -90,6 +90,9 @@ class StudioBridge:
             "catalog": self.catalog,
             "project_create": self.project_create,
             "project_open": self.project_open,
+            "dataset_list": self.dataset_list,
+            "mask_open": self.mask_open,
+            "mask_save": self.mask_save,
             "key_create": self.key_create,
             "start": self.start,
             "read": self.read,
@@ -185,6 +188,36 @@ class StudioBridge:
     def project_open(self, data):
         return _project(ProjectManager.load(_path(data.get("path"), "프로젝트", ".dvproj")))
 
+    def _load_project(self, path, expected_digest=None):
+        project = ProjectManager.load(_path(path, "프로젝트", ".dvproj"))
+        if expected_digest is not None and expected_digest != project._saved_digest:
+            raise BridgeError("project_conflict", "프로젝트가 변경됐습니다. 다시 열어 주세요.")
+        return project
+
+    def dataset_list(self, data):
+        from .annotations import list_images
+        project = self._load_project(data.get("project_path"))
+        offset = _number(data.get("offset", 0), "이미지 읽기 위치", 0)
+        limit = _number(data.get("limit", 200), "이미지 최대 표시 수", 1, 1000)
+        return list_images(project, data.get("split", "train"), offset, limit)
+
+    def mask_open(self, data):
+        from .annotations import mask_view, read_mask
+        project = self._load_project(data.get("project_path"))
+        image = _path(data.get("path"), "원본 이미지")
+        split = data.get("split", "train")
+        document, revision = read_mask(project, image, split)
+        return mask_view(project, document, image, split, revision)
+
+    def mask_save(self, data):
+        from .annotations import save_mask
+        self.manager.require_idle("dataset_edit", {})
+        with exclusive_file(self.manager.root / "compute.lock"):
+            project = self._load_project(data.get("project_path"), data.get("project_digest"))
+            image = _path(data.get("path"), "원본 이미지")
+            return save_mask(project, image, data.get("split", "train"), data.get("revision"),
+                             indices=data.get("indices_b64"), operations=data.get("operations"))
+
     def key_create(self, data):
         from export.model_crypto import create_key
         path = _path(data.get("path"), "암호 키", ".key")
@@ -197,11 +230,7 @@ class StudioBridge:
         path = payload.pop("project_path", None)
         submitted = _object(payload.pop("project", {}))
         if path or submitted or kind == "train":
-            path = _path(path or submitted.get("filepath"), "프로젝트", ".dvproj")
-            project = ProjectManager.load(path)
-            client_digest = payload.get("project_digest")
-            if client_digest is not None and client_digest != project._saved_digest:
-                raise BridgeError("project_conflict", "프로젝트가 변경됐습니다. 다시 열어 주세요.")
+            project = self._load_project(path or submitted.get("filepath"), payload.get("project_digest"))
             if kind == "train":
                 options = _object(payload.pop("options", {}))
                 for key, value in options.items():

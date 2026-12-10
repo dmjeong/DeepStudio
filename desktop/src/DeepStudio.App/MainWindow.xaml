@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DeepStudio" Width="1296" Height="820" MinWidth="840" MinHeight="620"
         WindowStartupLocation="CenterScreen">
-    <Grid>
+    <Grid xmlns:local="clr-namespace:DeepStudio.App">
         <Grid.RowDefinitions>
             <RowDefinition Height="56" />
             <RowDefinition Height="*" />
@@ -33,6 +33,7 @@
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <ListBoxItem Content="프로젝트" AutomationProperties.AutomationId="NavProject" />
+                    <ListBoxItem Content="분할 라벨링" AutomationProperties.AutomationId="NavDataset" />
                     <ListBoxItem Content="분할 학습" AutomationProperties.AutomationId="NavTrain" />
                     <ListBoxItem Content="분할 추론" AutomationProperties.AutomationId="NavInfer" />
                     <ListBoxItem Content="내보내기" AutomationProperties.AutomationId="NavExport" />
@@ -59,6 +60,9 @@
                                        Text="기존 라벨을 쓰려면 프로젝트를 여세요. 새 프로젝트는 data/images와 data/masks의 train·val 폴더에 영상과 같은 이름의 정답 마스크를 넣은 뒤 학습할 수 있습니다." />
                         </StackPanel>
                     </ScrollViewer>
+                </Border>
+                <Border x:Name="DatasetHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+                    <local:DatasetPage x:Name="Dataset" />
                 </Border>
                 <Border x:Name="TrainPage" Style="{StaticResource Panel}" Visibility="Collapsed">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">

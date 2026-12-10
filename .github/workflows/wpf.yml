@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: wpf-${{ github.ref }}
+  group: wpf-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
@@ -57,6 +57,9 @@ jobs:
           tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build
+      - name: Verify mask editing pixel geometry and undo
+        working-directory: desktop
+        run: dotnet run --project tests/DeepStudio.MaskEditing.Smoke -c Release
       - name: Run C# bridge smoke across real Python process boundary
         working-directory: desktop
         env:
