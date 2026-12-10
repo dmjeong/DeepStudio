@@ -1,0 +1,167 @@
+using System.Collections.Immutable;
+
+namespace DeepStudio.App;
+
+internal readonly record struct BoxPoint(double X, double Y)
+{
+    internal BoxPoint Clamp() => new(Math.Clamp(X, 0, 1), Math.Clamp(Y, 0, 1));
+}
+
+internal sealed record BoxLabel(int ClassId, ImmutableArray<double> Coordinates)
+{
+    internal bool Rotated => Coordinates.Length == 8;
+
+    internal ImmutableArray<BoxPoint> Corners
+    {
+        get
+        {
+            if (Rotated)
+                return [new(Coordinates[0], Coordinates[1]), new(Coordinates[2], Coordinates[3]),
+                    new(Coordinates[4], Coordinates[5]), new(Coordinates[6], Coordinates[7])];
+
+            var left = Coordinates[0] - Coordinates[2] / 2;
+            var top = Coordinates[1] - Coordinates[3] / 2;
+            var right = Coordinates[0] + Coordinates[2] / 2;
+            var bottom = Coordinates[1] + Coordinates[3] / 2;
+            return [new(left, top), new(right, top), new(right, bottom), new(left, bottom)];
+        }
+    }
+
+    internal static BoxLabel Rectangle(int classId, BoxPoint start, BoxPoint end)
+    {
+        start = start.Clamp();
+        end = end.Clamp();
+        return new(classId,
+            [(start.X + end.X) / 2, (start.Y + end.Y) / 2, Math.Abs(start.X - end.X), Math.Abs(start.Y - end.Y)]);
+    }
+
+    internal static BoxLabel? Oriented(int classId, BoxPoint first, BoxPoint second, BoxPoint third,
+        double width, double height)
+    {
+        var dx = (second.X - first.X) * width;
+        var dy = (second.Y - first.Y) * height;
+        var length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 2)
+            return null;
+        var nx = -dy / length;
+        var ny = dx / length;
+        var depth = (third.X - first.X) * width * nx + (third.Y - first.Y) * height * ny;
+        if (Math.Abs(depth) < 2)
+            return null;
+
+        var offsetX = depth * nx / width;
+        var offsetY = depth * ny / height;
+        var x2 = second.X + offsetX;
+        var y2 = second.Y + offsetY;
+        var x3 = first.X + offsetX;
+        var y3 = first.Y + offsetY;
+        const double epsilon = 1e-12;
+        if (new[] { x2, y2, x3, y3 }.Any(value => value < -epsilon || value > 1 + epsilon))
+            return null;
+        return new(classId, [first.X, first.Y, second.X, second.Y,
+            Math.Clamp(x2, 0, 1), Math.Clamp(y2, 0, 1), Math.Clamp(x3, 0, 1), Math.Clamp(y3, 0, 1)]);
+    }
+
+    internal BoxLabel Moved(BoxPoint from, BoxPoint to)
+    {
+        var corners = Corners;
+        var dx = Math.Clamp(to.X - from.X, -corners.Min(v => v.X), 1 - corners.Max(v => v.X));
+        var dy = Math.Clamp(to.Y - from.Y, -corners.Min(v => v.Y), 1 - corners.Max(v => v.Y));
+        if (dx == 0 && dy == 0)
+            return this;
+        return Rotated
+            ? new(ClassId, [.. Coordinates.Select((value, i) => Math.Clamp(value + (i % 2 == 0 ? dx : dy), 0, 1))])
+            : new(ClassId, [Coordinates[0] + dx, Coordinates[1] + dy, Coordinates[2], Coordinates[3]]);
+    }
+
+    internal bool Contains(BoxPoint location)
+    {
+        const double epsilon = 1e-12;
+        var corners = Corners;
+        bool positive = false;
+        bool negative = false;
+        for (int i = 0; i < corners.Length; i++)
+        {
+            var start = corners[i];
+            var end = corners[(i + 1) % corners.Length];
+            var cross = (end.X - start.X) * (location.Y - start.Y) - (end.Y - start.Y) * (location.X - start.X);
+            positive |= cross > epsilon;
+            negative |= cross < -epsilon;
+        }
+        return !(positive && negative);
+    }
+}
+
+internal sealed class BoxEditing
+{
+    private const int UndoLimit = 50;
+    private readonly List<ImmutableArray<BoxLabel>> undo = [];
+    private readonly Stack<ImmutableArray<BoxLabel>> redo = new();
+    private ImmutableArray<BoxLabel> saved;
+
+    internal BoxEditing(IEnumerable<BoxLabel> values)
+    {
+        Rows = [.. values];
+        saved = Rows;
+    }
+
+    internal ImmutableArray<BoxLabel> Rows { get; private set; }
+    internal bool IsDirty => !Rows.SequenceEqual(saved);
+    internal bool CanUndo => undo.Count != 0;
+    internal bool CanRedo => redo.Count != 0;
+
+    internal int Add(BoxLabel label)
+    {
+        ReplaceRows(Rows.Add(label));
+        return Rows.Length - 1;
+    }
+
+    internal void Replace(int index, BoxLabel label)
+    {
+        if (Rows[index].ClassId == label.ClassId && Rows[index].Coordinates.SequenceEqual(label.Coordinates))
+            return;
+        ReplaceRows(Rows.SetItem(index, label));
+    }
+
+    internal void Delete(int index) => ReplaceRows(Rows.RemoveAt(index));
+
+    internal int HitTest(BoxPoint point)
+    {
+        for (int index = Rows.Length - 1; index >= 0; index--)
+        {
+            if (Rows[index].Contains(point))
+                return index;
+        }
+        return -1;
+    }
+
+    internal bool Undo()
+    {
+        if (!CanUndo)
+            return false;
+        redo.Push(Rows);
+        Rows = undo[^1];
+        undo.RemoveAt(undo.Count - 1);
+        return true;
+    }
+
+    internal bool Redo()
+    {
+        if (!CanRedo)
+            return false;
+        undo.Add(Rows);
+        Rows = redo.Pop();
+        return true;
+    }
+
+    internal void MarkSaved() => saved = Rows;
+
+    private void ReplaceRows(ImmutableArray<BoxLabel> next)
+    {
+        undo.Add(Rows);
+        if (undo.Count > UndoLimit)
+            undo.RemoveAt(0);
+        redo.Clear();
+        Rows = next;
+    }
+}

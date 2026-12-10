@@ -722,9 +722,28 @@ def export(context, payload):
     project = payload.get("project", {})
     model_id = str(project.get("model", {}).get("model_id", ""))
     sam2_model_id = model_id if project.get("task") == "segment" and model_id.startswith("sam2_hiera_") else ""
+    log = lambda line: context.emit("log_message", [line])
+    overrides = payload.get("overrides")
+    merge_with = payload.get("merge_with")
+    if merge_with:
+        from export.merge_segmenters import export_merged
+
+        if payload.get("precision", "float32") != "float32" or payload.get("dynamic_batch"):
+            raise ValueError("분할 모델 병합은 고정 배치 FP32로 내보내세요.")
+        def merge(path):
+            return export_merged(payload["weights"], merge_with, path, region=(overrides or {}).get("region_size"),
+                                 opset_version=payload.get("opset", 17), verify=True, log=log)
+        if payload.get("encryption_key_path"):
+            from export.model_crypto import encrypted_export
+
+            result = encrypted_export(merge, payload["output"], payload["encryption_key_path"], log=log)
+        else:
+            result = merge(payload["output"])
+        return {"status": "completed", "output": {**result, "merged": True, "verification": "passed"}}
     result = export_checkpoint(payload["weights"], payload["output"],
                                opset_version=payload.get("opset", 17),
                                dynamic_batch=payload.get("dynamic_batch", False), verify=True,
+                               simplify=payload.get("simplify", False), overrides=overrides,
                                validation_dir=validation_dir,
                                allow_precision_fallback=payload.get("allow_precision_fallback", False),
                                encryption_key_path=payload.get("encryption_key_path") or None,
@@ -732,7 +751,7 @@ def export(context, payload):
                                calibration_dir=payload.get("calibration_dir") or None,
                                calibration_count=payload.get("calibration_count", 16),
                                sam2_model_id=sam2_model_id,
-                               log=lambda line: context.emit("log_message", [line]))
+                               log=log)
     validation = result.get("classification_validation")
     if validation:
         selected = validation["selected"]

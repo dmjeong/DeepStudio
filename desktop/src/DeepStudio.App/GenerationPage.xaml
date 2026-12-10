@@ -1,0 +1,62 @@
+<UserControl x:Class="DeepStudio.App.GenerationPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="190"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Text="프로젝트 클래스 생성" Style="{StaticResource Heading}"/>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="250"/></Grid.ColumnDefinitions>
+            <DataGrid x:Name="Rules" AutoGenerateColumns="False" CanUserAddRows="False" Margin="0,0,8,0">
+                <DataGrid.Columns>
+                    <DataGridCheckBoxColumn Header="사용" Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="52"/>
+                    <DataGridTextColumn Header="클래스" Binding="{Binding Name}" IsReadOnly="True" Width="*"/>
+                    <DataGridTemplateColumn Header="생성 방법" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate><ComboBox ItemsSource="{Binding Methods}" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                                     SelectedValue="{Binding Method, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/></DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="수량" Binding="{Binding Count}" Width="60"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="정상 원본 클래스 (분류에서 선택)" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox x:Name="SourceClass" IsEditable="False"/>
+                    <TextBlock Text="크기 범위 % · 강도 범위 %" Style="{StaticResource FieldLabel}"/>
+                    <WrapPanel>
+                        <TextBox x:Name="SizeMin" Width="50" Text="2" ToolTip="최소 크기 %"/>
+                        <TextBox x:Name="SizeMax" Width="50" Text="8" ToolTip="최대 크기 %"/>
+                        <TextBox x:Name="StrengthMin" Width="50" Text="20" ToolTip="최소 강도 %"/>
+                        <TextBox x:Name="StrengthMax" Width="50" Text="65" ToolTip="최대 강도 %"/>
+                    </WrapPanel>
+                    <TextBlock Text="생성 시드" Style="{StaticResource FieldLabel}"/>
+                    <TextBox x:Name="Seed" Text="0"/>
+                    <WrapPanel Margin="0,8">
+                        <Button Content="미리 생성" Click="Generate" IsEnabled="{Binding CanEdit}"/>
+                        <Button Content="중지" Click="Cancel" IsEnabled="{Binding CanCancel}" Margin="4,0"/>
+                    </WrapPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="205"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <DockPanel>
+                <ComboBox DockPanel.Dock="Top" x:Name="Batches" DisplayMemberPath="Name" SelectionChanged="LoadBatch" Margin="0,0,5,4"/>
+                <ListBox x:Name="Samples" SelectionChanged="ShowSample" Margin="0,0,5,0"
+                         VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding Approved, Mode=TwoWay}" Click="SelectSample"/></DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+            <DockPanel Grid.Column="1" Margin="4,0"><TextBlock DockPanel.Dock="Top" Text="원본"/><Border Background="#E7ECF0"><Image x:Name="Original"/></Border></DockPanel>
+            <DockPanel Grid.Column="2" Margin="4,0"><TextBlock DockPanel.Dock="Top" Text="생성 영상"/><Border Background="#E7ECF0"><Image x:Name="Preview"/></Border></DockPanel>
+            <DockPanel Grid.Column="3" Margin="4,0"><TextBlock DockPanel.Dock="Top" Text="변경 마스크"/><Border Background="#E7ECF0"><Image x:Name="Mask"/></Border></DockPanel>
+        </Grid>
+        <DockPanel Grid.Row="3">
+            <Button DockPanel.Dock="Right" Content="승인본을 새 프로젝트로 저장" Click="Publish" IsEnabled="{Binding CanEdit}"
+                    Style="{StaticResource PrimaryButton}"/>
+            <TextBlock x:Name="Note" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Margin="0,0,8,0"/>
+        </DockPanel>
+    </Grid>
+</UserControl>

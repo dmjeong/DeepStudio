@@ -10,6 +10,7 @@ namespace DeepStudio.App;
 public partial class MainWindow : Window
 {
     private readonly Workspace workspace;
+    private ExportOptions exportOptions = new();
 
     internal MainWindow(Workspace workspace)
     {
@@ -18,22 +19,34 @@ public partial class MainWindow : Window
         DataContext = workspace;
         Dataset.Attach(workspace);
         Review.Attach(workspace);
+        Generation.Attach(workspace);
+        ModelSettings.Attach(workspace);
+        VlmReview.Attach(workspace);
+        ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
     }
 
     private async void Navigate(object sender, SelectionChangedEventArgs e)
     {
         if (ModelsPage is null)
             return;
-        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, ModelsPage];
+        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost];
         for (var index = 0; index < pages.Length; index++)
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
         if (DatasetHost.Visibility == Visibility.Visible)
             await Dataset.ActivateAsync();
         if (InferPage.Visibility == Visibility.Visible)
             Review.Activate();
+        if (GenerationHost.Visibility == Visibility.Visible)
+            await Generation.ActivateAsync();
+        if (ModelsPage.Visibility == Visibility.Visible)
+            await ModelSettings.ActivateAsync();
+        if (VlmHost.Visibility == Visibility.Visible)
+            await VlmReview.ActivateAsync();
         if (TrainPage.Visibility == Visibility.Visible && trainingProject != workspace.ProjectPath)
             await RefreshTrainingFormAsync();
     }
+
+    internal Task VerifyDatasetBoxesAsync() => Dataset.VerifyBoxesAsync();
 
     internal Task VerifyDatasetEditorAsync()
     {
@@ -127,11 +140,22 @@ public partial class MainWindow : Window
         await Review.ArchiveAsync();
     }
 
+    private void OpenExportOptions(object sender, RoutedEventArgs e)
+    {
+        var options = new ExportOptionsWindow(exportOptions) { Owner = this };
+        if (options.ShowDialog() == true)
+        {
+            exportOptions = options.SelectedOptions;
+            string precision = exportOptions.Precision switch { "float16" => "FP16", "int8" => "INT8", _ => "FP32" };
+            ExportSummary.Text = $"ONNX · {precision} · opset {exportOptions.Opset} · 출력 검증";
+        }
+    }
+
     private async void ExportPlain(object sender, RoutedEventArgs e)
     {
         var dialog = ExportDialog("ONNX (*.onnx)|*.onnx", ".onnx");
         if (dialog.ShowDialog(this) == true)
-            await workspace.ExportSegmentationAsync(dialog.FileName, null);
+            await workspace.ExportSegmentationAsync(dialog.FileName, null, exportOptions);
     }
 
     private async void ExportEncrypted(object sender, RoutedEventArgs e)
@@ -141,7 +165,7 @@ public partial class MainWindow : Window
             return;
         var output = ExportDialog("암호화 모델 (*.dvsenc)|*.dvsenc", ".dvsenc");
         if (output.ShowDialog(this) == true)
-            await workspace.ExportSegmentationAsync(output.FileName, key.FileName);
+            await workspace.ExportSegmentationAsync(output.FileName, key.FileName, exportOptions);
     }
 
     private async void CreateKey(object sender, RoutedEventArgs e)
@@ -154,6 +178,9 @@ public partial class MainWindow : Window
     private SaveFileDialog ExportDialog(string filter, string suffix) =>
         new() { Filter = filter, DefaultExt = suffix, FileName = "model",
             InitialDirectory = Path.Combine(workspace.ProjectDirectory, "exports") };
+
+    private void OpenTrainingHistory(object sender, RoutedEventArgs e) =>
+        new TrainingHistoryWindow(workspace) { Owner = this }.ShowDialog();
 
     private void OpenBenchmark(object sender, RoutedEventArgs e) =>
         new BenchmarkWindow(workspace) { Owner = this }.ShowDialog();

@@ -37,7 +37,9 @@
                     <ListBoxItem Content="학습" AutomationProperties.AutomationId="NavTrain" />
                     <ListBoxItem Content="추론" AutomationProperties.AutomationId="NavInfer" />
                     <ListBoxItem Content="내보내기" AutomationProperties.AutomationId="NavExport" />
-                    <ListBoxItem Content="모델 카탈로그" AutomationProperties.AutomationId="NavModels" />
+                    <ListBoxItem Content="불량 생성" AutomationProperties.AutomationId="NavGeneration" />
+                    <ListBoxItem Content="모델·환경 설정" AutomationProperties.AutomationId="NavModels" />
+                    <ListBoxItem Content="VLM 검토" AutomationProperties.AutomationId="NavVlm" />
                 </ListBox>
             </Border>
             <Grid Grid.Column="1" Margin="20">
@@ -125,6 +127,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource PrimaryButton}" Content="학습 시작" Click="Train" IsEnabled="{Binding CanTrain}"
                                         AutomationProperties.AutomationId="StartTraining" />
+                                <Button Content="학습 기록·MLflow" Margin="8,0,0,0" Click="OpenTrainingHistory" IsEnabled="{Binding CanTrain}" />
                                 <Button Content="중지" Margin="8,0,0,0" Click="Cancel" IsEnabled="{Binding CanCancel}"
                                         AutomationProperties.AutomationId="CancelTraining" />
                             </StackPanel>
@@ -141,8 +144,9 @@
                         <StackPanel>
                             <TextBlock Text="내보내기" Style="{StaticResource Heading}" />
                             <TextBlock Text="{Binding CheckpointPath}" Foreground="{StaticResource TextSecondary}" />
-                            <TextBlock Text="ONNX · FP32 · 출력 검증" FontWeight="SemiBold" Margin="0,12,0,8" />
+                            <TextBlock x:Name="ExportSummary" Text="ONNX · FP32 · 출력 검증" FontWeight="SemiBold" Margin="0,12,0,8" />
                             <WrapPanel>
+                                <Button Content="내보내기 설정" Click="OpenExportOptions" Margin="0,0,8,8" />
                                 <Button Content="ONNX 저장" Click="ExportPlain" IsEnabled="{Binding CanDeploy}"
                                         AutomationProperties.AutomationId="ExportOnnx" Margin="0,0,8,8" />
                                 <Button Content="암호화 모델 저장" Click="ExportEncrypted" IsEnabled="{Binding CanDeploy}"
@@ -156,20 +160,14 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
+                <Border x:Name="GenerationHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+                    <local:GenerationPage x:Name="Generation" />
+                </Border>
                 <Border x:Name="ModelsPage" Style="{StaticResource Panel}" Visibility="Collapsed">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" Text="모델 카탈로그" Style="{StaticResource Heading}" />
-                        <DataGrid ItemsSource="{Binding Models}" AutoGenerateColumns="False" IsReadOnly="True"
-                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  RowBackground="White" AlternatingRowBackground="White"
-                                  AutomationProperties.AutomationId="ModelCatalog">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="모델 ID" Binding="{Binding Id}" Width="2*" />
-                                <DataGridTextColumn Header="Task" Binding="{Binding Task}" Width="*" />
-                                <DataGridTextColumn Header="카탈로그 상태" Binding="{Binding ReleaseStatus}" Width="*" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </DockPanel>
+                    <local:ModelSettingsPage x:Name="ModelSettings" />
+                </Border>
+                <Border x:Name="VlmHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+                    <local:VlmPage x:Name="VlmReview" />
                 </Border>
             </Grid>
         </Grid>

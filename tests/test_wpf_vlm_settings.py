@@ -1,0 +1,154 @@
+"""Exercise the native desktop RPCs and the isolated VLM process contract without GPU downloads."""
+import base64
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import zipfile
+
+import pytest
+from PIL import Image
+
+from tests.test_studio_bridge import RemoteError, connection, wait_for_job
+
+
+def _pack(path, private_key=None):
+    from model_runtime.pack_signing import signature_payload
+
+    manifest = {"schema_version": 1, "model_id": "vendor.desktop", "family": "Vendor", "variant": "Tiny",
+                "pack_version": "1.2.3", "task": "segment", "runtimes": ["container"],
+                "capabilities": ["train", "infer"], "input_size": [64, 64], "input_channels": [3],
+                "license": {"spdx": "MIT", "source": "local fixture", "revision": "test"}}
+    files = {"README.ko.md": b"fixture", "model.onnx": b"dry-run asset"}
+    checksums = {name: sha256(content).hexdigest() for name, content in files.items()}
+    if private_key is not None:
+        manifest["signature"] = {"algorithm": "ed25519", "key_id": "desktop-test",
+                                 "value": base64.b64encode(private_key.sign(signature_payload(manifest, checksums))).decode()}
+    files["manifest.json"] = json.dumps(manifest).encode()
+    checksums["manifest.json"] = sha256(files["manifest.json"]).hexdigest()
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+        archive.writestr("checksums.json", json.dumps({"files": checksums}))
+
+
+def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    weights = tmp_path / "사용자 가중치"
+    packs = tmp_path / "설치 모델"
+    monkeypatch.setenv("DVS_USER_WEIGHTS_DIR", str(weights))
+    monkeypatch.setenv("DEEP_STUDIO_MODEL_ROOT", str(packs))
+    secret = Ed25519PrivateKey.generate()
+    public = secret.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    trust = tmp_path / "trust.json"
+    trust.write_text(json.dumps({"schema_version": 1, "keys": {
+        "desktop-test": {"algorithm": "ed25519", "public_key": base64.b64encode(public).decode()},
+    }}), encoding="utf-8")
+    monkeypatch.setenv("DEEPVISION_MODEL_PACK_TRUST_STORE", str(trust))
+    signed, unsigned = tmp_path / "서명 모델.dvmodel", tmp_path / "미서명 모델.dvmodel"
+    _pack(signed, secret)
+    _pack(unsigned)
+    local_weight = tmp_path / "사용자 공급 파일.pt"
+    with zipfile.ZipFile(local_weight, "w") as archive:
+        archive.writestr("fixture", b"synthetic local asset format")
+    asset_id = "libreyolo_classify_mobilenetv4_small"
+
+    with connection(tmp_path / "settings jobs") as call:
+        initial = call("model_settings")
+        assert len(initial["models"]) >= 44
+        assert bool(initial["assets"])
+        output = {"kind": "model_settings_job", "action": "pack_install"}
+        refused, _ = wait_for_job(call, call("start", {**output, "path": str(unsigned)})["id"])
+        assert refused["job"]["status"] == "failed" and "unsigned" in refused["job"]["error"]
+        installed, _ = wait_for_job(call, call("start", {**output, "path": str(signed)})["id"])
+        assert installed["job"]["status"] == "completed", installed["job"]
+        assert installed["job"]["output"]["signed"] is True
+        rows = {row["id"]: row for row in call("model_settings")["models"]}
+        assert rows["vendor.desktop"]["version"] == "1.2.3"
+        imported, _ = wait_for_job(call, call("start", {
+            "kind": "model_settings_job", "action": "weights_import", "asset_id": asset_id, "path": str(local_weight),
+        })["id"])
+        assert imported["job"]["status"] == "completed", imported["job"]
+        validated = imported["job"]["output"]["assets"][0]
+        assert validated["status"] == "ready" and Path(validated["path"]).is_relative_to(weights)
+
+        Path(validated["path"]).write_bytes(b"bad")
+        checked, _ = wait_for_job(call, call("start", {
+            "kind": "model_settings_job", "action": "verify", "asset_id": asset_id,
+        })["id"])
+        assert checked["job"]["output"]["assets"][0]["status"] == "invalid"
+
+
+def test_vlm_bridge_preview_and_split_safe_sample(tmp_path):
+    source = tmp_path / "세로 방향.jpg"
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (80, 42), (120, 30, 20)).save(source, exif=exif)
+    with connection(tmp_path / "review jobs") as call:
+        settings = call("vlm_settings")
+        assert {model["id"] for model in settings["models"]} == {"gemma-4-e4b", "ministral-3-3b"}
+        preview = call("vlm_preview", {"image": str(source)})
+        assert (preview["width"], preview["height"]) == (42, 80)
+        image = Image.open(BytesIO(base64.b64decode(preview["preview_base64"])))
+        assert image.size == (42, 80)
+        data = tmp_path / "분할 자료"
+        sample = {"data": str(data), "image": str(source), "label": "크랙", "split": "train", "roi": [1, 4, 21, 36]}
+        saved = Path(call("vlm_save_sample", sample)["path"])
+        with Image.open(saved) as crop:
+            assert crop.size == (20, 32)
+        with pytest.raises(RemoteError, match="같은 원본"):
+            call("vlm_save_sample", {**sample, "split": "val"})
+        with pytest.raises(RemoteError, match="예약"):
+            call("vlm_save_sample", {**sample, "label": "con"})
+
+
+@pytest.mark.parametrize(("model", "budget"), [("gemma-4-e4b", 280), ("ministral-3-3b", 512)])
+def test_vlm_worker_executes_local_cpu_child_with_offline_environment(tmp_path, model, budget):
+    from studio_bridge.vlm_settings import run_child, runner_command
+
+    class Context:
+        events = []
+
+        def cancelled(self):
+            return False
+
+        def emit(self, event, args):
+            self.events.append((event, args))
+
+    directory = tmp_path / "한글 어댑터"
+    stub = tmp_path / "stub.py"
+    stub.write_text('import os, sys\n'
+                    'print("RESULT " + sys.argv[1])\n'
+                    'print("OFFLINE " + os.environ["HF_HUB_OFFLINE"])\n', encoding="utf-8")
+    context = Context()
+    args = runner_command({"action": "train", "model": model, "budget": budget,
+                           "data": str(tmp_path), "output": str(directory), "bits": 8}, sys.executable)
+    assert args[args.index("--model") + 1] == model
+    assert args[args.index("--bits") + 1] == "4"
+    assert args[args.index("--image-budget") + 1] == str(budget)
+    result = run_child(context, [sys.executable, "-X", "utf8", "-u", str(stub), str(directory)])
+    assert result == {"status": "completed", "output": {"result_path": str(directory)}}
+    assert ("log_message", ["OFFLINE 1"]) in context.events
+
+
+def test_vlm_setup_and_comparison_require_explicit_weights_or_download(tmp_path, monkeypatch):
+    from studio_bridge import vlm_settings
+
+    class Context:
+        def cancelled(self):
+            return False
+
+        def emit(self, event, args):
+            raise AssertionError(event)
+
+    context = Context()
+    monkeypatch.setattr(sys, "platform", "win32")
+    with pytest.raises(ValueError, match="다운로드"):
+        vlm_settings.vlm_job(context, {"action": "setup"})
+    binary = tmp_path / "llama-server.exe"
+    binary.write_bytes(b"fixture")
+    with pytest.raises(ValueError, match="로컬 GGUF"):
+        vlm_settings.vlm_job(context, {"action": "compare", "binary": str(binary)})

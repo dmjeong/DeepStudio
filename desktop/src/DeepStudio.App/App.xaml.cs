@@ -105,6 +105,24 @@ public partial class ApplicationHost : Application
             await workspace.ExportSegmentationAsync(encrypted, key);
             Require(workspace.ExportPath == encrypted && File.Exists(encrypted), workspace);
             WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model written");
+            var tracking = await workspace.RequestAsync("training_history", new { project_path = workspace.ProjectPath });
+            Require(tracking.GetProperty("runs").EnumerateArray().Any(row => row.GetProperty("best_epoch").GetInt32() == 1), workspace);
+            var catalog = await workspace.RequestAsync("model_settings");
+            Require(catalog.GetProperty("models").GetArrayLength() >= 44, workspace);
+            var vlm = await workspace.RequestAsync("vlm_settings");
+            Require(vlm.GetProperty("models").GetArrayLength() >= 2, workspace);
+            foreach (var task in new[] { "detect", "obb" })
+            {
+                await workspace.CreateProjectAsync(Path.Combine(root, task), task, ["crack"], task);
+                await workspace.EditDatasetAsync(new
+                {
+                    action = "import", target_split = "train",
+                    paths = new[] { Path.Combine(data, "images", "val", "0.png") },
+                });
+                await window.VerifyDatasetBoxesAsync();
+            }
+            WriteSmokeLog("WPF detection/OBB boxes: import, draw, undo/redo, exact save and reopen");
+
         }
 
         window.Close();

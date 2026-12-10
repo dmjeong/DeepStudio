@@ -105,11 +105,20 @@ internal sealed partial class Workspace
         Status = "추론을 완료했습니다.";
     });
 
-    internal Task ExportSegmentationAsync(string output, string? keyPath) => RunAsync(async () =>
+    internal Task ExportSegmentationAsync(string output, string? keyPath, ExportOptions? options = null) => RunAsync(async () =>
     {
-        BeginJob("FP32 ONNX 검증과 내보내기 중");
+        options ??= new();
+        BeginJob($"{options.Precision.ToUpperInvariant()} ONNX 검증과 내보내기 중");
         ExportPath = "";
-        var result = await Workflow.ExportAsync(ProjectPath, CheckpointPath, output, keyPath, ReadEvent);
+        var result = await Workflow.RunJobAsync(new
+        {
+            kind = "export", project_path = ProjectPath, weights = CheckpointPath, output, encryption_key_path = keyPath,
+            precision = options.Precision, opset = options.Opset, threads = 4, dynamic_batch = options.DynamicBatch,
+            simplify = options.Simplify, dataset_validation = options.ValidateImages, validation_dir = options.Validation,
+            calibration_dir = options.Calibration, calibration_count = options.CalibrationCount,
+            allow_precision_fallback = options.Fallback, merge_with = options.Merge,
+            overrides = options.Region is int[] region ? new { region_size = region } : null,
+        }, ReadEvent);
         var path = RequiredString(result.Output, "output_path");
         if (!File.Exists(path))
             throw new FileNotFoundException("내보낸 모델 파일을 찾을 수 없습니다.", path);

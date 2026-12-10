@@ -1,0 +1,186 @@
+"""Read model metadata and run verified asset imports without loading pack code."""
+import os
+from pathlib import Path
+import uuid
+
+from core.model_registry import (
+    MODEL_ID_RE, ModelRegistry, builtin_model_specs, default_installed_model_root, installed_model_path, registry_with_installed_packs,
+)
+from models.builtin_assets import (
+    ASSET_FILES, BUILTIN_BACKBONE_ASSETS, SOURCE_URLS, asset_status, builtin_asset_path, import_asset,
+    user_asset_root,
+)
+from webapp.storage import read_json, restore_project, write_json
+
+
+def _read_asset(asset_id, *, verify=False):
+    if asset_id not in ASSET_FILES:
+        raise ValueError("카탈로그의 가중치를 선택하세요.")
+    if verify:
+        status, path, detail = asset_status(asset_id)
+    else:
+        try:
+            path = builtin_asset_path(asset_id, verify=False)
+            status, detail = "present", ""
+        except FileNotFoundError:
+            status, path, detail = "missing", None, ""
+        except (OSError, ValueError, RuntimeError) as exc:
+            status, path, detail = "invalid", None, str(exc)
+    relative = ASSET_FILES[asset_id]
+    return {"id": asset_id, "filename": Path(relative).name,
+            "status": status, "detail": detail, "path": str(path) if path else None,
+            "source": SOURCE_URLS.get(asset_id)}
+
+
+def model_settings(bridge, data):
+    root = default_installed_model_root()
+    registry, warnings = registry_with_installed_packs(root)
+    builtin = {spec.model_id for spec in builtin_model_specs()}
+    models = []
+    for spec in registry.list(surface="desktop"):
+        path = installed_model_path(spec.model_id, root) if spec.model_id not in builtin else None
+        row = {
+            "id": spec.model_id, "name": spec.display_name, "task": spec.task,
+            "runtimes": spec.runtimes, "capabilities": sorted(spec.capabilities),
+            "status": spec.release_status, "built_in": spec.model_id in builtin,
+            "version": path.name if path else None, "path": str(path) if path else None,
+            "versions": sorted(version.name for version in path.parent.iterdir()
+                               if version.is_dir() and not version.is_symlink()
+                               and (version / "installed.json").is_file()) if path else [],
+            "asset_id": BUILTIN_BACKBONE_ASSETS.get(spec.model_id,
+                spec.model_id if spec.model_id in ASSET_FILES else None),
+        }
+        models.append(row)
+    return {"models": models, "assets": [_read_asset(asset_id) for asset_id in ASSET_FILES],
+            "model_root": str(root), "weights_root": str(user_asset_root()), "warnings": warnings}
+
+
+def _source_path(data, suffix=None):
+    value = data.get("path")
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise ValueError("가져올 로컬 파일의 전체 경로를 선택하세요.")
+    path = Path(value).resolve(strict=True)
+    if not path.is_file() or (suffix and path.suffix.lower() != suffix):
+        raise ValueError(f"가져올 파일 형식을 확인하세요: {path}")
+    return path
+
+
+def _installed_pack(model_id):
+    if not isinstance(model_id, str) or not MODEL_ID_RE.fullmatch(model_id):
+        raise ValueError("설치된 Docker 모델을 선택하세요.")
+    if model_id in {model.model_id for model in builtin_model_specs()}:
+        raise ValueError("기본 모델의 버전은 설치본에서 관리합니다.")
+    path = installed_model_path(model_id)
+    if path is None:
+        raise ValueError("이 모델의 활성 팩이 없습니다.")
+    return path
+
+
+def _activate_pack(model_id, version):
+    from model_runtime.pack_installer import PACK_VERSION_RE
+
+    selected = _installed_pack(model_id)
+    if not isinstance(version, str) or not PACK_VERSION_RE.fullmatch(version):
+        raise ValueError("설치된 팩 버전을 선택하세요.")
+    target = selected.parent / version
+    if target.is_symlink() or not target.is_dir():
+        raise ValueError("해당 버전이 설치되어 있지 않습니다.")
+    metadata_file = target / "installed.json"
+    hash_file = target / "pack.sha256"
+    if metadata_file.is_symlink() or hash_file.is_symlink():
+        raise ValueError("팩 설치 기록의 경로를 확인하세요.")
+    metadata = read_json(metadata_file)
+    checksum = hash_file.read_text(encoding="ascii").strip()
+    if (metadata.get("signed") is not True or metadata.get("model_id") != model_id
+            or metadata.get("pack_version") != version or metadata.get("content_hash") != checksum):
+        raise ValueError("이 팩의 서명 설치 기록을 검증할 수 없습니다.")
+    candidate = ModelRegistry.builtin().load_installed_pack(target)
+    if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
+        raise ValueError("선택한 버전은 Docker 팩이 아닙니다.")
+    write_json(target.parent / "current.json", {"model_id": model_id, "pack_version": version,
+                                               "content_hash": checksum, "path": str(target)})
+    return target
+
+
+def _archive_pack(model_id):
+    root = default_installed_model_root()
+    folder = _installed_pack(model_id).parent
+    archive = root.parent / (root.name + "-archive")
+    archive.mkdir(parents=True, exist_ok=True)
+    if archive.is_symlink() or archive.resolve().parent != root.parent:
+        raise ValueError("모델 보관 폴더의 경로를 확인하세요.")
+    target = archive / f"{model_id}-{uuid.uuid4().hex[:10]}"
+    folder.rename(target)
+    return target
+
+
+def _run_pack(context, data):
+    from webapp.worker import model_pack_operation
+
+    operation = data.get("operation")
+    if operation not in {"train", "infer", "export"}:
+        raise ValueError("모델 팩 작업을 선택하세요.")
+    pack = _installed_pack(data.get("model_id"))
+    spec = ModelRegistry.builtin().load_installed_pack(pack)
+    capability = "export_onnx" if operation == "export" else operation
+    if capability not in spec.capabilities:
+        raise ValueError("선택한 모델 팩은 이 작업을 제공하지 않습니다.")
+    raw = data.get("project")
+    if not raw or raw.get("task") != spec.task:
+        raise ValueError("선택한 팩과 동일한 태스크의 기존 프로젝트를 먼저 여세요.")
+    project = restore_project(raw)
+    dataset = Path(project.data.root)
+    base = Path(project.project_dir)
+    if any(not path.is_absolute() or path.is_symlink() or not path.is_dir() for path in (dataset, base)):
+        raise ValueError("모델 팩의 데이터 루트와 프로젝트 폴더가 필요합니다.")
+    work = base / ".deepvision-model-pack-work"
+    if work.is_symlink():
+        raise ValueError("모델 팩 결과 폴더에 링크를 사용할 수 없습니다.")
+    work.mkdir(exist_ok=True)
+    request = {key: raw[key] for key in ("task", "training", "data")}
+    request.update(project_path=raw["filepath"], model={**raw["model"], "model_id": spec.model_id, "pack_path": str(pack)})
+    context.emit("log_message", [f"모델 팩 결과 폴더 · {work}"])
+    result = model_pack_operation(context, {"operation": operation, "pack_dir": str(pack), "data_dir": str(dataset),
+                                            "work_dir": str(work), "request": request,
+                                            "cpus": max(1, min(128, os.cpu_count() or 4)), "memory": "8g"})
+    if result.get("status") == "completed":
+        result["output"]["work_dir"] = str(work)
+    return result
+
+
+def model_settings_job(context, data):
+    action = data.get("action")
+    if context.cancelled():
+        return {"status": "cancelled"}
+    if action == "verify":
+        asset_id = data.get("asset_id")
+        assets = [_read_asset(asset_id, verify=True)]
+        return {"status": "completed", "output": {"assets": assets}}
+    if action == "weights_import":
+        asset_id = data.get("asset_id")
+        if asset_id not in ASSET_FILES:
+            raise ValueError("카탈로그의 가중치를 선택하세요.")
+        path = import_asset(asset_id, _source_path(data))
+        context.emit("log_message", [f"검증한 가중치 저장 · {path}"])
+        return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
+    if action == "pack_install":
+        from model_runtime.pack_installer import PackInstaller
+
+        source = _source_path(data, ".dvmodel")
+        candidate = ModelRegistry.builtin().load_pack(source)
+        if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
+            raise ValueError("추가 모델은 Docker 모델 팩이어야 합니다.")
+        package = PackInstaller(default_installed_model_root()).install(source)
+        context.emit("log_message", [f"모델 팩 설치 · {package.model_id} {package.pack_version}"])
+        return {"status": "completed", "output": {
+            "id": package.model_id, "version": package.pack_version, "path": str(package.path), "signed": package.signed,
+        }}
+    if action == "pack_activate":
+        path = _activate_pack(data.get("model_id"), data.get("version"))
+        return {"status": "completed", "output": {"path": str(path)}}
+    if action == "pack_archive":
+        path = _archive_pack(data.get("model_id"))
+        return {"status": "completed", "output": {"path": str(path)}}
+    if action == "pack_run":
+        return _run_pack(context, data)
+    raise ValueError("지원하지 않는 모델 관리 작업입니다.")

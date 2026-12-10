@@ -73,6 +73,11 @@ class StudioBridge:
         self.receipts = Path(state_dir) / "bridge-requests"
         self.closed = False
         self.cancel_timer = None
+        from .tracking import TrackingViewer
+        from .model_settings import model_settings
+        from .vlm_settings import vlm_settings, vlm_preview, vlm_save_sample
+
+        self.tracking = TrackingViewer()
         self.commands = {
             "hello": self.hello,
             "catalog": self.catalog,
@@ -83,8 +88,17 @@ class StudioBridge:
             "inference_results": self.inference_results,
             "inference_image": self.inference_image,
             "generation_info": self.generation_info,
+            "training_history": self.training_history,
+            "mlflow_start": self.mlflow_start,
+            "mlflow_status": lambda _: self.tracking.status(),
             "dataset_list": self.dataset_list,
             "mask_open": self.mask_open,
+            "boxes_open": self.boxes_open,
+            "boxes_save": self.boxes_save,
+            "model_settings": lambda data: model_settings(self, data),
+            "vlm_settings": lambda data: vlm_settings(self, data),
+            "vlm_preview": lambda data: vlm_preview(self, data),
+            "vlm_save_sample": lambda data: vlm_save_sample(self, data),
             "mask_save": self.mask_save,
             "key_create": self.key_create,
             "start": self.start,
@@ -240,11 +254,34 @@ class StudioBridge:
             return save_mask(project, image, data.get("split", "train"), data.get("revision"),
                              indices=data.get("indices_b64"), operations=data.get("operations"))
 
+    def boxes_open(self, data):
+        from .boxes import open_boxes
+
+        project = self._load_project(data.get("project_path"))
+        return open_boxes(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"))
+
+    def boxes_save(self, data):
+        from .boxes import save_boxes
+
+        self.manager.require_idle("dataset_edit", {})
+        with exclusive_file(self.manager.root / "compute.lock"):
+            project = self._load_project(data.get("project_path"), data.get("project_digest"))
+            return save_boxes(project, _path(data.get("path"), "원본 이미지"), data.get("split", "train"),
+                              data.get("revision"), data.get("annotations"))
+
     def key_create(self, data):
         from export.model_crypto import create_key
         path = _path(data.get("path"), "암호 키", ".key")
         create_key(path)
         return {"path": path, "created": True}
+
+    def training_history(self, data):
+        from .tracking import history
+
+        return history(self._load_project(data.get("project_path")))
+
+    def mlflow_start(self, data):
+        return self.tracking.start(self._load_project(data.get("project_path")))
 
     def inference_runs(self, data):
         from .inference import saved_runs
@@ -287,7 +324,7 @@ class StudioBridge:
         if not key:
             batches = [{"id": item["id"], "created": item["created"], "count": len(item["samples"])}
                        for item in store.batches()[:100]]
-            return {"classes": class_options(project), "batches": batches,
+            return {"classes": class_options(project), "batches": batches, "source_classes": project.data.class_names,
                     "methods": [{"id": method.value, "label": spec["name"]} for method, spec in DEFECT_INFO.items()]}
         batch = store.load(key)
         samples = []
@@ -304,14 +341,17 @@ class StudioBridge:
         payload.pop("kind", None)
         path = payload.pop("project_path", None)
         submitted = _object(payload.pop("project", {}))
+        expected_digest = payload.pop("project_digest", None)
         if path or submitted or kind == "train":
-            project = self._load_project(path or submitted.get("filepath"), payload.get("project_digest"))
+            project = self._load_project(path or submitted.get("filepath"), expected_digest)
             if kind == "train":
                 from .training import apply_training_options
 
                 apply_training_options(project, _object(payload.pop("options", {})))
                 payload.update(persist_project=False, class_report=True, bridge_merge=True)
-            payload.update(project=project_view(project), project_digest=project._saved_digest)
+            payload["project"] = project_view(project)
+            if kind in {"train", "dataset_edit", "delete_class"}:
+                payload["project_digest"] = project._saved_digest
         elif kind in ("infer", "export"):
             payload["project"] = {}
         if "threads" in payload:
@@ -338,6 +378,13 @@ class StudioBridge:
             payload["output"] = _path(payload.get("output"), "내보내기 파일", suffix)
             if payload.get("encryption_key_path"):
                 payload["encryption_key_path"] = _path(payload["encryption_key_path"], "암호 키", ".key")
+            for field in ("validation_dir", "calibration_dir", "merge_with"):
+                if payload.get(field):
+                    payload[field] = _path(payload[field], field)
+            if "opset" in payload:
+                _number(payload["opset"], "ONNX opset", 13, 23)
+            if "calibration_count" in payload:
+                _number(payload["calibration_count"], "보정 이미지 수", 1, 500)
         return payload
 
     def start(self, data, request_id):
@@ -476,6 +523,7 @@ class StudioBridge:
         return {"closing": True}
 
     def close(self):
+        self.tracking.close()
         job_id = self.manager.active_id
         if job_id:
             with suppress(FileNotFoundError):

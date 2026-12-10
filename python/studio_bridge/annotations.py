@@ -8,7 +8,7 @@ import numpy as np
 
 from core.annotation_journal import guarded_dataset
 from core.class_management import IMAGE_EXTENSIONS, _walk_files
-from core.dataset_editor import annotation_revision, edit_dataset, sidecars, split_root
+from core.dataset_editor import annotation_revision, edit_dataset, folder_classes, sidecars, split_root
 from core.dataset_links import orphan_masks
 from core.dataset_regions import class_rgb
 from core.mask_annotations import load_mask_document
@@ -21,16 +21,21 @@ def list_images(project, split, offset, limit):
                    key=lambda path: str(path.relative_to(root)).casefold())
     orphans = [row for row in orphan_masks(project) if row["split"] == split] if project.task == "segment" else []
     images = []
+    names = folder_classes(project)
     for path in paths[offset:offset + limit]:
-        annotated = bool(sidecars(project, path, split))
-        row = {"path": str(path), "name": path.relative_to(root).as_posix(), "split": split, "annotated": annotated}
+        relative = path.relative_to(root)
+        class_name = (relative.parts[0] if project.task in {"classify", "anomaly"}
+                      and len(relative.parts) > 1 and relative.parts[0] in names else None)
+        annotated = class_name is not None or bool(sidecars(project, path, split))
+        row = {"path": str(path), "name": relative.as_posix(), "split": split,
+               "annotated": annotated, "class_name": class_name}
         if not annotated and orphans:
             row["error"] = "이미지 이름 변경 또는 정답 연결 누락. 데이터셋에서 정답 연결을 먼저 복구하세요."
         images.append(row)
     classes = [{"id": class_id, "name": name, "rgb": class_rgb(class_id)}
-               for class_id, name in enumerate(project.data.class_names)
+               for class_id, name in enumerate(names)
                if class_id != 0 or project.task != "segment"]
-    return {"split": split, "total": len(paths), "images": images, "classes": classes,
+    return {"task": project.task, "split": split, "total": len(paths), "images": images, "classes": classes,
             "project_digest": project._saved_digest, "orphan_masks": orphans}
 
 
