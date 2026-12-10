@@ -12,3 +12,12 @@ dotnet run --project src\DeepStudio.App -c Release
 ```
 
 Windows에서 WPF 시작 시험을 실행할 때는 `DeepStudio.App.exe --smoke-test`를 사용합니다. `DEEPSTUDIO_SMOKE_LOG` 환경 변수에 파일 경로를 지정하면 연결 성공 또는 오류가 기록됩니다. [Windows 검증 워크플로](../.github/workflows/wpf.yml)
+
+## 분할 학습과 배포
+
+1. 기존 분할 프로젝트를 열거나 새 분할 프로젝트를 만듭니다. 새 프로젝트에는 `data/images/train`, `data/images/val`의 원본과 `data/masks/train`, `data/masks/val`의 같은 파일명 PNG 마스크가 필요합니다.
+2. **분할 학습**에서 U-Net Lite와 장치·에폭·배치·입력 크기를 확인하고 시작합니다. 영어 카탈로그 상태는 모델 레지스트리 기록입니다. 이 단계의 WPF 화면에서 학습할 수 있는 모델은 U-Net Lite입니다.
+3. **분할 추론**에서 영상 한 장을 선택합니다. 프로젝트의 Best 체크포인트로 추론하고 판정·픽셀 수·시간·미리보기를 표시합니다.
+4. **내보내기**에서 ONNX FP32나 암호화 모델을 선택합니다. 암호화 작업에는 32바이트 키 파일이 필요합니다. 새 키 생성 버튼으로 만들 수 있고, 배포할 때는 키와 `.dvsenc`를 현장 로더에 지정합니다. [분할 SDK 예제](../example/cpp/segmentation/README.ko.md)
+
+`python desktop\scripts\wpf.py smoke-e2e --exe <게시한-exe> --log <로그파일>`은 합성 데이터로 학습·추론·내보내기를 실행합니다. 암호화·평문 FP32 모델의 ORT 출력도 비교합니다.

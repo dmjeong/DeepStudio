@@ -7,7 +7,7 @@ namespace DeepStudio.App;
 
 internal sealed record CatalogRow(string Id, string Task, string ReleaseStatus);
 
-internal sealed class Workspace(EngineConnection connection) : INotifyPropertyChanged
+internal sealed partial class Workspace(EngineConnection connection) : INotifyPropertyChanged
 {
     private bool connected;
     private bool busy;
@@ -41,7 +41,7 @@ internal sealed class Workspace(EngineConnection connection) : INotifyPropertyCh
                 RequiredString(item, "release_status"))).ToArray();
             connected = true;
             PropertyChanged?.Invoke(this, new(nameof(Connected)));
-            PropertyChanged?.Invoke(this, new(nameof(CanEdit)));
+            NotifyWorkflowOptions();
             ConnectionStatus = "엔진 연결됨";
             Status = "프로젝트를 열 수 있습니다.";
         }
@@ -55,14 +55,34 @@ internal sealed class Workspace(EngineConnection connection) : INotifyPropertyCh
     internal Task OpenProjectAsync(string path) => RunAsync(async () =>
     {
         var response = await RequestAsync("project_open", new { path });
-        DisplayProject(response.GetProperty("project"));
+        DisplayProject(response);
         Status = "프로젝트를 열었습니다.";
     });
 
-    private void DisplayProject(JsonElement project)
+    private void DisplayProject(JsonElement response)
     {
+        var project = response.GetProperty("project");
+        projectDigest = RequiredString(response, "project_digest");
+        projectTask = RequiredString(project, "task");
+        ProjectDirectory = RequiredString(project, "project_dir");
         ProjectName = RequiredString(project, "name");
         ProjectPath = RequiredString(project, "filepath");
+        Best = "";
+        CheckpointPath = "";
+        foreach (var run in project.GetProperty("runs").EnumerateArray().Reverse())
+        {
+            var path = run.GetProperty("checkpoint_path").GetString();
+            if (path?.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) != true || !System.IO.File.Exists(path))
+                continue;
+            ShowBest(run);
+            break;
+        }
+        PreviewPath = "";
+        InferenceSummary = "";
+        ExportPath = "";
+        JobProgress = 0;
+        LogText = "";
+        NotifyWorkflowOptions();
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -70,13 +90,13 @@ internal sealed class Workspace(EngineConnection connection) : INotifyPropertyCh
         if (!CanEdit)
             return;
         busy = true;
-        PropertyChanged?.Invoke(this, new(nameof(CanEdit)));
+        NotifyWorkflowOptions();
         try { await action(); }
         catch (Exception error) { Status = error.Message; }
         finally
         {
             busy = false;
-            PropertyChanged?.Invoke(this, new(nameof(CanEdit)));
+            NotifyWorkflowOptions();
         }
     }
 

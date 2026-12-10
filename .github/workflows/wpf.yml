@@ -13,10 +13,6 @@ on:
       - ".github/workflows/wpf.yml"
   workflow_dispatch:
     inputs:
-      segmentation_e2e:
-        description: "Run the WPF segmentation training, inference and encrypted export smoke test"
-        type: boolean
-        default: false
       native_sdk:
         description: "Also load the WPF segmentation export with the v141 C++ example and C# SDK"
         type: boolean
@@ -27,7 +23,7 @@ permissions:
 
 concurrency:
   group: wpf-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   PYTHONUTF8: "1"
@@ -74,20 +70,19 @@ jobs:
           --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
           --log wpf-smoke.log
       - name: Train, infer and export an encrypted model from WPF
-        if: inputs.segmentation_e2e == true && inputs.native_sdk != true
         run: >
           python desktop/scripts/wpf.py smoke-e2e
           --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
           --log wpf-segmentation-smoke.log
       - name: Build existing v141 OpenVINO example and C# SDK native runtime
-        if: inputs.native_sdk == true
+        if: github.event_name == 'push' || inputs.native_sdk == true
         run: python desktop/scripts/wpf_native.py --output "$env:RUNNER_TEMP/wpf-native"
       - name: Validate WPF export using both shipped SDK loaders
-        if: inputs.native_sdk == true
+        if: github.event_name == 'push' || inputs.native_sdk == true
         run: >
           python desktop/scripts/wpf.py smoke-e2e
           --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
-          --log wpf-segmentation-smoke.log
+          --log wpf-segmentation-sdk.log
           --native-kit "$env:RUNNER_TEMP/wpf-native"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -97,4 +92,5 @@ jobs:
             wpf-engine.xml
             wpf-smoke.log
             wpf-segmentation-smoke.log
+            wpf-segmentation-sdk.log
           retention-days: 7

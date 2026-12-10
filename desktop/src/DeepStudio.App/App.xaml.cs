@@ -9,50 +9,90 @@ public partial class ApplicationHost : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var smoke = e.Args is ["--smoke-test"];
-        if (smoke)
-        {
-            try
-            {
-                var settings = EngineEnvironment.Resolve();
-                await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
-                var workspace = new Workspace(session);
-                var window = new MainWindow(workspace);
-                window.Show();
-                await workspace.ConnectAsync();
-                if (!workspace.Connected || workspace.Models.Count == 0)
-                    throw new InvalidOperationException("WPF에서 Python 엔진 또는 모델 카탈로그를 읽지 못했습니다.");
-                WriteSmokeLog($"WPF engine connected; {workspace.Models.Count} models");
-                window.Close();
-                Shutdown(0);
-            }
-            catch (Exception error)
-            {
-                WriteSmokeLog(error.ToString());
-                Shutdown(1);
-            }
-            return;
-        }
-
+        bool smoke = e.Args is ["--smoke-test"] or ["--smoke-test-e2e", _];
         try
         {
+            if (smoke)
+            {
+                await RunSmokeAsync(e.Args);
+                Shutdown(0);
+                return;
+            }
+
             var settings = EngineEnvironment.Resolve();
-            await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
-            var workspace = new Workspace(session);
-            var window = new MainWindow(workspace);
-            MainWindow = window;
-            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            window.Closed += (_, _) => closed.TrySetResult();
-            window.Show();
-            await workspace.ConnectAsync();
-            await closed.Task;
+            await using (var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory))
+            {
+                var workspace = new Workspace(session);
+                var window = new MainWindow(workspace);
+                MainWindow = window;
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.Closed += (_, _) => closed.TrySetResult();
+                window.Show();
+                await workspace.ConnectAsync();
+                await closed.Task;
+            }
+            Shutdown();
         }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "DeepStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (smoke)
+                WriteSmokeLog(error.ToString());
+            else
+                MessageBox.Show(error.Message, "DeepStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+        }
+    }
+
+    private static async Task RunSmokeAsync(string[] args)
+    {
+        var settings = EngineEnvironment.Resolve();
+        await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
+        var workspace = new Workspace(session);
+        var window = new MainWindow(workspace);
+        window.Show();
+        await workspace.ConnectAsync();
+        Require(workspace.Connected && workspace.Models.Any(item => item.Id == "unet_lite"), workspace);
+        WriteSmokeLog($"WPF engine connected; {workspace.Models.Count} models");
+
+        if (args is ["--smoke-test-e2e", var root])
+        {
+            var project = Path.Combine(root, "project");
+            await workspace.CreateSegmentationAsync(project, "분할 검사", ["background", "crack"]);
+            Require(File.Exists(workspace.ProjectPath) && workspace.CanTrain, workspace);
+
+            var data = Path.Combine(root, "fixture", "data");
+            foreach (var source in Directory.EnumerateFiles(data, "*.png", SearchOption.AllDirectories))
+            {
+                var destination = Path.Combine(project, "data", Path.GetRelativePath(data, source));
+                File.Copy(source, destination);
+            }
+
+            await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));
+            Require(File.Exists(workspace.CheckpointPath) && workspace.Best.StartsWith("Best epoch 1", StringComparison.Ordinal), workspace);
+            await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
+            Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
+
+            var exports = Path.Combine(project, "exports");
+            var onnx = Path.Combine(exports, "model.onnx");
+            await workspace.ExportSegmentationAsync(onnx, null);
+            Require(workspace.ExportPath == onnx && File.Exists(onnx), workspace);
+
+            var key = Path.Combine(exports, "model.key");
+            var encrypted = Path.Combine(exports, "model.dvsenc");
+            await workspace.CreateKeyAsync(key);
+            Require(File.Exists(key) && new FileInfo(key).Length == 32, workspace);
+            await workspace.ExportSegmentationAsync(encrypted, key);
+            Require(workspace.ExportPath == encrypted && File.Exists(encrypted), workspace);
+            WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model written");
         }
 
-        Shutdown();
+        window.Close();
+    }
+
+    private static void Require(bool condition, Workspace workspace)
+    {
+        if (!condition)
+            throw new InvalidOperationException($"{workspace.Status}{Environment.NewLine}{workspace.LogText}");
     }
 
     private static void WriteSmokeLog(string message)

@@ -23,8 +23,8 @@ def make_fixture(root):
     for split_index, split in enumerate(("train", "val")):
         images = root / "data/images" / split
         masks = root / "data/masks" / split
-        images.mkdir(parents=True)
-        masks.mkdir(parents=True)
+        images.mkdir(parents=True, exist_ok=True)
+        masks.mkdir(parents=True, exist_ok=True)
         for sample in range(2):
             y = 8 + 5 * (sample + 2 * split_index)
             mask = np.zeros((48, 64), dtype=np.uint8)
@@ -144,7 +144,7 @@ def smoke(args):
         env["DEEPSTUDIO_SMOKE_LOG"] = str(log)
         command = [str(exe), "--smoke-test"]
         if args.action == "smoke-e2e":
-            make_fixture(root)
+            make_fixture(root / "fixture")
             command = [str(exe), "--smoke-test-e2e", str(root)]
         try:
             subprocess.run(command, cwd=DESKTOP, env=env, check=True, timeout=240)
@@ -152,11 +152,12 @@ def smoke(args):
             if log.is_file():
                 print(log.read_text(encoding="utf-8-sig", errors="replace"))
         if args.action == "smoke-e2e":
-            check_encrypted_export(root)
+            project = root / "project"
+            check_encrypted_export(project)
             if args.native_kit:
                 kit = args.native_kit.resolve(strict=True)
-                check_cpp_example(root, kit / "openvino/bin/seg_infer.exe")
-                check_csharp_sdk(root, kit / "sdk-native")
+                check_cpp_example(project, kit / "openvino/bin/seg_infer.exe")
+                check_csharp_sdk(project, kit / "sdk-native")
 
 
 def main():

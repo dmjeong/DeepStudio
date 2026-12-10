@@ -1,0 +1,174 @@
+using System.IO;
+using System.Text.Json;
+
+namespace DeepStudio.App;
+
+internal sealed partial class Workspace
+{
+    private SegmentationWorkflow? workflow;
+    private SegmentationWorkflow Workflow => workflow ??= new(connection);
+    private string projectDigest = "";
+    private string projectTask = "";
+    private string projectDirectory = "";
+    private string checkpointPath = "";
+    private string previewPath = "";
+    private string inferenceSummary = "";
+    private string exportPath = "";
+    private string best = "";
+    private string logText = "";
+    private double jobProgress;
+    private bool canCancel;
+
+    public string ProjectDirectory { get => projectDirectory; private set => Set(ref projectDirectory, value); }
+    public string PreviewPath { get => previewPath; private set => Set(ref previewPath, value); }
+    public string InferenceSummary { get => inferenceSummary; private set => Set(ref inferenceSummary, value); }
+    public string ExportPath { get => exportPath; private set => Set(ref exportPath, value); }
+    public string Best { get => best; private set => Set(ref best, value); }
+    public string LogText { get => logText; private set => Set(ref logText, value); }
+    public double JobProgress { get => jobProgress; private set => Set(ref jobProgress, value); }
+    public bool CanCancel { get => canCancel; private set => Set(ref canCancel, value); }
+    public bool CanTrain => CanEdit && projectTask == "segment";
+    public bool CanDeploy => CanTrain && File.Exists(CheckpointPath);
+    public bool IsBusy => busy;
+    public string CheckpointPath
+    {
+        get => checkpointPath;
+        private set
+        {
+            Set(ref checkpointPath, value);
+            PropertyChanged?.Invoke(this, new(nameof(CanDeploy)));
+        }
+    }
+
+    internal Task CreateSegmentationAsync(string directory, string name, string[] classes) => RunAsync(async () =>
+    {
+        DisplayProject(await Workflow.CreateAsync(directory, name, classes));
+        Status = "분할 프로젝트를 만들었습니다.";
+    });
+
+    internal Task TrainSegmentationAsync(SegmentationTraining options) => RunAsync(async () =>
+    {
+        if (options.Epochs < 1 || options.BatchSize < 1 || options.InputSize < 16)
+            throw new ArgumentException("에폭과 배치는 1 이상, 입력 크기는 16 이상으로 지정하세요.");
+
+        BeginJob("U-Net Lite 학습 중");
+        var run = (await Workflow.TrainAsync(ProjectPath, projectDigest, options, ReadEvent))
+            .Output.GetProperty("runs").EnumerateArray().Last();
+        var latest = await RequestAsync("project_open", new { path = ProjectPath });
+        projectDigest = RequiredString(latest, "project_digest");
+        var persisted = latest.GetProperty("project").GetProperty("runs").EnumerateArray()
+            .Any(saved => RequiredString(saved, "run_id") == RequiredString(run, "run_id"));
+        if (!persisted)
+            throw new InvalidDataException("Best는 저장됐지만 프로젝트에 학습 이력을 반영하지 못했습니다. 작업 로그를 확인하세요.");
+        ShowBest(run);
+        JobProgress = 100;
+        Status = "학습을 완료했습니다.";
+    });
+
+    internal Task InferSegmentationAsync(string image) => RunAsync(async () =>
+    {
+        BeginJob("CPU로 분할 추론 중");
+        PreviewPath = "";
+        InferenceSummary = "";
+        var result = await Workflow.InferAsync(ProjectPath, CheckpointPath, image, ReadEvent);
+        if (result.ResultDirectory is not string directory)
+            throw new InvalidDataException("분할 추론 결과 폴더가 없습니다.");
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "0.json")));
+        var record = document.RootElement;
+        if (RequiredString(record, "status") != "ok" || RequiredString(record, "image_path") != image)
+            throw new InvalidDataException("선택한 영상의 분할 추론 결과를 확인하지 못했습니다.");
+        PreviewPath = Path.Combine(directory, "0.thumb.png");
+        var details = record.GetProperty("details");
+        var counts = details.GetProperty("pixel_counts");
+        var area = counts.EnumerateObject().Sum(item => item.Value.GetInt64());
+        if (area <= 0 || !File.Exists(PreviewPath))
+            throw new InvalidDataException("분할 결과에 픽셀 수 또는 미리보기가 없습니다.");
+        InferenceSummary = $"{RequiredString(record, "summary")} · {area:N0} px · " +
+            $"{record.GetProperty("elapsed_sec").GetDouble() * 1000:0.0} ms";
+        JobProgress = 100;
+        Status = "분할 추론을 완료했습니다.";
+    });
+
+    internal Task ExportSegmentationAsync(string output, string? keyPath) => RunAsync(async () =>
+    {
+        BeginJob("FP32 ONNX 검증과 내보내기 중");
+        ExportPath = "";
+        var result = await Workflow.ExportAsync(ProjectPath, CheckpointPath, output, keyPath, ReadEvent);
+        var path = RequiredString(result.Output, "output_path");
+        if (!File.Exists(path))
+            throw new FileNotFoundException("내보낸 모델 파일을 찾을 수 없습니다.", path);
+        if (keyPath is not null && (!result.Output.TryGetProperty("encrypted", out var encrypted) ||
+                                   !encrypted.GetBoolean()))
+            throw new InvalidDataException("암호화 내보내기 완료 정보를 확인하지 못했습니다.");
+        ExportPath = path;
+        JobProgress = 100;
+        Status = "내보내기를 완료했습니다.";
+    });
+
+    internal Task CreateKeyAsync(string path) => RunAsync(async () =>
+    {
+        await Workflow.CreateKeyAsync(path);
+        Status = $"암호 키를 만들었습니다. {path}";
+    });
+
+    internal async Task CancelAsync()
+    {
+        cancelRequested = true;
+        CanCancel = false;
+        try
+        {
+            await Workflow.CancelAsync();
+            Status = "취소를 요청했습니다.";
+        }
+        catch (Exception error) { Status = error.Message; }
+    }
+
+    private void ShowBest(JsonElement run)
+    {
+        CheckpointPath = RequiredString(run, "checkpoint_path");
+        var metric = run.GetProperty("best_metric");
+        var value = metric.ValueKind == JsonValueKind.Number ? metric.GetDouble().ToString("0.0000") : "미측정";
+        Best = $"Best epoch {run.GetProperty("best_epoch").GetInt32()} · " +
+            $"{RequiredString(run, "best_metric_name")} {value}";
+    }
+
+    private void BeginJob(string message)
+    {
+        Status = message;
+        JobProgress = 0;
+        LogText = "";
+    }
+
+    private void ReadEvent(JsonElement item)
+    {
+        if (Workflow.ActiveJobId is not null && !cancelRequested)
+            CanCancel = true;
+        var name = RequiredString(item, "event");
+        var args = item.GetProperty("args");
+        if (name == "progress_updated" && args.GetArrayLength() >= 2 &&
+            args[0].TryGetDouble(out var done) && args[1].TryGetDouble(out var total) && total > 0)
+            JobProgress = Math.Clamp(100 * done / total, 0, 100);
+        if (name == "best_epoch_updated" && args.GetArrayLength() > 0)
+            Best = $"Best epoch {args[0].GetInt32()}";
+        if (name == "log_message" && args.GetArrayLength() > 0)
+        {
+            var text = LogText + args[0].GetString() + Environment.NewLine;
+            LogText = text.Length <= 24_000 ? text : text[^24_000..];
+        }
+    }
+
+    private bool cancelRequested;
+
+    private void NotifyWorkflowOptions()
+    {
+        PropertyChanged?.Invoke(this, new(nameof(CanEdit)));
+        PropertyChanged?.Invoke(this, new(nameof(CanTrain)));
+        PropertyChanged?.Invoke(this, new(nameof(CanDeploy)));
+        PropertyChanged?.Invoke(this, new(nameof(IsBusy)));
+        if (!busy)
+        {
+            CanCancel = false;
+            cancelRequested = false;
+        }
+    }
+}

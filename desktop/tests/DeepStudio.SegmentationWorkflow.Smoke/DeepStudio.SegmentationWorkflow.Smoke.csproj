@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
+    <Compile Include="../../src/DeepStudio.App/SegmentationWorkflow.cs" Link="SegmentationWorkflow.cs" />
+  </ItemGroup>
+</Project>
