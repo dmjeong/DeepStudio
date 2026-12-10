@@ -10,6 +10,7 @@ on:
       - "python/studio_bridge/**"
       - "webapp/**"
       - "tests/test_studio_bridge.py"
+      - "tests/test_wpf_training_options.py"
       - ".github/workflows/wpf.yml"
   workflow_dispatch:
     inputs:
@@ -53,7 +54,7 @@ jobs:
       - name: Verify the Python bridge and unchanged segmentation engine
         run: >
           python -m pytest -q --timeout=180 --junitxml=wpf-engine.xml
-          tests/test_studio_bridge.py tests/test_worker_runtime.py
+          tests/test_studio_bridge.py tests/test_wpf_training_options.py tests/test_worker_runtime.py
           tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build

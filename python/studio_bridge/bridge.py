@@ -28,18 +28,6 @@ from core.version import APP_VERSION
 
 PROTOCOL_VERSION = 1
 CANCEL_TIMEOUT = 30
-TRAIN_OPTION_TYPES = {
-    "model_id": str,
-    "training_mode": str,
-    "device": str,
-    "epochs": int,
-    "batch_size": int,
-    "input_size": int,
-    "in_channels": int,
-    "use_amp": bool,
-    "pretrained_weights": str,
-}
-
 
 class BridgeError(ValueError):
     def __init__(self, code, message):
@@ -90,6 +78,7 @@ class StudioBridge:
             "catalog": self.catalog,
             "project_create": self.project_create,
             "project_open": self.project_open,
+            "training_options": self.training_options,
             "dataset_list": self.dataset_list,
             "mask_open": self.mask_open,
             "mask_save": self.mask_save,
@@ -194,6 +183,12 @@ class StudioBridge:
             raise BridgeError("project_conflict", "프로젝트가 변경됐습니다. 다시 열어 주세요.")
         return project
 
+    def training_options(self, data):
+        from .training import training_options
+
+        project = ProjectManager.load(_path(data.get("project_path"), "프로젝트", ".dvproj"))
+        return training_options(project, data.get("model_id"))
+
     def dataset_list(self, data):
         from .annotations import list_images
         project = self._load_project(data.get("project_path"))
@@ -232,15 +227,9 @@ class StudioBridge:
         if path or submitted or kind == "train":
             project = self._load_project(path or submitted.get("filepath"), payload.get("project_digest"))
             if kind == "train":
-                options = _object(payload.pop("options", {}))
-                for key, value in options.items():
-                    kind_of_option = TRAIN_OPTION_TYPES.get(key)
-                    if kind_of_option is None or type(value) is not kind_of_option:
-                        raise ValueError(f"지원하지 않는 학습 설정 또는 형식 오류: {key}")
-                    if kind_of_option is int:
-                        _number(value, key, 1)
-                    target = project.model if key in ("model_id", "pretrained_weights") else project.training
-                    setattr(target, key, value)
+                from .training import apply_training_options
+
+                apply_training_options(project, _object(payload.pop("options", {})))
                 payload.update(persist_project=False, class_report=True, bridge_merge=True)
             payload.update(project=project_view(project), project_digest=project._saved_digest)
         elif kind in ("infer", "export"):

@@ -27,7 +27,7 @@ internal sealed partial class Workspace
     public string LogText { get => logText; private set => Set(ref logText, value); }
     public double JobProgress { get => jobProgress; private set => Set(ref jobProgress, value); }
     public bool CanCancel { get => canCancel; private set => Set(ref canCancel, value); }
-    public bool CanTrain => CanEdit && projectTask == "segment";
+    public bool CanTrain => CanEdit && projectTask is "classify" or "segment" or "detect" or "anomaly";
     public bool CanDeploy => CanTrain && File.Exists(CheckpointPath);
     public bool IsBusy => busy;
     public string CheckpointPath
@@ -40,10 +40,13 @@ internal sealed partial class Workspace
         }
     }
 
-    internal Task CreateSegmentationAsync(string directory, string name, string[] classes) => RunAsync(async () =>
+    internal Task CreateSegmentationAsync(string directory, string name, string[] classes) =>
+        CreateProjectAsync(directory, name, classes, "segment");
+
+    internal Task CreateProjectAsync(string directory, string name, string[] classes, string task) => RunAsync(async () =>
     {
-        DisplayProject(await Workflow.CreateAsync(directory, name, classes));
-        Status = "분할 프로젝트를 만들었습니다.";
+        DisplayProject(await Workflow.CreateAsync(directory, name, classes, task));
+        Status = "프로젝트를 만들었습니다.";
     });
 
     internal Task TrainSegmentationAsync(SegmentationTraining options) => RunAsync(async () =>
@@ -51,9 +54,16 @@ internal sealed partial class Workspace
         if (options.Epochs < 1 || options.BatchSize < 1 || options.InputSize < 16)
             throw new ArgumentException("에폭과 배치는 1 이상, 입력 크기는 16 이상으로 지정하세요.");
 
-        BeginJob("U-Net Lite 학습 중");
-        var run = (await Workflow.TrainAsync(ProjectPath, projectDigest, options, ReadEvent))
-            .Output.GetProperty("runs").EnumerateArray().Last();
+        await CompleteTrainingAsync("U-Net Lite 학습 중", () => Workflow.TrainAsync(ProjectPath, projectDigest, options, ReadEvent));
+    });
+
+    internal Task TrainModelAsync(string modelName, object options) => RunAsync(() =>
+        CompleteTrainingAsync($"{modelName} 학습 중", () => Workflow.TrainAsync(ProjectPath, projectDigest, options, ReadEvent)));
+
+    private async Task CompleteTrainingAsync(string message, Func<Task<StudioJobResult>> train)
+    {
+        BeginJob(message);
+        var run = (await train()).Output.GetProperty("runs").EnumerateArray().Last();
         var latest = await RequestAsync("project_open", new { path = ProjectPath });
         projectDigest = RequiredString(latest, "project_digest");
         var persisted = latest.GetProperty("project").GetProperty("runs").EnumerateArray()
@@ -63,11 +73,11 @@ internal sealed partial class Workspace
         ShowBest(run);
         JobProgress = 100;
         Status = "학습을 완료했습니다.";
-    });
+    }
 
     internal Task InferSegmentationAsync(string image) => RunAsync(async () =>
     {
-        BeginJob("CPU로 분할 추론 중");
+        BeginJob("CPU로 추론 중");
         PreviewPath = "";
         InferenceSummary = "";
         var result = await Workflow.InferAsync(ProjectPath, CheckpointPath, image, ReadEvent);
@@ -75,18 +85,20 @@ internal sealed partial class Workspace
             throw new InvalidDataException("분할 추론 결과 폴더가 없습니다.");
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "0.json")));
         var record = document.RootElement;
-        if (RequiredString(record, "status") != "ok" || RequiredString(record, "image_path") != image)
+        if (RequiredString(record, "status") == "error" || !string.Equals(RequiredString(record, "image_path"), image, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("선택한 영상의 분할 추론 결과를 확인하지 못했습니다.");
         PreviewPath = Path.Combine(directory, "0.thumb.png");
+        var summary = RequiredString(record, "summary");
         var details = record.GetProperty("details");
-        var counts = details.GetProperty("pixel_counts");
-        var area = counts.EnumerateObject().Sum(item => item.Value.GetInt64());
-        if (area <= 0 || !File.Exists(PreviewPath))
-            throw new InvalidDataException("분할 결과에 픽셀 수 또는 미리보기가 없습니다.");
-        InferenceSummary = $"{RequiredString(record, "summary")} · {area:N0} px · " +
-            $"{record.GetProperty("elapsed_sec").GetDouble() * 1000:0.0} ms";
+        if (details.ValueKind == JsonValueKind.Object && details.TryGetProperty("pixel_counts", out var counts))
+            summary += $" · {counts.EnumerateObject().Sum(item => item.Value.GetInt64()):N0} px";
+        else if (record.GetProperty("score") is { ValueKind: JsonValueKind.Number } score)
+            summary += $" · 점수 {score.GetDouble():0.0000}";
+        if (!File.Exists(PreviewPath))
+            throw new InvalidDataException("추론 미리보기가 없습니다.");
+        InferenceSummary = $"{summary} · {record.GetProperty("elapsed_sec").GetDouble() * 1000:0.0} ms";
         JobProgress = 100;
-        Status = "분할 추론을 완료했습니다.";
+        Status = "추론을 완료했습니다.";
     });
 
     internal Task ExportSegmentationAsync(string output, string? keyPath) => RunAsync(async () =>

@@ -1,0 +1,111 @@
+"""Check the WPF training form against real registry and worker paths."""
+
+from pathlib import Path
+
+from PIL import Image
+import pytest
+
+from webapp.jobs import JobManager
+from webapp.storage import project_view, read_json
+from core.project import ProjectManager
+from studio_bridge.training import apply_training_options, training_options
+
+
+def project(tmp_path, task):
+    value = ProjectManager.create_new("dataset", task, str(tmp_path / task), ["normal", "defect"])
+    ProjectManager.save(value)
+    return value
+
+
+@pytest.mark.parametrize(("task", "model", "mode", "count"), [
+    ("classify", "efficientnet_b1", "efficientnet_scratch", 11),
+    ("detect", "re_detr_v4_medium", "upstream_scratch", 6),
+    ("segment", "unet_lite", "builtin_scratch", 25),
+    ("anomaly", "patchcore_resnet18", "custom", 3),
+])
+def test_all_task_model_choices(tmp_path, task, model, mode, count):
+    current = project(tmp_path, task)
+    options = training_options(current, model)
+    assert options["runnable"] and len(options["models"]) >= count
+    assert options["model_id"] == model
+    assert options["defaults"]["model_id"] == model
+    assert mode in {row["id"] for row in options["modes"]}
+    if model == "unet_lite":
+        assert options["defaults"]["training_mode"] == "builtin_scratch"
+        assert all(row["pretrained_asset"] is None for row in options["modes"])
+    elif task == "classify":
+        assert options["defaults"]["efficientnet_model"] == model
+        assert options["defaults"]["input_size"] == 240
+    elif task == "detect":
+        assert options["input_channels"] == (3,) and options["defaults"]["input_size"] == 640
+        assert "" in {row["model_id"] for row in options["models"]}
+    elif task == "anomaly":
+        assert options["defaults"]["patchcore_backbone"] == "resnet18"
+        assert options["modes"][0]["pretrained_asset"]["id"] == "resnet18"
+
+
+def test_model_mode_and_input_constraints(tmp_path):
+    current = project(tmp_path, "segment")
+    dino = training_options(current, "dinov3_vitb16_seg")
+    transfer = next(row for row in dino["modes"] if row["id"] == "builtin_transfer")
+    assert transfer["requires_checkpoint"] and ".safetensors" in transfer["checkpoint_extensions"]
+    sam = training_options(current, "sam2_hiera_tiny")
+    assert {mode["id"] for mode in sam["modes"]} == {"sam2_finetune", "sam2_transfer"}
+    assert all(not mode["capabilities"]["patch_training"] for mode in sam["modes"])
+    with pytest.raises(ValueError, match="학습 모드"):
+        apply_training_options(current, {"model_id": "unet_lite", "training_mode": "builtin_finetune"})
+    with pytest.raises(ValueError, match="패치 학습"):
+        apply_training_options(current, {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+                                         "patch_training": True, "original_size_training": True})
+    with pytest.raises(ValueError, match="태스크"):
+        apply_training_options(current, {"model_id": "resnet18", "training_mode": "builtin_scratch"})
+    disabled = training_options(project(tmp_path, "obb"))
+    assert not disabled["runnable"] and not disabled["modes"]
+
+
+def test_existing_project_training_choices_preserved(tmp_path):
+    current = project(tmp_path, "classify")
+    current.model.model_id = ""
+    current.training.training_mode = "custom"
+    current.training.optimizer = "sgd"
+    current.training.use_amp = False
+    current.training.device = "cuda:1"
+    ProjectManager.save(current)
+    saved = Path(ProjectManager.get_active_filepath(current)).read_bytes()
+    defaults = training_options(current)["defaults"]
+    assert (defaults["training_mode"], defaults["optimizer"], defaults["device"], defaults["use_amp"]) == (
+        "custom", "sgd", "cuda:1", False,
+    )
+    apply_training_options(current, {"epochs": 5})
+    assert current.training.training_mode == "custom" and current.training.optimizer == "sgd"
+    assert Path(ProjectManager.get_active_filepath(current)).read_bytes() == saved
+
+
+def test_classification_options_drive_actual_scratch_worker(tmp_path):
+    current = project(tmp_path, "classify")
+    for split in ("train", "val"):
+        for index, label in enumerate(current.data.class_names):
+            folder = Path(getattr(current.data, f"{split}_dir")) / label
+            for image_id in range(2):
+                Image.new("RGB", (40, 40), (25 + index * 195, 20 + image_id * 15, 60)).save(folder / f"{image_id}.png")
+    apply_training_options(current, {
+        "model_id": "resnet18", "training_mode": "builtin_scratch", "device": "cpu",
+        "epochs": 1, "batch_size": 4, "input_size": 32, "in_channels": 3, "use_amp": False,
+        "augmentation": {"rotation": 0, "horizontal_flip": 0},
+    })
+    assert current.training.augmentation.rotation == 0.0 and current.training.augmentation.color_jitter == 0.2
+    jobs = JobManager(tmp_path / "state")
+    job = jobs.start("train", {"project": project_view(current), "project_digest": current._saved_digest,
+                               "threads": 1, "class_report": True, "persist_project": False})
+    try:
+        jobs.monitor.join(timeout=90)
+        assert not jobs.monitor.is_alive()
+        result = jobs.read(job["id"])
+        assert result["job"]["status"] == "completed", result["console"]
+        run = result["job"]["output"]["runs"][0]
+        assert run["best_epoch"] == 1 and Path(run["checkpoint_path"]).is_file()
+        report = read_json(jobs.directory(job["id"]) / "project_result.json")
+        assert report["runs"][0]["config_snapshot"]["requested_config"]["model"]["model_id"] == "resnet18"
+        assert any(event["event"] == "epoch_finished" for event in result["events"])
+    finally:
+        jobs.close()

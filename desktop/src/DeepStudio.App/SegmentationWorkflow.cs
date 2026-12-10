@@ -14,25 +14,23 @@ internal sealed class SegmentationWorkflow(EngineConnection engine)
 
     internal string? ActiveJobId { get; private set; }
 
-    internal async Task<JsonElement> CreateAsync(string directory, string name, string[] labels)
+    internal async Task<JsonElement> CreateAsync(string directory, string name, string[] labels, string task = "segment")
     {
-        if (labels.Length == 0)
-            throw new ArgumentException("결함 클래스 이름을 하나 이상 적어 주세요.");
-        return await SendAsync("project_create", new { path = directory, name, task = "segment", class_names = labels });
+        return await SendAsync("project_create", new { path = directory, name, task, class_names = labels });
     }
 
     internal Task<StudioJobResult> TrainAsync(
         string projectPath, string digest, SegmentationTraining settings, Action<JsonElement> onEvent) =>
-        RunJobAsync(new
+        TrainAsync(projectPath, digest, new
         {
-            kind = "train", project_path = projectPath, project_digest = digest, threads = 4,
-            options = new
-            {
-                model_id = "unet_lite", training_mode = "builtin_scratch", device = settings.Device,
-                epochs = settings.Epochs, batch_size = settings.BatchSize, input_size = settings.InputSize,
-                in_channels = 3, use_amp = settings.UseAmp,
-            },
+            model_id = "unet_lite", training_mode = "builtin_scratch", device = settings.Device,
+            epochs = settings.Epochs, batch_size = settings.BatchSize, input_size = settings.InputSize,
+            in_channels = 3, use_amp = settings.UseAmp,
         }, onEvent);
+
+    internal Task<StudioJobResult> TrainAsync(
+        string projectPath, string digest, object options, Action<JsonElement> onEvent) =>
+        RunJobAsync(new { kind = "train", project_path = projectPath, project_digest = digest, threads = 4, options }, onEvent);
 
     internal Task<StudioJobResult> InferAsync(
         string projectPath, string checkpoint, string image, Action<JsonElement> onEvent) =>

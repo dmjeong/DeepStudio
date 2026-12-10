@@ -28,6 +28,8 @@ public partial class MainWindow : Window
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
         if (DatasetHost.Visibility == Visibility.Visible)
             await Dataset.ActivateAsync();
+        if (TrainPage.Visibility == Visibility.Visible && trainingProject != workspace.ProjectPath)
+            await RefreshTrainingFormAsync();
     }
 
     internal Task VerifyDatasetEditorAsync()
@@ -57,8 +59,9 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
         {
             Dataset.ResetDocument();
-            await workspace.CreateSegmentationAsync(Path.Combine(dialog.FolderName, name), name,
-                ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            await workspace.CreateProjectAsync(Path.Combine(dialog.FolderName, name), name,
+                ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                (string)ProjectTaskInput.SelectedValue);
         }
     }
 
@@ -80,7 +83,36 @@ public partial class MainWindow : Window
             Navigation.SelectedIndex = 1;
             return;
         }
-        await workspace.TrainSegmentationAsync(new(epochs, batch, size, device, device == "cuda" && AmpInput.IsChecked == true));
+        if (TrainingModel.SelectedItem is not ModelOption model || TrainingMode.SelectedItem is not ModeOption mode)
+        {
+            MessageBox.Show(this, "학습 가능한 모델과 모드를 선택하세요.", "학습",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (mode.MissingAsset.Length != 0)
+        {
+            MessageBox.Show(this, $"선택한 모드의 사전학습 파일이 필요합니다. {mode.MissingAsset}", "학습",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (ChannelInput.SelectedItem is not int inputChannels)
+            return;
+        if (mode.RequiresCheckpoint && !File.Exists(CheckpointInput.Text.Trim()))
+        {
+            MessageBox.Show(this, "선택한 모드에 사용할 가중치 파일을 지정하세요.", "학습",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var options = new
+        {
+            model_id = model.Id, training_mode = mode.Id, epochs, batch_size = batch, input_size = size,
+            in_channels = inputChannels, device, use_amp = device != "cpu" && AmpInput.IsChecked == true,
+            pretrained_weights = mode.RequiresCheckpoint ? CheckpointInput.Text.Trim() : "",
+            teacher_checkpoint = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
+            original_size_training = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
+            patch_training = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
+        };
+        await workspace.TrainModelAsync(model.Name, options);
     }
 
     private async void Infer(object sender, RoutedEventArgs e)
