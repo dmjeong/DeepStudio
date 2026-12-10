@@ -152,13 +152,16 @@ def local_crt(python):
     })
 
 
-def trim_torch_linker_inputs(site):
-    """Leave executable Python/DLL contents; remove MSVC build inputs supplied by the wheel."""
+def trim_torch_build_inputs(site):
+    """Ship PyTorch execution files without its MSVC development kit."""
     files = list((site / "torch" / "lib").glob("*.lib"))
     savings = sum(path.stat().st_size for path in files)
     for path in files:
         path.unlink()
-    print(f"Excluded {len(files)} PyTorch linker archives ({savings:,} bytes).", flush=True)
+    headers = site / "torch" / "include"
+    if headers.is_dir():
+        shutil.rmtree(headers)
+    print(f"Excluded {len(files)} PyTorch linker archives ({savings:,} bytes) and development headers.", flush=True)
 
 
 def install_python(payload, archive):
@@ -167,26 +170,27 @@ def install_python(payload, archive):
     extract_python(archive, runtime)
     python = runtime / "python"
     exe = python / "python.exe"
-    env = {**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_CACHE_DIR": "1", "SAM2_BUILD_CUDA": "0"}
+    env = {**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_CACHE_DIR": "1",
+           "PYTHONDONTWRITEBYTECODE": "1", "SAM2_BUILD_CUDA": "0"}
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
     env.pop("VIRTUAL_ENV", None)
     installed = ["numpy", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
                  "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2"]
-    run(exe, "-m", "pip", "install", "--only-binary=:all:", "setuptools", "wheel",
+    run(exe, "-m", "pip", "install", "--no-compile", "--only-binary=:all:", "setuptools", "wheel",
         "--extra-index-url", "https://download.pytorch.org/whl/cpu",
         "-r", INSTALLER / "requirements-cpu.txt", env=env)
-    run(exe, "-m", "pip", "install", "hydra-core==1.3.2", "iopath==0.1.10", env=env)
-    run(exe, "-m", "pip", "install", "--no-build-isolation", "--no-deps", SAM2_SOURCE, env=env)
+    run(exe, "-m", "pip", "install", "--no-compile", "hydra-core==1.3.2", "iopath==0.1.10", env=env)
+    run(exe, "-m", "pip", "install", "--no-compile", "--no-build-isolation", "--no-deps", SAM2_SOURCE, env=env)
     run(exe, "-m", "pip", "check", env=env)
     local_crt(python)
     site = payload / PRIVATE_SITE
     packages = sorted(({"name": dist.metadata["Name"], "version": dist.version}
                        for dist in metadata.distributions(path=[str(site)])), key=lambda row: row["name"].casefold())
-    trim_torch_linker_inputs(site)
+    trim_torch_build_inputs(site)
     write_json(python / "installed-packages.json", {"python": PYTHON_VERSION, "source": PYTHON_URL,
                                                      "sha256": PYTHON_SHA256, "distributions": packages,
-                                                     "omitted_build_inputs": "torch/lib/*.lib"})
+                                                     "omitted_build_inputs": ["torch/lib/*.lib", "torch/include"]})
     # CPython resolves these paths relative to the interpreter, including after installation moves.
     (python / "python311._pth").write_text(
         "Lib\nDLLs\n.\nLib/site-packages\n../..\n../../gui\n../../python\nimport site\n", encoding="ascii",
@@ -255,6 +259,8 @@ def build(payload, output, version, *, wix):
     manifest = output / "release-manifest.json"
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     inventory = collect_payload(payload, version=version, commit=commit)
+    print(f"Validated inventory input: {inventory['file_count']:,} files, "
+          f"{inventory['payload_bytes']:,} bytes.", flush=True)
     unsupported = [item["path"] for item in inventory["files"] if item["size"] > MAX_MSI_FILE]
     if unsupported:
         raise ValueError(f"Windows Installer does not support files larger than 2 GiB: {unsupported}")
@@ -263,12 +269,17 @@ def build(payload, output, version, *, wix):
     identities = new_ids(version)
     package = output / f"DeepStudio-WPF-{version}-x64.msi"
     bundle = output / f"DeepStudio-WPF-Setup-{version}-x64.exe"
-    run(wix, "build", "-arch", "x64",
+    cabinets = output.parent / "wpf-cabinet-cache"
+    cabinets.mkdir(exist_ok=True)
+    print(f"Building MSI {version} with MSZIP cabinets.", flush=True)
+    run(wix, "build", "-arch", "x64", "-dcl", "mszip", "-cc", cabinets,
         "-d", f"Version={version}", "-d", f"MsiFamily={identities['msi']}", "-d", f"PayloadRoot={payload}",
         "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs")
     # Validate MSI field types and the per-user component/resource scope.
+    print(f"Validating MSI {version}.", flush=True)
     run(wix, "msi", "validate", "-ice", "ICE03", "-ice", "ICE57", package)
-    run(wix, "build", "-arch", "x64", "-ext", BAL_EXTENSION,
+    print(f"Embedding MSI {version} into Setup.exe.", flush=True)
+    run(wix, "build", "-arch", "x64", "-dcl", "low", "-ext", BAL_EXTENSION,
         "-d", f"Version={version}", "-d", f"BundleFamily={identities['bundle']}", "-d", f"MsiPath={package}",
         "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs")
     if not bundle.is_file() or bundle.stat().st_size >= MAX_SETUP:

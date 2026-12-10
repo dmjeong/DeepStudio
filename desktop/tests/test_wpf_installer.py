@@ -62,7 +62,11 @@ class WpfInstaller(unittest.TestCase):
             files.mkdir(parents=True)
             for name in ("dnnl.lib", "torch_cpu.lib", "torch_cpu.dll", "LICENSE.txt", "_C.pyd"):
                 (files / name).write_text(name, encoding="utf-8")
-            installer.trim_torch_linker_inputs(site)
+            headers = site / "torch/include"
+            headers.mkdir()
+            (headers / "torch.h").write_text("C++ header", encoding="utf-8")
+            installer.trim_torch_build_inputs(site)
+            self.assertFalse(headers.exists())
             self.assertEqual({path.name for path in files.iterdir()}, {"torch_cpu.dll", "LICENSE.txt", "_C.pyd"})
 
     def test_installed_file_verification_restores_manifest_on_failure(self):
