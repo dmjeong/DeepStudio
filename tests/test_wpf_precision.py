@@ -157,3 +157,21 @@ def test_failed_or_cancelled_comparison_still_keeps_evidence(tmp_path, monkeypat
 def test_precision_job_validates_inputs(tmp_path, invalid):
     with pytest.raises(ValueError):
         precision_job.precision_benchmark(Context(tmp_path), dict(_request(tmp_path), **invalid))
+
+
+def test_deployed_segmentation_keeps_saved_rules_and_absolute_defect_scores():
+    from core.segment_defects import judge
+    from export.precision_benchmark import _mask
+
+    logits = np.array([[[3., 3.], [3., 3.]], [[0., 7.], [0., 0.]]], dtype=np.float32)
+    cfg = {"num_classes": 2, "class_names": ["background", "crack"],
+           "postprocessing": {"defect_rules": {"min_area": 5, "min_score": .90, "classes": []}}}
+    benchmark_mask, benchmark_ng = _mask(logits, cfg, (4, 4))
+    preview_mask, details = _mask(logits, cfg, (4, 4), defect_offset=(17, 12))
+    np.testing.assert_array_equal(benchmark_mask, preview_mask)
+    assert benchmark_ng is False and judge(details)["decision"] == "OK"
+    defect, = details["defects"]
+    assert (defect["class_name"], defect["x"], defect["y"], defect["w"], defect["h"], defect["area"]) == (
+        "crack", 19, 12, 2, 2, 4)
+    assert defect["score"] == pytest.approx(.9820)
+    assert judge(details, {"min_area": 4})["decision"] == "NG"

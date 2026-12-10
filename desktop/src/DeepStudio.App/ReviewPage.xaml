@@ -23,6 +23,7 @@
                 </ComboBox>
                 <TextBlock Text="CPU 스레드" Margin="10,0,6,0" VerticalAlignment="Center"/>
                 <TextBox x:Name="Threads" Text="4" Width="44" AutomationProperties.Name="CPU 스레드"/>
+                <CheckBox x:Name="TruthToggle" Content="정답 보기" Margin="6,0" VerticalAlignment="Center" IsEnabled="False" Click="ToggleTruth"/>
                 <CheckBox x:Name="Cam" Content="열지도" Margin="10,0" VerticalAlignment="Center" Click="RefreshImage"/>
                 <CheckBox x:Name="Full" Content="원본 전체" Margin="4,0" VerticalAlignment="Center"/>
                 <Button Content="암호 키" Click="ChooseKey" Margin="6,0"/>
@@ -35,7 +36,7 @@
         </StackPanel>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <DockPanel Margin="0,0,6,0"><TextBlock DockPanel.Dock="Top" Text="원본" Margin="0,0,0,4"/><Border Background="#E7ECF0"><Image x:Name="Original"/></Border></DockPanel>
+            <DockPanel Margin="0,0,6,0"><TextBlock x:Name="SourceCaption" DockPanel.Dock="Top" Text="원본" Margin="0,0,0,4"/><Border Background="#E7ECF0"><Image x:Name="Original"/></Border></DockPanel>
             <DockPanel Grid.Column="1" Margin="6,0,0,0"><TextBlock DockPanel.Dock="Top" Text="추론 결과" Margin="0,0,0,4"/><Border Background="#E7ECF0"><Image x:Name="Result"/></Border></DockPanel>
         </Grid>
         <DockPanel Grid.Row="3" Margin="0,8,0,0">

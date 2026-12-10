@@ -34,11 +34,11 @@ def _report(metrics):
     return result
 
 
-def evaluate_segmentation(prediction, image_path, original_shape, class_names, project=None, crop_box=None):
+def evaluate_segmentation(prediction, image_path, original_shape, class_names, project=None, crop_box=None, *, capture_target=None):
     """Compare at native GT resolution; absent annotations are never invented as background."""
     started = time.perf_counter()
     try:
-        result = _evaluate(prediction, image_path, original_shape, class_names, project, crop_box)
+        result = _evaluate(prediction, image_path, original_shape, class_names, project, crop_box, capture_target)
     except Exception as exc:
         # Evaluation failure must not discard a valid model prediction/preview.
         result = {"status": "error", "reason": f"정답 비교 불가: {exc}"}
@@ -47,7 +47,7 @@ def evaluate_segmentation(prediction, image_path, original_shape, class_names, p
     return result
 
 
-def _evaluate(prediction, image_path, original_shape, class_names, project, crop_box):
+def _evaluate(prediction, image_path, original_shape, class_names, project, crop_box, capture_target):
     from core.dataset_editor import sidecars
     snapshot = project_snapshot(project)
     if snapshot["task"] != "segment":
@@ -104,6 +104,8 @@ def _evaluate(prediction, image_path, original_shape, class_names, project, crop
             (target.shape[1], target.shape[0]), Image.Resampling.NEAREST))
     metrics = SegmentationMetrics(len(names), names)
     metrics.update(pred, target)
+    if capture_target is not None:
+        capture_target(target)
     return {**_report(metrics), "sources": [str(path) for _, path in related],
             "split": split, "crop_box": list(box), "original_size": [width, height]}
 

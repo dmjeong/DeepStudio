@@ -79,6 +79,10 @@ public partial class ApplicationHost : Application
             WriteSmokeLog("WPF training form: U-Net Lite scratch/transfer/resume capabilities");
             await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));
             Require(File.Exists(workspace.CheckpointPath) && workspace.Best.StartsWith("Best epoch 1", StringComparison.Ordinal), workspace);
+            Require(workspace.Training.Latest is { Epoch: 1, Seconds: > 0, Elapsed: > 0, LearningRate: > 0, TrainLoss: not null, ValLoss: not null } &&
+                workspace.Training.BestEpoch == 1 && workspace.Training.BestMetrics.Any(row => row.Name == "mIoU") &&
+                workspace.Training.BestValidation.Any(row => row.Name == "crack"), workspace);
+            WriteSmokeLog("WPF live training dashboard: epoch duration, learning rate, losses and persisted Best metrics");
             await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
             Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
 
@@ -103,15 +107,23 @@ public partial class ApplicationHost : Application
             var encrypted = Path.Combine(exports, "model.dvsenc");
             await workspace.CreateKeyAsync(key);
             Require(File.Exists(key) && new FileInfo(key).Length == 32, workspace);
+            var alternate = Path.Combine(project, "선택한 체크포인트.pth");
+            File.Copy(workspace.CheckpointPath, alternate);
+            workspace.SetExportCheckpoint(alternate);
             await workspace.ExportSegmentationAsync(encrypted, key);
             Require(workspace.ExportPath == encrypted && File.Exists(encrypted), workspace);
-            WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model written");
+            workspace.SetExportCheckpoint(null);
+            Require(workspace.ExportCheckpointPath == workspace.CheckpointPath, workspace);
+            WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model from selected checkpoint");
             Require(await window.VerifyAdditionalPagesAsync(reviewImages, encrypted, key), workspace);
             var saved = await workspace.RequestAsync("inference_runs", new { project_path = workspace.ProjectPath });
             var runIds = saved.GetProperty("runs").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
             var comparison = await workspace.RequestAsync("inference_compare", new { project_path = workspace.ProjectPath, run_ids = runIds });
             Require(comparison.GetProperty("ground_truth_count").GetInt32() == reviewImages.Length, workspace);
             WriteSmokeLog("WPF model settings, VLM preview, encrypted ORT inference and archived model comparison passed");
+            var synthesis = await workspace.RequestAsync("synthesis_page", new { project_path = workspace.ProjectPath, action = "state" });
+            var learned = await workspace.RequestAsync("learned_generation", new { project_path = workspace.ProjectPath, action = "state" });
+            Require(synthesis.GetProperty("classes").GetArrayLength() == 1 && learned.GetProperty("classes").GetArrayLength() == 2, workspace);
             var recent = await workspace.RequestAsync("project_recent");
             Require(recent.GetProperty("paths")[0].GetString() == workspace.ProjectPath, workspace);
             await workspace.SaveProjectAsync();
@@ -121,6 +133,11 @@ public partial class ApplicationHost : Application
             Require(catalog.GetProperty("models").GetArrayLength() >= 44, workspace);
             var vlm = await workspace.RequestAsync("vlm_settings");
             Require(vlm.GetProperty("models").GetArrayLength() >= 2, workspace);
+            var copyDirectory = Path.Combine(root, "검증 복사본");
+            Require(await workspace.CopyProjectAsync(copyDirectory), workspace);
+            Require(File.Exists(Path.Combine(project, Path.GetFileName(workspace.ProjectPath))) &&
+                Directory.Exists(Path.Combine(copyDirectory, "inference-runs")) && File.Exists(workspace.CheckpointPath), workspace);
+            WriteSmokeLog("WPF project copy: source, checkpoint and archived inspections preserved");
             foreach (var task in new[] { "detect", "obb" })
             {
                 await workspace.CreateProjectAsync(Path.Combine(root, task), task, ["crack"], task);

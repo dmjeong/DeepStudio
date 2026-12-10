@@ -1,4 +1,5 @@
 import base64
+import csv
 from contextlib import contextmanager
 import io
 import json
@@ -153,6 +154,9 @@ def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
         assert [item["id"] for item in listed["classes"]] == [1, 2]
         assert [item["name"] for item in listed["classes"]] == ["crack", "이물"]
         assert listed["total"] == 1 and not listed["images"][0]["annotated"]
+        assert call("dataset_list", {**request, "annotation": "unlabeled", "search": "원본"})["total"] == 1
+        assert call("dataset_list", {**request, "annotation": "labeled"})["total"] == 0
+        assert call("dataset_list", {**request, "search": "다른 이미지"})["total"] == 0
         request["path"] = listed["images"][0]["path"]
         loaded = call("mask_open", request)
         assert (loaded["width"], loaded["height"], loaded["mask_path"]) == (96, 48, None)
@@ -187,7 +191,8 @@ def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
             call("mask_save", {**request, "revision": edited["revision"],
                  "indices_b64": base64.b64encode(pixels.tobytes()).decode("ascii")})
         assert call("mask_open", request)["indices_b64"] == encoded
-        assert call("dataset_list", {"project_path": project["filepath"], "split": "train"})["images"][0]["annotated"]
+        assert call("dataset_list", {**request, "annotation": "labeled"})["images"][0]["annotated"]
+        assert call("dataset_list", {**request, "annotation": "unlabeled"})["total"] == 0
 
 
 def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
@@ -227,7 +232,11 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         payload = json.loads((job_dir / "request.json").read_bytes())["payload"]
         assert payload["persist_project"] is False and payload["class_report"] is True
         names = {event["event"] for event in events}
-        assert {"epoch_finished", "best_epoch_updated", "validation_classes"} <= names
+        assert {"epoch_finished", "best_epoch_updated", "validation_classes", "lr_updated"} <= names
+        live = next(event["args"] for event in events if event["event"] == "epoch_finished")
+        assert live[0] == 1 and live[3]["epoch_time_sec"] > 0 and live[3]["elapsed_time_sec"] >= live[3]["epoch_time_sec"]
+        classes = next(event["args"][1] for event in events if event["event"] == "validation_classes")
+        assert any(row["name"] == "crack" for row in classes)
         run = trained["job"]["output"]["runs"][0]
         assert run["best_epoch"] == 1
         checkpoint = run["checkpoint_path"]
@@ -236,6 +245,12 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert saved["project_digest"] == trained["project_digest"] != opened["project_digest"]
         assert len(saved["project"]["runs"]) == 1
         assert saved["project"]["runs"][0]["config_snapshot"]["job_id"] == training["id"]
+        shown = saved["training_dashboard"][run["run_id"]]
+        with (Path(checkpoint).parent / "best_result.csv").open(encoding="utf-8-sig", newline="") as stream:
+            best_csv = next(csv.DictReader(stream))
+        for key in ("train_loss", "val_loss", "mIoU"):
+            assert shown["metrics"][key] == pytest.approx(float(best_csv[key]))
+        assert shown["value"] == pytest.approx(run["best_metric"])
         assert call("project_recent")["paths"][0] == str(path)
         with pytest.raises(RemoteError) as stale:
             call("project_save", {"project_path": str(path), "project_digest": opened["project_digest"]})
@@ -263,6 +278,7 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert batch["total"] == 1 and batch["results"][0]["filename"] == "원본 0.png"
         shown = call("inference_image", {**query, "index": 0})
         assert shown["path"] == image and shown["original_png"] and shown["result_png"]
+        assert shown["ground_truth_png"] and shown["ground_truth_png"] != shown["original_png"]
         archive = call("start", {"kind": "inference_archive", "project_path": str(path), "job_id": inference["id"]})
         archived, _ = wait_for_job(call, archive["id"])
         assert archived["job"]["status"] == "completed", archived["console"]
@@ -364,3 +380,92 @@ def test_open_recovers_training_finished_without_a_final_read(tmp_path):
         assert runs[0]["config_snapshot"]["job_id"] == job["id"]
         assert Path(runs[0]["checkpoint_path"]).is_file()
         assert call("project_open", payload) == recovered
+
+
+def test_export_from_selected_external_checkpoint(tmp_path):
+    import torch
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+
+    classes = ["background", "crack"]
+    source = tmp_path / "선택한 학습 결과.pth"
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(17)
+        model = build_builtin_model("unet_lite", 2, 1).eval()
+    torch.save(make_builtin_checkpoint("unet_lite", model, num_classes=2, input_size=32,
+                                       in_channels=1, class_names=classes), source)
+
+    output = tmp_path / "검증된 배포.onnx"
+    with connection(tmp_path / "state") as call:
+        segmentation = call("project_create", {"name": "분할", "task": "segment",
+                            "path": str(tmp_path / "segment"), "class_names": classes})["project"]
+        path = Path(segmentation["filepath"])
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        stored["model"]["model_id"] = "sam2_hiera_tiny"
+        path.write_text(json.dumps(stored), encoding="utf-8")
+        assert not stored["runs"]
+        request = {"kind": "export", "project_path": str(path), "weights": str(source),
+                   "selected_checkpoint": True, "output": str(output), "threads": 1}
+        job = call("start", request)
+        result, _ = wait_for_job(call, job["id"])
+        assert result["job"]["status"] == "completed", (result["job"], result["console"])
+        manifest = output.with_suffix(".json")
+        published = (output.read_bytes(), manifest.read_bytes())
+        assert json.loads(published[1])["task"] == "segment"
+
+        classification = call("project_create", {"name": "분류", "task": "classify",
+                              "path": str(tmp_path / "classify"), "class_names": ["OK", "NG"]})["project"]
+        job = call("start", {**request, "project_path": classification["filepath"]})
+        result, _ = wait_for_job(call, job["id"])
+        assert result["job"]["status"] == "failed"
+        assert "체크포인트 태스크(segment)와 열린 프로젝트 태스크(classify)가 다릅니다." in result["job"]["error"]
+        assert (output.read_bytes(), manifest.read_bytes()) == published
+
+
+def test_project_copy_preserves_independent_data_and_saved_history(tmp_path):
+    from core.project import ProjectManager, RunRecord
+    from tests.test_wpf_inference_comparison import FIRST, SECOND, archive, image, project
+
+    value = project(tmp_path, "classify", ["양품", "흠집"])
+    source = Path(value._active_filepath)
+    original = image(Path(value.data.test_dir) / "양품" / "부품.png")
+    weights = source.parent / "runs" / "best.pt"
+    weights.write_bytes(b"checkpoint fixture")
+    weights.with_name("best_result.csv").write_text("accuracy\n1.0\n", encoding="utf-8")
+    value.runs.append(RunRecord(run_id="001", checkpoint_path=str(weights), best_epoch=1, best_metric=1.0))
+    ProjectManager.save(value)
+    # A legacy project records absolute paths. Loading its copy must rebase them too.
+    legacy = json.loads(source.read_text(encoding="utf-8"))
+    legacy.update(schema_version=1, project_dir=str(source.parent))
+    legacy["data"]["root"] = value.data.root
+    legacy["runs"][0]["checkpoint_path"] = str(weights)
+    source.write_text(json.dumps(legacy), encoding="utf-8")
+    row = {"source_class": "양품", "details": {"class_names": ["양품", "흠집"], "probabilities": [1., 0.]}}
+    archive(value, FIRST, [original], [row])
+    archive(value, SECOND, [original], [row])
+    untouched = {path: path.read_bytes() for path in source.parent.rglob("*") if path.is_file()}
+
+    with connection(tmp_path / "state") as call:
+        opened = call("project_open", {"path": str(source)})
+        target = tmp_path / "새 위치"
+        request = {"kind": "project_copy", "project_path": str(source), "destination": str(target),
+                   "project_digest": opened["project_digest"]}
+        job = call("start", request)
+        copied, _ = wait_for_job(call, job["id"])
+        assert copied["job"]["status"] == "completed", (copied["job"], copied["console"])
+        path = copied["job"]["output"]["project_path"]
+        assert Path(path) == target / source.name
+        opened_copy = call("project_open", {"path": path})["project"]
+        assert Path(opened_copy["data"]["root"]) == target / "data"
+        assert Path(opened_copy["runs"][0]["checkpoint_path"]) == target / "runs" / "best.pt"
+        history = call("training_history", {"project_path": path})
+        assert Path(history["runs"][0]["best_csv"]) == target / "runs" / "best_result.csv"
+        assert call("inference_compare", {"project_path": path, "run_ids": [FIRST, SECOND]})["ground_truth_count"] == 1
+        picked = call("inference_image", {"project_path": path, "run_id": FIRST, "index": 0, "saved": True})
+        assert Path(picked["path"]) == target / original.relative_to(source.parent)
+        (target / original.relative_to(source.parent)).write_bytes(b"copy was edited")
+        for destination, error in [(target, "이미 있습니다"), (source.parent / "nested", "원본 폴더 안")]:
+            job = call("start", {**request, "destination": str(destination)})
+            refused, _ = wait_for_job(call, job["id"])
+            assert refused["job"]["status"] == "failed" and error in refused["job"]["error"]
+    assert not list(tmp_path.glob(".deepstudio-copy-*"))
+    assert all(path.read_bytes() == data for path, data in untouched.items())

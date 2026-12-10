@@ -78,14 +78,18 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         ProjectDirectory = RequiredString(project, "project_dir");
         ProjectName = RequiredString(project, "name");
         ProjectPath = RequiredString(project, "filepath");
+        SetExportCheckpoint(null);
         Best = "";
         CheckpointPath = "";
+        Training.SetProject(projectTask, project.GetProperty("data").GetProperty("class_names")
+            .EnumerateArray().Select(value => value.GetString() ?? "").ToArray());
+        var saved = TrainingDashboardState.At(response, "training_dashboard");
         foreach (var run in project.GetProperty("runs").EnumerateArray().Reverse())
         {
             var path = run.GetProperty("checkpoint_path").GetString();
             if (path?.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) != true || !System.IO.File.Exists(path))
                 continue;
-            ShowBest(run);
+            ShowBest(run, saved);
             break;
         }
         PreviewPath = "";

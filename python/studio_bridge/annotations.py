@@ -15,14 +15,18 @@ from core.mask_annotations import load_mask_document
 
 
 @guarded_dataset
-def list_images(project, split, offset, limit):
+def list_images(project, split, offset, limit, *, search="", annotation="all"):
+    if not isinstance(search, str) or len(search) > 512 or annotation not in ("all", "labeled", "unlabeled"):
+        raise ValueError("이미지 검색이나 정답 필터를 확인하세요.")
     root = split_root(project, split)
-    paths = sorted((path for path in _walk_files(root) if path.suffix.lower() in IMAGE_EXTENSIONS),
+    needle = search.strip().casefold()
+    paths = sorted((path for path in _walk_files(root) if path.suffix.lower() in IMAGE_EXTENSIONS
+                    and needle in path.relative_to(root).as_posix().casefold()),
                    key=lambda path: str(path.relative_to(root)).casefold())
     orphans = [row for row in orphan_masks(project) if row["split"] == split] if project.task == "segment" else []
-    images = []
     names = folder_classes(project)
-    for path in paths[offset:offset + limit]:
+
+    def row_for(path):
         relative = path.relative_to(root)
         class_name = (relative.parts[0] if project.task in {"classify", "anomaly"}
                       and len(relative.parts) > 1 and relative.parts[0] in names else None)
@@ -31,11 +35,20 @@ def list_images(project, split, offset, limit):
                "annotated": annotated, "class_name": class_name}
         if not annotated and orphans:
             row["error"] = "이미지 이름 변경 또는 정답 연결 누락. 데이터셋에서 정답 연결을 먼저 복구하세요."
-        images.append(row)
+        return row
+
+    if annotation == "all":
+        total = len(paths)
+        images = [row_for(path) for path in paths[offset:offset + limit]]
+    else:
+        filtered = (row_for(path) for path in paths)
+        matches = [row for row in filtered if row["annotated"] == (annotation == "labeled")]
+        total = len(matches)
+        images = matches[offset:offset + limit]
     classes = [{"id": class_id, "name": name, "rgb": class_rgb(class_id)}
                for class_id, name in enumerate(names)
                if class_id != 0 or project.task != "segment"]
-    return {"task": project.task, "split": split, "total": len(paths), "images": images, "classes": classes,
+    return {"task": project.task, "split": split, "total": total, "images": images, "classes": classes,
             "project_digest": project._saved_digest, "orphan_masks": orphans}
 
 

@@ -237,3 +237,11 @@ def apply_training_options(project, options):
     if cfg.training_mode.endswith(("_resume", "_transfer")) and not project.model.pretrained_weights:
         raise ValueError("선택한 학습 모드에 사용할 로컬 체크포인트를 지정하세요.")
     validate_training_options(project)
+
+def dashboard_selections(project):
+    from core.best_metrics import best_epoch_metrics, selection_value_for_display
+
+    return {run.run_id: {
+        "metrics": best_epoch_metrics(run, project.task),
+        "value": selection_value_for_display(run, project.task) if run.best_metric_name != "unavailable" else None,
+    } for run in project.runs if run.best_epoch > 0}

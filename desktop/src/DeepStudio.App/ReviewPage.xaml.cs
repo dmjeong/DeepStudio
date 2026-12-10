@@ -18,8 +18,9 @@ public partial class ReviewPage : UserControl
     }
 
     private Workspace? workspace;
+    private BitmapImage? originalImage, truthImage;
     private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
-    private bool archived, populating;
+    private bool archived, populating, rulesEdited;
     private int minArea = 1;
     private double minScore;
     private double? anomalyThreshold;
@@ -39,10 +40,16 @@ public partial class ReviewPage : UserControl
             attachedProject = workspace.ProjectPath;
             modelPath = keyPath = cropPath = runId = "";
             archived = false;
+            rulesEdited = false;
+            minArea = 1;
+            minScore = 0;
+            anomalyThreshold = null;
             pageRevision++;
             imageRevision++;
             Rows.ItemsSource = null;
+            originalImage = truthImage = null;
             Original.Source = Result.Source = null;
+            RefreshSource();
             Note.Text = Metrics.Text = "";
         }
         Model.Text = modelPath.Length == 0 ? workspace.CheckpointPath : modelPath;
@@ -143,6 +150,7 @@ public partial class ReviewPage : UserControl
                 return;
             }
             minArea = pixels; minScore = confidence; anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
+            rulesEdited = true;
             dialog.DialogResult = true;
         };
         if (dialog.ShowDialog() == true && runId.Length > 0)
@@ -252,7 +260,7 @@ public partial class ReviewPage : UserControl
                 project_path = attachedProject, run_id = runId, saved = archived, offset, limit = PerPage, search = Search.Text,
                 class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
                 threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
-                segment_rules = new { min_area = minArea, min_score = minScore },
+                segment_rules = rulesEdited ? new { min_area = minArea, min_score = minScore } : null,
             });
             if (revision != pageRevision)
                 return;
@@ -289,7 +297,9 @@ public partial class ReviewPage : UserControl
     private async Task LoadImageAsync(int regionId = -2)
     {
         int revision = ++imageRevision;
-        Original.Source = Result.Source = null;
+        originalImage = truthImage = null;
+        RefreshSource();
+        Result.Source = null;
         Metrics.Text = "";
         if (workspace is null || runId.Length == 0 || Rows.SelectedItem is not Row row)
             return;
@@ -302,7 +312,9 @@ public partial class ReviewPage : UserControl
             });
             if (revision != imageRevision)
                 return;
-            Original.Source = Decode(Text(image, "original_png"));
+            originalImage = Decode(Text(image, "original_png"));
+            truthImage = Decode(Text(image, "ground_truth_png"));
+            RefreshSource();
             Result.Source = Decode(Text(image, "result_png"));
             if (regionId == -2)
             {
@@ -321,13 +333,25 @@ public partial class ReviewPage : UserControl
             var evaluation = image.GetProperty("evaluation");
             Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
                 ? string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
-                : Text(image, "error");
+                : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
         }
         catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
     }
 
     internal int VisibleResults => Rows.Items.Count;
-    internal bool HasComparison => Original.Source is not null && Result.Source is not null;
+    internal bool HasComparison => originalImage is not null && Result.Source is not null;
+
+    private void ToggleTruth(object sender, RoutedEventArgs e) => RefreshSource();
+
+    private void RefreshSource()
+    {
+        TruthToggle.IsEnabled = truthImage is not null;
+        if (truthImage is null)
+            TruthToggle.IsChecked = false;
+        bool truth = TruthToggle.IsChecked == true;
+        SourceCaption.Text = truth ? "정답" : "원본";
+        Original.Source = truth ? truthImage : originalImage;
+    }
 
     private static BitmapImage? Decode(string data)
     {

@@ -18,6 +18,9 @@ internal sealed partial class Workspace
     private string logText = "";
     private double jobProgress;
     private bool canCancel;
+    private bool trackingTraining;
+
+    public TrainingDashboardState Training { get; } = new();
 
     public string ProjectDirectory { get => projectDirectory; private set => Set(ref projectDirectory, value); }
     public string PreviewPath { get => previewPath; private set => Set(ref previewPath, value); }
@@ -27,10 +30,18 @@ internal sealed partial class Workspace
     public string Best { get => best; private set => Set(ref best, value); }
     public string LogText { get => logText; private set => Set(ref logText, value); }
     public double JobProgress { get => jobProgress; private set => Set(ref jobProgress, value); }
-    public bool CanCancel { get => canCancel; private set => Set(ref canCancel, value); }
+    public bool CanCancel
+    {
+        get => canCancel;
+        private set
+        {
+            Set(ref canCancel, value);
+            PropertyChanged?.Invoke(this, new(nameof(CanCancelProjectCopy)));
+        }
+    }
     public bool IsSegmentationProject => projectTask == "segment";
     public bool CanTrain => CanEdit && projectTask is "classify" or "segment" or "detect" or "anomaly";
-    public bool CanDeploy => CanTrain && File.Exists(CheckpointPath);
+    public bool CanDeploy => CanTrain && File.Exists(ExportCheckpointPath);
     public bool IsBusy => busy;
     public string CheckpointPath
     {
@@ -38,6 +49,7 @@ internal sealed partial class Workspace
         private set
         {
             Set(ref checkpointPath, value);
+            PropertyChanged?.Invoke(this, new(nameof(ExportCheckpointPath)));
             PropertyChanged?.Invoke(this, new(nameof(CanDeploy)));
         }
     }
@@ -65,16 +77,23 @@ internal sealed partial class Workspace
     private async Task CompleteTrainingAsync(string message, Func<Task<StudioJobResult>> train)
     {
         BeginJob(message);
-        var run = (await train()).Output.GetProperty("runs").EnumerateArray().Last();
-        var latest = await RequestAsync("project_open", new { path = ProjectPath });
-        projectDigest = RequiredString(latest, "project_digest");
-        var persisted = latest.GetProperty("project").GetProperty("runs").EnumerateArray()
-            .Any(saved => RequiredString(saved, "run_id") == RequiredString(run, "run_id"));
-        if (!persisted)
-            throw new InvalidDataException("Best는 저장됐지만 프로젝트에 학습 이력을 반영하지 못했습니다. 작업 로그를 확인하세요.");
-        ShowBest(run);
-        JobProgress = 100;
-        Status = "학습을 완료했습니다.";
+        Training.Reset();
+        Best = "";
+        trackingTraining = true;
+        try
+        {
+            var run = (await train()).Output.GetProperty("runs").EnumerateArray().Last();
+            var latest = await RequestAsync("project_open", new { path = ProjectPath });
+            projectDigest = RequiredString(latest, "project_digest");
+            var saved = latest.GetProperty("project").GetProperty("runs").EnumerateArray()
+                .FirstOrDefault(item => RequiredString(item, "run_id") == RequiredString(run, "run_id"));
+            if (saved.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Best는 저장됐지만 프로젝트에 학습 이력을 반영하지 못했습니다. 작업 로그를 확인하세요.");
+            ShowBest(saved, TrainingDashboardState.At(latest, "training_dashboard"));
+            JobProgress = 100;
+            Status = "학습을 완료했습니다.";
+        }
+        finally { trackingTraining = false; }
     }
 
     internal Task InferSegmentationAsync(string image) => RunAsync(async () =>
@@ -108,11 +127,14 @@ internal sealed partial class Workspace
     internal Task ExportSegmentationAsync(string output, string? keyPath, ExportOptions? options = null) => RunAsync(async () =>
     {
         options ??= new();
+        var weights = GetExportCheckpoint();
         BeginJob($"{options.Precision.ToUpperInvariant()} ONNX 검증과 내보내기 중");
         ExportPath = "";
+        ExportConfigPath = "";
         var result = await Workflow.RunJobAsync(new
         {
-            kind = "export", project_path = ProjectPath, weights = CheckpointPath, output, encryption_key_path = keyPath,
+            kind = "export", project_path = ProjectPath, weights, output, encryption_key_path = keyPath,
+            selected_checkpoint = exportCheckpointOverride is not null,
             precision = options.Precision, opset = options.Opset, threads = 4, dynamic_batch = options.DynamicBatch,
             simplify = options.Simplify, dataset_validation = options.ValidateImages, validation_dir = options.Validation,
             calibration_dir = options.Calibration, calibration_count = options.CalibrationCount,
@@ -204,13 +226,17 @@ internal sealed partial class Workspace
         catch (Exception error) { Status = error.Message; }
     }
 
-    private void ShowBest(JsonElement run)
+    private void ShowBest(JsonElement run, JsonElement dashboard)
     {
         CheckpointPath = RequiredString(run, "checkpoint_path");
-        var metric = run.GetProperty("best_metric");
-        var value = metric.ValueKind == JsonValueKind.Number ? metric.GetDouble().ToString("0.0000") : "미측정";
-        Best = $"Best epoch {run.GetProperty("best_epoch").GetInt32()} · " +
-            $"{RequiredString(run, "best_metric_name")} {value}";
+        var saved = TrainingDashboardState.At(dashboard, RequiredString(run, "run_id"));
+        var metric = saved.ValueKind == JsonValueKind.Object
+            ? TrainingDashboardState.At(saved, "value") : TrainingDashboardState.At(run, "best_metric");
+        var metricName = RequiredString(run, "best_metric_name");
+        var value = metricName != "unavailable" && TrainingDashboardState.Number(metric) is double number
+            ? number.ToString("0.0000") : "미측정";
+        Best = $"Best epoch {run.GetProperty("best_epoch").GetInt32()} · {TrainingDashboardState.Label(metricName)} {value}";
+        Training.Restore(run, saved);
     }
 
     private void BeginJob(string message)
@@ -227,8 +253,12 @@ internal sealed partial class Workspace
         if (name == "progress_updated" && args.GetArrayLength() >= 2 &&
             args[0].TryGetDouble(out var done) && args[1].TryGetDouble(out var total) && total > 0)
             JobProgress = Math.Clamp(100 * done / total, 0, 100);
-        if (name == "best_epoch_updated" && args.GetArrayLength() > 0)
-            Best = $"Best epoch {args[0].GetInt32()}";
+        if (trackingTraining)
+        {
+            Training.Apply(name, args);
+            if (name == "best_epoch_updated" && Training.BestEpoch is int epoch)
+                Best = $"Best epoch {epoch}";
+        }
         if (name == "log_message" && args.GetArrayLength() > 0)
         {
             var text = LogText + args[0].GetString() + Environment.NewLine;
@@ -241,8 +271,10 @@ internal sealed partial class Workspace
     private void NotifyWorkflowOptions()
     {
         PropertyChanged?.Invoke(this, new(nameof(CanEdit)));
+        PropertyChanged?.Invoke(this, new(nameof(CanCopyProject)));
         PropertyChanged?.Invoke(this, new(nameof(CanTrain)));
         PropertyChanged?.Invoke(this, new(nameof(CanDeploy)));
+        PropertyChanged?.Invoke(this, new(nameof(CanResetExportCheckpoint)));
         PropertyChanged?.Invoke(this, new(nameof(IsBusy)));
         if (!busy)
         {

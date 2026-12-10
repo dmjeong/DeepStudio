@@ -28,6 +28,7 @@ public partial class DatasetPage : UserControl
     private string loadedProject = "";
     private string loadedSplit = "";
     private string datasetTask = "";
+    private string imageSearch = "", annotationFilter = "all";
     private int imageWidth;
     private int imageHeight;
     private bool loading;
@@ -53,6 +54,9 @@ public partial class DatasetPage : UserControl
     {
         loadedProject = "";
         loadedSplit = "";
+        imageSearch = ImageSearch.Text = "";
+        annotationFilter = "all";
+        AnnotationFilter.SelectedIndex = 0;
         ClearMask();
         source.Clear();
         ConfigureTools("");
@@ -159,6 +163,15 @@ public partial class DatasetPage : UserControl
 
     private async void MoreImages(object sender, RoutedEventArgs e) => await ReadImagesAsync(true);
 
+    private async void ApplyImageFilter(object sender, RoutedEventArgs e)
+    {
+        if (!CanLeaveImage())
+            return;
+        imageSearch = ImageSearch.Text.Trim();
+        annotationFilter = AnnotationFilter.SelectedValue as string ?? "all";
+        await ReadImagesAsync(false);
+    }
+
     private async Task ReadImagesAsync(bool append)
     {
         if (workspace is null || loading || Split.SelectedValue is not string split)
@@ -180,7 +193,8 @@ public partial class DatasetPage : UserControl
         {
             var list = await workspace.RequestAsync("dataset_list", new
             {
-                project_path = project, split, offset = append ? source.Count : 0, limit = 200
+                project_path = project, split, offset = append ? source.Count : 0, limit = 200,
+                search = imageSearch, annotation = annotationFilter
             });
             if (!append)
             {

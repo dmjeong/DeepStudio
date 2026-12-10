@@ -86,14 +86,14 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None):
     import numpy as np
     from PIL import Image
     from core.heatmap import render_heatmap
-    from core.spatial_preview import draw_detection_boxes
+    from core.spatial_preview import draw_detection_boxes, segmentation_preview
 
     if type(index) is not int or index < 0:
         raise ValueError("추론 이미지 번호가 올바르지 않습니다.")
     record = read_json(root / f"{index}.json")
     if record.get("index") != index:
         raise ValueError("추론 이미지 번호가 다릅니다.")
-    original = overlay = labels = None
+    original = overlay = labels = truth = None
     details = record.get("details") or {}
     regions = details.get("segmentation_regions") or []
     cached = root / f"{index}.npz"
@@ -101,6 +101,15 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None):
         with np.load(cached, allow_pickle=False) as stored:
             original = stored["original"] if "original" in stored else None
             overlay = stored["preview"] if "preview" in stored else None
+            if "ground_truth" in stored and original is not None:
+                evaluation = details.get("segmentation_evaluation") or {}
+                x, y, right, bottom = evaluation["crop_box"]
+                target = stored["ground_truth"]
+                foreground = np.where(target == 255, 0, target)
+                region = original[y:bottom, x:right]
+                painted, _ = segmentation_preview(foreground, region, len(evaluation["class_names"]))
+                truth = original.copy()
+                truth[y:bottom, x:right] = painted
             heatmap = record.get("heatmap")
             if region_id is not None and "labels" in stored:
                 labels = stored["labels"]
@@ -114,8 +123,6 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None):
         if type(region_id) is not int or not 0 <= region_id < len(regions) or labels is None or original is None:
             raise ValueError("선택한 분할 영역의 픽셀 맵이 없습니다.")
         import cv2
-        from core.spatial_preview import segmentation_preview
-
         item = regions[region_id]
         selected = cv2.compare(labels, int(item["class_id"]), cv2.CMP_EQ)
         x, y, width, height = cv2.boundingRect(selected)
@@ -140,6 +147,6 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None):
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
     return {"index": index, "path": record["image_path"], "original_png": encode(original),
-            "result_png": encode(overlay if overlay is not None else original),
+            "result_png": encode(overlay if overlay is not None else original), "ground_truth_png": encode(truth),
             "evaluation": details.get("segmentation_evaluation"), "defects": details.get("defects", []),
             "detections": details.get("detections", []), "regions": regions, "error": record.get("error", "")}

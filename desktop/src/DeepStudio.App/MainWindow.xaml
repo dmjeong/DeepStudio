@@ -51,6 +51,9 @@
                                 <Button Content="프로젝트 열기" Click="OpenProject" IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="OpenProject" />
                                 <Button Content="최근 프로젝트" Click="OpenRecent" Margin="6,0" IsEnabled="{Binding CanEdit}" />
                                 <Button Content="프로젝트 저장" Click="SaveProject" IsEnabled="{Binding CanEdit}" />
+                                <Button Content="프로젝트 복사본 만들기" Click="CopyProject" IsEnabled="{Binding CanCopyProject}"
+                                        AutomationProperties.AutomationId="CopyProject" Margin="6,0,0,0" />
+                                <Button Content="복사 중지" Click="Cancel" IsEnabled="{Binding CanCancelProjectCopy}" Margin="6,0,0,0" />
                             </WrapPanel>
                             <TextBlock Margin="0,8,0,14" Text="{Binding ProjectPath}" Foreground="{StaticResource TextSecondary}" />
                             <Separator />
@@ -137,6 +140,7 @@
                             </StackPanel>
                             <TextBlock Text="{Binding Best}" FontWeight="SemiBold" Margin="0,14,0,4" />
                             <TextBlock Text="{Binding CheckpointPath}" Foreground="{StaticResource TextSecondary}" />
+                            <local:TrainingDashboard DataContext="{Binding Training}" />
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
@@ -147,7 +151,15 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <TextBlock Text="내보내기" Style="{StaticResource Heading}" />
-                            <TextBlock Text="{Binding CheckpointPath}" Foreground="{StaticResource TextSecondary}" />
+                            <TextBlock Text="내보낼 학습 체크포인트" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding ExportCheckpointPath, Mode=OneWay}" IsReadOnly="True"
+                                     AutomationProperties.AutomationId="ExportCheckpointPath" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="체크포인트 선택" Click="PickExportCheckpoint" IsEnabled="{Binding CanTrain}"
+                                        AutomationProperties.AutomationId="PickExportCheckpoint" Margin="0,0,8,0" />
+                                <Button Content="최근 학습 모델 사용" Click="UseLatestExportCheckpoint" IsEnabled="{Binding CanResetExportCheckpoint}"
+                                        AutomationProperties.AutomationId="ResetExportCheckpoint" />
+                            </WrapPanel>
                             <TextBlock x:Name="ExportSummary" Text="ONNX · FP32 · 출력 검증" FontWeight="SemiBold" Margin="0,12,0,8" />
                             <WrapPanel>
                                 <Button Content="내보내기 설정" Click="OpenExportOptions" Margin="0,0,8,8" />

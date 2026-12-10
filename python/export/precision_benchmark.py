@@ -313,7 +313,7 @@ class _Runner:
             raise ValueError("ONNX 출력에 NaN/Inf가 있습니다.")
         return outputs
 
-    def predict(self, path, *, decoded=None):
+    def predict(self, path, *, decoded=None, defects=False):
         cfg = self.cfg
         task = cfg["task"]
         if task == "detect":
@@ -323,7 +323,7 @@ class _Runner:
         image = _read_image(path) if decoded is None else decoded
         prep = cfg["preprocessing"]
         if self.decoder is not None:
-            return self._sam2_prediction(image)
+            return self._sam2_prediction(image, defects=defects)
         if task == "classify":
             logits = None
             for tensor in _classification_tensors(cfg, image):
@@ -340,7 +340,8 @@ class _Runner:
             output = self._infer(preprocess(cfg, region))[0]
             if output.shape != (1, cfg["num_classes"], cfg["input_height"], cfg["input_width"]):
                 raise ValueError("분할 ONNX 출력 크기가 설정과 다릅니다.")
-            return _mask(output[0, :, :height, :width], cfg, (region.shape[1], region.shape[0]))
+            offset = center_crop_box(image.shape[1::-1], prep.get("center_crop"))[:2] if defects else None
+            return _mask(output[0, :, :height, :width], cfg, region.shape[1::-1], defect_offset=offset)
 
         if task == "segment" or (task == "anomaly" and cfg["backend"] == "dinomaly" and prep.get("tiling")):
             from runtime.dense_deployment import predict_dense
@@ -348,7 +349,8 @@ class _Runner:
             if task == "segment":
                 crop = prep.get("center_crop")
                 size = (crop["width"], crop["height"]) if crop else (image.shape[1], image.shape[0])
-                return _mask(result, cfg, size, probabilities=True)
+                offset = center_crop_box(image.shape[1::-1], crop)[:2] if defects else None
+                return _mask(result, cfg, size, probabilities=True, defect_offset=offset)
             return float(result.max())
 
         image = _rgb_region(image, prep)
@@ -367,7 +369,7 @@ class _Runner:
             return float(np.abs(tensor - outputs[0]).mean())
         raise ValueError("지원하지 않는 이상 탐지 출력 형식입니다.")
 
-    def _sam2_prediction(self, image):
+    def _sam2_prediction(self, image, *, defects=False):
         cfg = self.cfg
         pixels = convert_channels(_rgb_region(image, cfg["preprocessing"]), 3)
         embeddings = self._infer(_tensor(cfg, pixels))
@@ -386,7 +388,15 @@ class _Runner:
         logits, scores = self.run(self.decoder_cfg["outputs"], feed, session=self.decoder)
         if not np.isfinite(logits).all() or not np.isfinite(scores).all():
             raise ValueError("SAM2 디코더 출력에 NaN/Inf가 있습니다.")
-        return (logits[0, int(scores[0].argmax())] > 0).astype(np.uint8), None
+        logit = logits[0, int(scores[0].argmax())]
+        mask = (logit > 0).astype(np.uint8)
+        if defects:
+            from scipy.special import expit
+
+            offset = center_crop_box(image.shape[1::-1], cfg["preprocessing"].get("center_crop"))[:2]
+            foreground = expit(logit.astype(np.float32))
+            return mask, _defect_findings(mask, np.stack([1 - foreground, foreground]), cfg, (width, height), offset)
+        return mask, None
 
     def _classification_logits(self, tensor):
         value = self._infer(tensor)[0]
@@ -395,22 +405,35 @@ class _Runner:
         return value[0]
 
 
-def _mask(values, cfg, size, *, probabilities=False):
-    from core.segment_defects import analyze_segmentation, judge, planar_argmax
+def _mask(values, cfg, size, *, probabilities=False, defect_offset=None):
+    from core.segment_defects import judge, planar_argmax
 
     mask = planar_argmax(values)
     rules = cfg.get("postprocessing", {}).get("defect_rules")
-    if not rules:
+    if not rules and defect_offset is None:
         return mask, None
 
     if not probabilities:
         values = np.exp(values - values.max(0, keepdims=True))
         values /= values.sum(0, keepdims=True)
-    findings = analyze_segmentation(mask, values, size=size, class_names=cfg["class_names"],
-                                    num_classes=cfg["num_classes"])
-    thresholds = {key: rules[key] for key in ("min_area", "min_score")}
-    thresholds["per_class"] = {rule["class_name"]: rule for rule in rules.get("classes", [])}
-    return mask, bool(judge(findings, thresholds)["kept"])
+    findings = _defect_findings(mask, values, cfg, size, defect_offset or (0, 0))
+    if defect_offset is not None:
+        return mask, findings
+    return mask, bool(judge(findings)["kept"])
+
+
+def _defect_findings(mask, probabilities, cfg, size, offset):
+    from core.segment_defects import analyze_segmentation
+
+    findings = analyze_segmentation(mask, probabilities, size=size, class_names=cfg["class_names"],
+                                    num_classes=cfg["num_classes"], offset=offset)
+    rules = cfg.get("postprocessing", {}).get("defect_rules")
+    if rules:
+        findings["defect_rules"] = {
+            "min_area": rules["min_area"], "min_score": rules["min_score"],
+            "per_class": {rule["class_name"]: rule for rule in rules.get("classes", [])},
+        }
+    return findings
 
 
 def _comparison(cfg, expected, actual):

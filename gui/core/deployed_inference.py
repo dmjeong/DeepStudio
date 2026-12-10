@@ -67,11 +67,11 @@ class DeployedInference:
             else:
                 original = display_rgb(pixels)
             self._current_preview_rgb = self._original_preview_rgb = original
-            before = self.runner.model_seconds
-            prediction = self.runner.predict(Path(image_path), decoded=pixels)
-            model_seconds = self.runner.model_seconds - before
             cfg = self.config
             task = cfg["task"]
+            before = self.runner.model_seconds
+            prediction = self.runner.predict(Path(image_path), decoded=pixels, defects=task == "segment")
+            model_seconds = self.runner.model_seconds - before
             details = {"class_names": cfg.get("class_names", [])}
             if task == "classify":
                 top, probabilities = prediction
@@ -85,7 +85,10 @@ class DeployedInference:
                 details["detections"] = detections
                 result = InferenceResult(image_path, "ok", task, f"{len(detections)}개 탐지", details=details)
             elif task == "segment":
-                mask, verdict = prediction
+                from core.segment_defects import judge, summary_text
+
+                mask, defects = prediction
+                details.update(defects)
                 x, y, right, bottom = center_crop_box(original.shape[1::-1], self.input_region["center_crop"])
                 region = original[y:bottom, x:right]
                 labels = segmentation_labels(mask, region.shape[1], region.shape[0])
@@ -102,9 +105,10 @@ class DeployedInference:
                 details["pixel_counts"] = counts
                 details["segmentation_evaluation"] = evaluate_segmentation(
                     mask, image_path, original.shape, details["class_names"], self._evaluation_project,
-                    crop_box=[x, y, right, bottom] if self.input_region["center_crop"] else None)
-                label = ("NG" if verdict else "OK") if verdict is not None else f"{sum(details['region_counts'].values())}개 영역"
-                result = InferenceResult(image_path, "ok", task, label, details=details)
+                    crop_box=[x, y, right, bottom] if self.input_region["center_crop"] else None,
+                    capture_target=getattr(self, "_capture_ground_truth", None))
+                verdict = judge(details)
+                result = InferenceResult(image_path, "ok", task, summary_text(verdict), details=details)
             else:
                 threshold = cfg.get("postprocessing", {}).get("threshold")
                 result = make_anomaly_result(image_path, prediction, threshold)

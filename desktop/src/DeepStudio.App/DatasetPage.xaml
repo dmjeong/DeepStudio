@@ -22,6 +22,16 @@
                     <ComboBoxItem x:Name="ValidationSplit" Content="Validation" Tag="val" />
                     <ComboBoxItem Content="Test" Tag="test" />
                 </ComboBox>
+                <StackPanel DockPanel.Dock="Top" Margin="0,5,0,0">
+                    <TextBox x:Name="ImageSearch" AutomationProperties.Name="파일명 또는 클래스 폴더 검색" MaxLength="512"/>
+                    <ComboBox x:Name="AnnotationFilter" SelectedValuePath="Tag" SelectedIndex="0" Margin="0,4,0,0"
+                              AutomationProperties.Name="이미지 정답 상태 필터">
+                        <ComboBoxItem Content="모든 이미지" Tag="all"/>
+                        <ComboBoxItem Content="정답 있음" Tag="labeled"/>
+                        <ComboBoxItem Content="정답 없음" Tag="unlabeled"/>
+                    </ComboBox>
+                    <Button Content="검색 적용" Click="ApplyImageFilter" Margin="0,4,0,0"/>
+                </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Button x:Name="ImportButton" Content="이미지 가져오기" Click="ImportImages" IsEnabled="False"
                             AutomationProperties.AutomationId="ImportDatasetImages" />

@@ -231,9 +231,15 @@ def _export_upstream_checkpoint(checkpoint_path, output, checkpoint, *, opset_ve
     return result
 
 
+def _check_export_task(expected, actual):
+    if expected is not None and actual != expected:
+        raise ValueError(f"체크포인트 태스크({actual})와 열린 프로젝트 태스크({expected})가 다릅니다.")
+
+
 def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_batch=False,
                       simplify=False, verify=True, overrides=None, log=print, *,
-                      validation_dir=None, allow_precision_fallback=False, fp16_reference=False):
+                      validation_dir=None, allow_precision_fallback=False, fp16_reference=False,
+                      expected_task=None):
     """검증 완료 후 ONNX와 동일 이름의 .json을 대상 폴더에 배치한다."""
     import torch
     import onnx
@@ -244,6 +250,12 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
     # 사용자 선택 체크포인트를 로드한다.
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     backend = checkpoint_backend(checkpoint)
+    if backend in {"dinomaly", "patchcore"}:
+        _check_export_task(expected_task, "anomaly")
+    elif backend == "sam2":
+        _check_export_task(expected_task, "segment")
+    elif backend == "libreyolo":
+        _check_export_task(expected_task, checkpoint["task"])
     if fp16_reference and backend == "sam2":
         raise ValueError("SAM2 인코더·디코더 두 그래프의 FP16 내보내기는 지원하지 않습니다.")
     if fp16_reference and backend != "efficientnet":
@@ -289,6 +301,7 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
         log(f"내보내기 시작: {backend}")
         if backend in {"custom", "efficientnet", "builtin", "redetr_v4"}:
             spec = resolve_checkpoint_spec(checkpoint, overrides)
+            _check_export_task(expected_task, spec["task"])
             model = load_custom_model(checkpoint, spec)
             whole = whole_image_contract(spec, model, (overrides or {}).get("region_size"))
             if whole is not None:
@@ -606,7 +619,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
                       simplify=False, verify=True, overrides=None, log=print,
                       bundle_output=None, validation_dir=None, allow_precision_fallback=False,
                       encryption_key_path=None, sam2_model_id="", precision="float32",
-                      calibration_dir=None, calibration_count=16):
+                      calibration_dir=None, calibration_count=16, expected_task=None):
     """실패 단계와 환경을 자동 기록한다. 검증 실패한 모델은 배포하지 않는다.
 
     ``bundle_output`` is optional so existing callers can keep the historical
@@ -672,6 +685,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             raise ValueError("INT8 보정 이미지 수는 1 이상의 정수여야 합니다")
         def fp32_export(destination):
             if sam2_model_id:
+                _check_export_task(expected_task, "segment")
                 if dynamic_batch or simplify:
                     report("SAM2는 고정 image batch와 dynamic prompt 계약을 사용합니다. 동적 배치/단순화 옵션은 적용하지 않습니다.")
                 from export.export_sam2_onnx import export_official_sam2_checkpoint
@@ -680,7 +694,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             return _export_checkpoint(checkpoint_path, destination, opset_version, dynamic_batch,
                                       simplify, verify, overrides, report, validation_dir=validation_dir,
                                       allow_precision_fallback=allow_precision_fallback and precision == "float32",
-                                      fp16_reference=precision == "float16")
+                                      fp16_reference=precision == "float16", expected_task=expected_task)
         def run_export(destination):
             if precision == "float32":
                 return fp32_export(destination)

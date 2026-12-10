@@ -333,7 +333,7 @@ class InferenceOperations:
             prediction.details["segmentation_evaluation"] = evaluate_segmentation(
                 pred_mask, image_path, original_np.shape, self.class_names,
                 getattr(self, "_evaluation_project", None) or getattr(self, "project", None),
-                crop_box=box if crop else None)
+                crop_box=box if crop else None, capture_target=getattr(self, "_capture_ground_truth", None))
             if review is not None:
                 prediction = self._review_segmentation(prediction, image_path, pred_mask, labels, probabilities,
                                                        original_np.shape[1::-1], box if crop else None, review)
@@ -572,6 +572,12 @@ class InferenceOperations:
                                               **regions,
                                               "sam2": {**info, "model_id": self._sam2_model_id},
                                               "runtime": "pytorch", "device": str(self._infer_device)})
+        from core.segmentation_evaluation import evaluate_segmentation
+
+        prediction.details["segmentation_evaluation"] = evaluate_segmentation(
+            mask, image_path, original.shape, self.class_names,
+            getattr(self, "_evaluation_project", None) or getattr(self, "project", None),
+            capture_target=getattr(self, "_capture_ground_truth", None))
         if review is not None:
             prediction = self._review_segmentation(prediction, image_path, mask, labels, probabilities,
                                                    (width, height), None, review, num_classes=2)

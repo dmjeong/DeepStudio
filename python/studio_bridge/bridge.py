@@ -235,8 +235,10 @@ class StudioBridge:
             reconciled |= "project_digest" in view
         if reconciled:
             project = ProjectManager.load(path)
+        from .training import dashboard_selections
+
         self._remember_project(path)
-        return {**_project(project), "recovery_warnings": warnings}
+        return {**_project(project), "recovery_warnings": warnings, "training_dashboard": dashboard_selections(project)}
 
     def project_recent(self, _):
         with suppress(OSError, ValueError):
@@ -278,7 +280,8 @@ class StudioBridge:
         project = self._load_project(data.get("project_path"))
         offset = _number(data.get("offset", 0), "이미지 읽기 위치", 0)
         limit = _number(data.get("limit", 200), "이미지 최대 표시 수", 1, 1000)
-        return list_images(project, data.get("split", "train"), offset, limit)
+        return list_images(project, data.get("split", "train"), offset, limit,
+                           search=data.get("search", ""), annotation=data.get("annotation", "all"))
 
     def mask_open(self, data):
         from .annotations import mask_view, read_mask
@@ -391,6 +394,8 @@ class StudioBridge:
         path = payload.pop("project_path", None)
         submitted = _object(payload.pop("project", {}))
         expected_digest = payload.pop("project_digest", None)
+        if kind == "project_copy" and (not path or not expected_digest):
+            raise ValueError("복사할 원본 프로젝트와 저장 버전이 필요합니다.")
         if path or submitted or kind == "train":
             project = self._load_project(path or submitted.get("filepath"), expected_digest)
             if kind == "train":
@@ -399,7 +404,7 @@ class StudioBridge:
                 apply_training_options(project, _object(payload.pop("options", {})))
                 payload.update(persist_project=False, class_report=True, bridge_merge=True)
             payload["project"] = project_view(project)
-            if kind in {"train", "dataset_edit", "delete_class"}:
+            if kind in {"train", "dataset_edit", "delete_class", "project_copy"}:
                 payload["project_digest"] = project._saved_digest
         elif kind in ("infer", "export"):
             payload["project"] = {}

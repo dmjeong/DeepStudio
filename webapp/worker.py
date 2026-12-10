@@ -641,9 +641,11 @@ def infer(context, payload):
         for index, path in enumerate(payload["images"]):
             if context.cancelled():
                 break
+            arrays = {}
+            if payload.get("capture_masks"):
+                engine._capture_ground_truth = lambda target: arrays.__setitem__("ground_truth", target)
             result = engine.infer(path)
             record = {**asdict(result), "index": index, "source_class": source_class(path, payload.get("project"))}
-            arrays = {}
             if engine._current_preview_rgb is not None:
                 arrays["preview"] = engine._current_preview_rgb
             if result.status != "error" and (engine._heatmap_cache is None or engine._heatmap_cache.get("original") is None):
@@ -732,14 +734,18 @@ def export(context, payload):
             raise ValueError("실제 이미지 ONNX 출력 검증에는 이미지가 1장 이상 있는 비교 경로가 필요합니다")
         context.emit("log_message", [f"실제 이미지 비교 폴더: {validation_dir}"])
     project = payload.get("project", {})
+    project_task = project.get("task")
+    selected_checkpoint = payload.get("selected_checkpoint") is True
     model_id = str(project.get("model", {}).get("model_id", ""))
-    sam2_model_id = model_id if project.get("task") == "segment" and model_id.startswith("sam2_hiera_") else ""
+    sam2_model_id = model_id if not selected_checkpoint and project_task == "segment" and model_id.startswith("sam2_hiera_") else ""
     log = lambda line: context.emit("log_message", [line])
     overrides = payload.get("overrides")
     merge_with = payload.get("merge_with")
     if merge_with:
         from export.merge_segmenters import export_merged
 
+        if selected_checkpoint and project_task != "segment":
+            raise ValueError("분할 프로젝트에서 분할 체크포인트를 선택하세요.")
         if payload.get("precision", "float32") != "float32" or payload.get("dynamic_batch"):
             raise ValueError("분할 모델 병합은 고정 배치 FP32로 내보내세요.")
         def merge(path):
@@ -763,6 +769,7 @@ def export(context, payload):
                                calibration_dir=payload.get("calibration_dir") or None,
                                calibration_count=payload.get("calibration_count", 16),
                                sam2_model_id=sam2_model_id,
+                               expected_task=project_task if selected_checkpoint else None,
                                log=log)
     validation = result.get("classification_validation")
     if validation:
@@ -967,6 +974,12 @@ def inference_archive(context, payload):
     return {"status": "completed", "output": result}
 
 
+def project_copy(context, payload):
+    from studio_bridge.project_copy import copy_project
+
+    return copy_project(context, payload)
+
+
 def precision_benchmark(context, payload):
     from export.precision_job import precision_benchmark as compare
     return compare(context, payload)
@@ -986,7 +999,7 @@ OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_syn
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
-              "dataset_edit": dataset_edit, "inspect_model": inspect_model,
+              "dataset_edit": dataset_edit, "inspect_model": inspect_model, "project_copy": project_copy,
               "precision_benchmark": precision_benchmark, "inference_archive": inference_archive,
               "model_settings_job": model_settings_job, "vlm_job": vlm_job}
 
