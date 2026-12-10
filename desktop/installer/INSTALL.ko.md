@@ -1,0 +1,24 @@
+# DeepStudio WPF Windows 설치
+
+빌드 번호에 맞는 `DeepStudio-WPF-Setup-…-x64.exe` 파일을 실행합니다. 설치와 CPU 모드 실행에는 별도 Python·.NET·Docker 설치 및 네트워크가 필요 없습니다. Windows 11 x64와 16GB 메모리를 기준으로 제작했습니다. 프로젝트·모델 크기에 따라 추가 메모리와 저장공간이 필요합니다. 작업 데이터와 설치 캐시를 고려해 시스템 SSD 여유 공간을 확보하세요.
+
+설치 후 시작 메뉴에서 해당 버전의 DeepStudio WPF를 엽니다. 프로그램과 전용 런타임은 사용자별 `%LOCALAPPDATA%\DeepStudio WPF\<버전>`에 설치됩니다. C++·C# 예제는 설치 폴더의 `Examples`에 있습니다. `.dvproj`를 연결 프로그램에서 WPF로 열 수 있으며 기존 기본 연결은 유지합니다.
+
+새 버전은 기존 버전과 함께 설치합니다. 이전 버전으로 돌아갈 때는 Windows **설치된 앱** 또는 해당 Setup에서 새 버전만 제거하고 기존 시작 메뉴 항목을 실행합니다. 프로그램 제거 시 프로젝트 폴더, 사용자 가중치, 사용자 작업 기록은 보존합니다. 프로젝트는 설치 폴더 밖에 저장합니다. 빌드 검증에서 새 버전 설치·실행·제거 후 기존 버전 실행과 사용자가 생성한 파일의 보존을 확인합니다. CI에서는 동일한 앱 payload에 두 설치 버전을 부여해 설치 공존과 제거를 재현합니다.
+
+## 설치본의 모델과 환경
+
+- 설치 폴더의 `model-assets.json`에 내장 모델별 사전학습 파일 포함 여부와 출처가 기록됩니다. `bundled_verified` 파일은 빌드 시 기존 모델 로더와 같은 방식으로 검증합니다. `not_bundled`로 표시된 항목의 사전학습 모드에는 별도 자산이 필요합니다. 모델별 학습 모드와 선택 가능한 파일은 앱에서 확인합니다.
+- 이 패키지에는 CPU 학습·추론용 PyTorch와 ONNX Runtime, OpenVINO CPU 실행기, MLflow를 포함합니다. CUDA·생성형 VLM은 기존 전용 환경과 해당 모델 파일이 필요합니다. GPU 실행은 대상 PC의 그래픽카드와 드라이버에서 검증합니다.
+- 배포 파일 검토에는 `release-manifest.json`, 전용 Python의 `installed-packages.json`, `THIRD_PARTY_NOTICES.md`, 각 패키지 라이선스와 모델 사용 조건을 사용합니다. CI 아티팩트는 서명하기 전의 사내 검증 빌드입니다.
+
+## 설치본 제작
+
+Visual Studio의 Windows x64 C++ 도구와 .NET 11, WiX 5.0.2, Python 3.11 빌드 환경에서 저장소 루트 기준으로 실행합니다. 빌드 과정에서만 필요한 의존성을 다운로드합니다. 기존 Python 압축 파일을 재사용하려면 `stage`에 `--python-archive`를 지정합니다. 가중치가 필요한 사내 배포판은 확인한 로컬 자산 폴더를 `--assets-dir`로 넘기고, 재배포 가능한 자산 ID마다 `--approved-asset`을 지정합니다.
+
+```bat
+python desktop\scripts\wpf_installer.py stage --output C:\dvs\payload
+python desktop\scripts\wpf_installer.py build --payload C:\dvs\payload --output C:\dvs\setup
+```
+
+WiX 설치는 `dotnet tool install --global wix --version 5.0.2`를 사용합니다. 빌드 전 `wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2`를 실행합니다. Microsoft Visual C++ 런타임은 Visual Studio의 x64 REDIST 폴더에서 가져오며 해당 배포 조건을 따릅니다.

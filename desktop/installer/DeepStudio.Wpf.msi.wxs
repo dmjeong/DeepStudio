@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="DeepStudio WPF $(var.Version)" Manufacturer="DeepStudio" Scope="perUser"
+           Version="$(var.Version)" UpgradeCode="$(var.MsiFamily)">
+    <MajorUpgrade DowngradeErrorMessage="A newer build of this DeepStudio WPF version is installed." />
+    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="200" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="StudioWpfRoot" Name="DeepStudio WPF">
+        <Directory Id="INSTALLFOLDER" Name="$(var.Version)" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Studio" Title="DeepStudio WPF">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="ReleaseManifest" />
+      <ComponentRef Id="DesktopRegistration" />
+    </Feature>
+    <Component Id="ReleaseManifest" Directory="INSTALLFOLDER">
+      <File Source="$(var.PayloadManifest)" Name="release-manifest.json" />
+    </Component>
+    <Component Id="DesktopRegistration" Directory="ProgramMenuFolder">
+      <Shortcut Id="StudioMenu" Name="DeepStudio WPF $(var.Version)"
+                Target="[INSTALLFOLDER]DeepStudio.App.exe" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\DeepStudio\WPF\$(var.Version)"
+                     Name="InstallPath" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\DeepStudio.Wpf.$(var.Version)"
+                     Value="DeepStudio WPF project" Type="string" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\DeepStudio.Wpf.$(var.Version)\shell\open\command"
+                     Value="&quot;[INSTALLFOLDER]DeepStudio.App.exe&quot; &quot;%1&quot;" Type="string" />
+      <RegistryValue Root="HKCU" Key="Software\Classes\.dvproj\OpenWithProgids"
+                     Name="DeepStudio.Wpf.$(var.Version)" Value="" Type="string" />
+    </Component>
+  </Package>
+  <Fragment>
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PayloadRoot)\**" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>

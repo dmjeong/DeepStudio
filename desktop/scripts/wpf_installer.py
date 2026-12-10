@@ -1,0 +1,364 @@
+"""Stage, build and verify the offline DeepStudio WPF Windows installer."""
+
+from __future__ import annotations
+
+import argparse
+from importlib import metadata
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+from urllib.request import urlretrieve
+from uuid import NAMESPACE_URL, uuid5
+
+from wpf import APP, DESKTOP, ROOT, check_encrypted_export, make_fixture
+
+sys.path.insert(0, str(ROOT / "packaging" / "windows"))
+sys.path.insert(0, str(ROOT / "python"))
+from payload_manifest import collect_payload, sha256, verify_payload
+from models.builtin_assets import ASSET_FILES, SOURCE_URLS, verify_local_asset
+
+
+INSTALLER = DESKTOP / "installer"
+PYTHON_VERSION = "3.11.18"
+PYTHON_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/20261124/"
+              "cpython-3.11.18%2B20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz")
+PYTHON_SHA256 = "ae1f5a86e700982f23eefec97fd71622a5719b5b7b952c0a43bad94c63a47825"
+SAM2_SOURCE = "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
+BAL_EXTENSION = "WixToolset.BootstrapperApplications.wixext/5.0.2"
+MINIMUM_PAYLOAD = (
+    "DeepStudio.App.exe", "runtime/python/python.exe", "runtime/python/python311.dll",
+    "runtime/python/msvcp140.dll", "python/studio_bridge/__main__.py",
+    "Examples/cpp/CMakeLists.txt", "Examples/csharp/OnnxExample.csproj", "THIRD_PARTY_NOTICES.md",
+    "model-assets.json", "runtime/python/installed-packages.json",
+)
+MAX_SETUP = 2_000_000_000
+PLACEMENTS = {
+    "python": "python", "gui": "gui", "webapp": "webapp", "model_runtime": "model_runtime",
+    "model_sdk": "model_sdk", "tools": "tools", "example": "Examples",
+    "sdk/csharp": "sdk/csharp", "cpp": "cpp", "licenses": "licenses",
+    "packaging/windows/models": "packaging/windows/models", "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+}
+PRIVATE_SITE = "runtime/python/Lib/site-packages"
+
+
+def run(*args, **kwargs):
+    subprocess.run([str(value) for value in args], check=True, **kwargs)
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def parse_version(raw):
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?", raw)
+    if not match:
+        raise ValueError("Version must be major.minor[.build].")
+    fields = tuple(int(value or 0) for value in match.groups())
+    if any(value > limit for value, limit in zip(fields, (255, 255, 65535))):
+        raise ValueError("Version exceeds Windows Installer field sizes.")
+    return ".".join(str(value) for value in fields)
+
+
+def default_version():
+    import runpy
+    return parse_version(runpy.run_path(str(ROOT / "gui/core/version.py"))["APP_VERSION"])
+
+
+def stage_source(payload):
+    raw = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z", "--", *PLACEMENTS])
+    for value in raw.decode("utf-8").split("\0"):
+        if not value or value.startswith("gui/builtin_assets/"):
+            continue
+        source = ROOT / value
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Invalid tracked payload file: {value}")
+        prefix = next(key for key in PLACEMENTS if value == key or value.startswith(key + "/"))
+        suffix = PurePosixPath(value).relative_to(prefix)
+        target = payload / PLACEMENTS[prefix] / Path(*suffix.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    shutil.copy2(INSTALLER / "INSTALL.ko.md", payload)
+
+
+def stage_assets(payload, source, approved):
+    if set(approved) - ASSET_FILES.keys():
+        raise ValueError(f"Unknown pretrained asset IDs: {sorted(set(approved) - ASSET_FILES.keys())}")
+    if source is None and approved:
+        raise ValueError("--approved-asset requires --assets-dir.")
+    root = payload / "gui" / "builtin_assets"
+    root.mkdir(parents=True, exist_ok=True)
+    files, details = {}, {}
+    for model_id, relative in ASSET_FILES.items():
+        if model_id in approved:
+            original = source / relative
+            if original.is_symlink() or not original.resolve().is_relative_to(source.resolve()):
+                raise ValueError(f"Unsafe asset location: {relative}")
+            entry = verify_local_asset(model_id, source)
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, target)
+            files[relative] = entry
+            details[model_id] = {"status": "bundled_verified", "path": relative, "source": SOURCE_URLS[model_id], **entry}
+        else:
+            details[model_id] = {"status": "not_bundled", "path": relative, "source": SOURCE_URLS[model_id]}
+    write_json(root / "manifest.json", {"schema_version": 1, "files": files})
+    write_json(payload / "model-assets.json", {"schema_version": 1, "assets": details})
+
+
+def extract_python(archive, runtime):
+    if sha256(archive) != PYTHON_SHA256:
+        raise ValueError("Portable CPython archive SHA-256 mismatch.")
+    with tarfile.open(archive, mode="r:gz") as package:
+        entries = package.getmembers()
+        for item in entries:
+            path = PurePosixPath(item.name)
+            if (path.is_absolute() or path.parts[:1] != ("python",) or ".." in path.parts or chr(92) in item.name
+                    or ":" in item.name or not (item.isfile() or item.isdir())):
+                raise ValueError(f"Unsafe portable CPython entry: {item.name}")
+        package.extractall(runtime, members=entries, filter="data")
+
+
+def local_crt(python):
+    vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    install_dir = subprocess.check_output(
+        [str(vswhere), "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+         "-property", "installationPath"], text=True,
+    ).strip()
+    if not install_dir:
+        raise RuntimeError("Visual Studio x64 C++ tools with the redistributable CRT are required.")
+    versions = Path(install_dir) / "VC/Redist/MSVC"
+    candidates = list(versions.glob("*/x64/Microsoft.VC*.CRT"))
+    if not candidates:
+        raise RuntimeError(f"No Visual Studio x64 CRT redist folder: {versions}")
+    def version(path):
+        return tuple(int(number) for number in re.findall(r"\d+", path.parent.parent.name))
+    selected = max(candidates, key=version)
+    names = [path.name for path in selected.glob("*.dll")]
+    if "msvcp140.dll" not in names:
+        raise RuntimeError(f"Redistributable x64 msvcp140.dll missing: {selected}")
+    for name in names:
+        shutil.copy2(selected / name, python / name)
+    write_json(python / "Microsoft-VC-runtime.json", {
+        "source": "Visual Studio VC/Redist/MSVC x64 CRT", "version": selected.parent.parent.name,
+        "files": sorted(names), "terms": "https://learn.microsoft.com/visualstudio/releases/2026/redistribution",
+    })
+
+
+def install_python(payload, archive):
+    runtime = payload / "runtime"
+    runtime.mkdir()
+    extract_python(archive, runtime)
+    python = runtime / "python"
+    exe = python / "python.exe"
+    env = {**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_CACHE_DIR": "1", "SAM2_BUILD_CUDA": "0"}
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
+    env.pop("VIRTUAL_ENV", None)
+    installed = ["numpy", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
+                 "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2"]
+    run(exe, "-m", "pip", "install", "--only-binary=:all:", "setuptools", "wheel",
+        "--extra-index-url", "https://download.pytorch.org/whl/cpu",
+        "-r", INSTALLER / "requirements-cpu.txt", env=env)
+    run(exe, "-m", "pip", "install", "hydra-core==1.3.2", "iopath==0.1.10", env=env)
+    run(exe, "-m", "pip", "install", "--no-build-isolation", "--no-deps", SAM2_SOURCE, env=env)
+    run(exe, "-m", "pip", "check", env=env)
+    local_crt(python)
+    site = payload / PRIVATE_SITE
+    packages = sorted(({"name": dist.metadata["Name"], "version": dist.version}
+                       for dist in metadata.distributions(path=[str(site)])), key=lambda row: row["name"].casefold())
+    write_json(python / "installed-packages.json", {"python": PYTHON_VERSION, "source": PYTHON_URL,
+                                                     "sha256": PYTHON_SHA256, "distributions": packages})
+    # CPython resolves these paths relative to the interpreter, including after installation moves.
+    (python / "python311._pth").write_text(
+        "Lib\nDLLs\n.\nLib/site-packages\n../..\n../../gui\n../../python\nimport site\n", encoding="ascii",
+    )
+    (site / "sitecustomize.py").write_text(
+        "import sys\nsys.dont_write_bytecode = True\n"
+        "for stream in (sys.stdout, sys.stderr):\n"
+        "    if stream is not None and hasattr(stream, 'reconfigure') and not stream.isatty():\n"
+        "        stream.reconfigure(encoding='utf-8', errors='backslashreplace')\n",
+        encoding="utf-8",
+    )
+    import_check = f"import importlib, sys; assert sys.flags.isolated; [importlib.import_module(p) for p in {installed!r}]"
+    run(exe, "-B", "-c", import_check, cwd=payload, env=env)
+
+
+def stage(output, archive, assets, approved):
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    run("dotnet", "publish", APP, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", output, cwd=DESKTOP)
+    stage_source(output)
+    stage_assets(output, assets, approved)
+    install_python(output, archive)
+    print(f"Staged offline Windows x64 payload: {output}", flush=True)
+
+
+def new_ids(version):
+    return {label: str(uuid5(NAMESPACE_URL, f"https://github.com/dmjeong/DeepStudio/wpf/{label}/{version}")).upper()
+            for label in ("msi", "bundle")}
+
+
+def build(payload, output, version, *, wix):
+    payload, output = payload.resolve(strict=True), output.resolve()
+    if output.is_relative_to(payload):
+        raise ValueError("Installer output must be outside the staged payload.")
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = output / "release-manifest.json"
+    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    inventory = collect_payload(payload, version=version, commit=commit)
+    verify_payload(payload, inventory, required_paths=MINIMUM_PAYLOAD)
+    write_json(manifest, inventory)
+    identities = new_ids(version)
+    package = output / f"DeepStudio-WPF-{version}-x64.msi"
+    bundle = output / f"DeepStudio-WPF-Setup-{version}-x64.exe"
+    # The WiX Files harvest uses file key paths, which ICE38/64 disallow for
+    # traditional roaming profiles. This product is explicitly local-only.
+    run(wix, "build", "-arch", "x64", "-sice:ICE38", "-sice:ICE64",
+        "-d", f"Version={version}", "-d", f"MsiFamily={identities['msi']}", "-d", f"PayloadRoot={payload}",
+        "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs")
+    run(wix, "build", "-arch", "x64", "-ext", BAL_EXTENSION,
+        "-d", f"Version={version}", "-d", f"BundleFamily={identities['bundle']}", "-d", f"MsiPath={package}",
+        "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs")
+    if not bundle.is_file() or bundle.stat().st_size >= MAX_SETUP:
+        raise RuntimeError("The CPU bundle exceeds the supported single embedded Setup size.")
+    write_json(output / "setup-artifact.json", {"version": version, "file": bundle.name,
+                                                "size": bundle.stat().st_size, "sha256": sha256(bundle)})
+    print(bundle, flush=True)
+    return bundle
+
+
+def isolated_environment(work):
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("PYTHON", "DEEPSTUDIO_", "DEEP_STUDIO_", "DVS_", "DOTNET_"))}
+    system_root = Path(os.environ["SystemRoot"])
+    env.update({"PATH": os.pathsep.join([str(system_root / "System32"), str(system_root)]),
+                "DOTNET_MULTILEVEL_LOOKUP": "0", "DOTNET_ROOT": str(work / "absent-dotnet"),
+                "PYTHONHOME": str(work / "absent-python"),
+                "PYTHONPATH": str(work / "absent-python-modules"), "HF_HUB_OFFLINE": "1",
+                "TRANSFORMERS_OFFLINE": "1", "DVS_USER_WEIGHTS_DIR": str(work / "weights"),
+                "DEEPSTUDIO_STATE_DIR": str(work / "workspace-state"),
+                "MPLCONFIGDIR": str(work / "mpl"), "HF_HOME": str(work / "models")})
+    return env
+
+
+def smoke_installed(root, work, log, *, train):
+    exe = root / "DeepStudio.App.exe"
+    env = isolated_environment(work)
+    env["DEEPSTUDIO_SMOKE_LOG"] = str(log)
+    command = ["--smoke-test"]
+    if train:
+        make_fixture(work / "fixture")
+        command = ["--smoke-test-e2e", work]
+    # The application discovers its own root and portable Python with an
+    # unrelated working directory and inaccessible Python/.NET overrides.
+    try:
+        run(exe, *command, cwd=work, env=env, timeout=360)
+    finally:
+        if log.is_file():
+            print(log.read_text(encoding="utf-8", errors="replace"), flush=True)
+    if train:
+        check_encrypted_export(work / "project")
+
+
+def installed_files(root):
+    installed_manifest = json.loads((root / "release-manifest.json").read_text(encoding="utf-8"))
+    record = root / "release-manifest.json"
+    with TemporaryDirectory(prefix="dvs-verify-", dir=root.parent) as work:
+        outside = Path(work) / record.name
+        record.rename(outside)
+        try:
+            verify_payload(root, installed_manifest, required_paths=MINIMUM_PAYLOAD)
+        finally:
+            outside.rename(record)
+
+
+def checkout_app(output, version, previous, previous_version, log_dir):
+    import winreg
+
+    def action(setup, verb, log):
+        run(setup, verb, "/quiet", "/norestart", "/log", log, timeout=420)
+
+    def registered_path(version_to_read):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\DeepStudio\\WPF\\{version_to_read}",
+                            access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return Path(winreg.QueryValueEx(key, "InstallPath")[0])
+
+    log_dir = log_dir.resolve()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    previous_installed = False
+    current_installed = False
+    try:
+        action(previous, "/install", log_dir / "previous-setup.log")
+        previous_installed = True
+        old_app = registered_path(previous_version)
+        action(output, "/install", log_dir / "setup.log")
+        current_installed = True
+        new_app = registered_path(version)
+        assert old_app != new_app and (old_app / "DeepStudio.App.exe").is_file()
+        installed_files(new_app)
+        with TemporaryDirectory(prefix="dvs-installed-") as work:
+            test_root = Path(work).resolve() / "한글과 공백"
+            test_root.mkdir()
+            smoke_installed(new_app, test_root, log_dir / "installed-wpf.log", train=True)
+            persistent = test_root / "project" / "exports" / "model.dvsenc"
+            original = sha256(persistent)
+            action(output, "/uninstall", log_dir / "uninstall.log")
+            current_installed = False
+            if (new_app / "DeepStudio.App.exe").exists():
+                raise RuntimeError("New WPF installation remained after uninstall.")
+            if not persistent.is_file() or sha256(persistent) != original:
+                raise RuntimeError("Uninstall removed or modified the user project.")
+            smoke_installed(old_app, test_root, log_dir / "rollback-wpf.log", train=False)
+    finally:
+        if current_installed:
+            action(output, "/uninstall", log_dir / "cleanup-current.log")
+        if previous_installed:
+            action(previous, "/uninstall", log_dir / "cleanup-previous.log")
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    sub = cli.add_subparsers(dest="step", required=True)
+    stage_args = sub.add_parser("stage")
+    stage_args.add_argument("--output", required=True, type=Path)
+    stage_args.add_argument("--python-archive", type=Path)
+    stage_args.add_argument("--assets-dir", type=Path)
+    stage_args.add_argument("--approved-asset", default=[], action="append")
+    build_args = sub.add_parser("build")
+    build_args.add_argument("--payload", required=True, type=Path)
+    build_args.add_argument("--output", required=True, type=Path)
+    build_args.add_argument("--version", type=parse_version, default=default_version())
+    build_args.add_argument("--wix", default="wix")
+    test = sub.add_parser("verify-install")
+    test.add_argument("--setup", type=Path, required=True)
+    test.add_argument("--version", type=parse_version, required=True)
+    test.add_argument("--previous-setup", type=Path, required=True)
+    test.add_argument("--previous-version", type=parse_version, required=True)
+    test.add_argument("--logs", type=Path, required=True)
+    args = cli.parse_args()
+    if os.name != "nt" or struct.calcsize("P") != 8:
+        cli.error("Run this release build on Windows x64 with a 64-bit Python.")
+    if args.step == "stage":
+        if args.python_archive:
+            stage(args.output, args.python_archive, args.assets_dir, args.approved_asset)
+        else:
+            with TemporaryDirectory(prefix="dvs-portable-python-") as work:
+                archive = Path(work) / "python.tar.gz"
+                urlretrieve(PYTHON_URL, archive)
+                stage(args.output, archive, args.assets_dir, args.approved_asset)
+    elif args.step == "build":
+        build(args.payload, args.output, args.version, wix=args.wix)
+    else:
+        checkout_app(args.setup.resolve(strict=True), args.version, args.previous_setup.resolve(strict=True),
+                     args.previous_version, args.logs)
+
+
+if __name__ == "__main__":
+    main()

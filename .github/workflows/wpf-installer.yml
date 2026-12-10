@@ -1,0 +1,86 @@
+name: WPF offline installer
+
+on:
+  push:
+    branches: [wpf]
+    paths:
+      - 'desktop/installer/**'
+      - 'desktop/scripts/wpf_installer.py'
+      - '.github/workflows/wpf-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wpf-installer-${{ github.ref }}-${{ github.sha }}
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  QT_QPA_PLATFORM: offscreen
+  DOTNET_ROLL_FORWARD: Major
+
+jobs:
+  build-install:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: desktop/global.json
+      - name: Install build and verification tools
+        run: |
+          python -m pip install numpy pillow onnxruntime==1.29.0 truststore==0.10.4 certifi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2
+      - name: Validate installer archive and package inventory
+        run: python -B -m unittest discover -s desktop/tests -p test_wpf_installer.py -v
+      - name: Prepare a redistributable pretrained model asset
+        run: python python/prepare_builtin_assets.py --output "$env:RUNNER_TEMP/assets" --only dinov2_vits14 --strict
+      - name: Stage offline Python runtime and WPF
+        run: >-
+          python desktop/scripts/wpf_installer.py stage --output "$env:RUNNER_TEMP/p6"
+          --assets-dir "$env:RUNNER_TEMP/assets" --approved-asset dinov2_vits14
+      - name: Build embedded offline setup and a rollback target
+        run: |
+          python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-current"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $current = Get-Content "$env:RUNNER_TEMP/setup-current/setup-artifact.json" -Raw | ConvertFrom-Json
+          $v = [Version]$current.version
+          if ($v.Build -gt 0) {
+            $prior = "$($v.Major).$($v.Minor).$($v.Build - 1)"
+          } elseif ($v.Minor -gt 0) {
+            $prior = "$($v.Major).$($v.Minor - 1).0"
+          } else {
+            $prior = "$($v.Major - 1).0.0"
+          }
+          python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-previous" --version "$prior"
+      - name: Install and exercise app-local runtime, then roll back
+        run: |
+          $current = Get-Content "$env:RUNNER_TEMP/setup-current/setup-artifact.json" -Raw | ConvertFrom-Json
+          $previous = Get-Content "$env:RUNNER_TEMP/setup-previous/setup-artifact.json" -Raw | ConvertFrom-Json
+          python desktop/scripts/wpf_installer.py verify-install --setup "$env:RUNNER_TEMP/setup-current/$($current.file)" --version $current.version --previous-setup "$env:RUNNER_TEMP/setup-previous/$($previous.file)" --previous-version $previous.version --logs "$env:RUNNER_TEMP/setup-logs"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DeepStudio-WPF-Windows-x64-offline-CPU
+          compression-level: 0
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/setup-current/*.exe
+            ${{ runner.temp }}/setup-current/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wpf-installer-verification
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/setup-logs
