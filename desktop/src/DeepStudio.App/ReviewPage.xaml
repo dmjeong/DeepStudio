@@ -25,14 +25,19 @@
                 <TextBox x:Name="Threads" Text="4" Width="44" AutomationProperties.Name="CPU 스레드"/>
                 <CheckBox x:Name="TruthToggle" Content="정답 보기" Margin="6,0" VerticalAlignment="Center" IsEnabled="False" Click="ToggleTruth"/>
                 <CheckBox x:Name="Cam" Content="열지도" Margin="10,0" VerticalAlignment="Center" Click="RefreshImage"/>
-                <CheckBox x:Name="Full" Content="원본 전체" Margin="4,0" VerticalAlignment="Center"/>
+                <CheckBox x:Name="Full" Content="원본 전체" Margin="4,0" VerticalAlignment="Center" Click="CropModeChanged"/>
                 <Button Content="암호 키" Click="ChooseKey" Margin="6,0"/>
-                <Button Content="크롭 JSON" Click="SelectCrop" Margin="6,0"/>
+                <Button Content="중앙 ROI 만들기" Click="AuthorCrop" Margin="6,0" IsEnabled="{Binding CanEdit}"
+                        AutomationProperties.AutomationId="AuthorInferenceCrop"/>
+                <Button Content="ROI JSON 열기" Click="SelectCrop" Margin="6,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="모델 ROI 사용" Click="UseModelCrop" Margin="6,0" IsEnabled="{Binding CanEdit}"/>
                 <ComboBox x:Name="Device" SelectedValuePath="Tag" SelectedIndex="0" Width="98" Margin="6,0" AutomationProperties.Name="체크포인트 추론 장치">
                     <ComboBoxItem Content="CPU" Tag="cpu"/><ComboBoxItem Content="NVIDIA" Tag="cuda"/>
                 </ComboBox>
                 <Button Content="판정 기준" Click="OpenRules" Margin="4,0"/>
             </WrapPanel>
+            <TextBlock x:Name="CropDescription" Text="판정 영역 · 모델 설정" TextTrimming="CharacterEllipsis"
+                       Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="InferenceCropMode"/>
         </StackPanel>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>

@@ -4,6 +4,8 @@ using DeepStudio.App;
 CheckStrokeAndErase();
 CheckLineGeometry();
 CheckLargeStroke();
+CheckConnectedFill();
+CheckSquareBrush();
 Console.WriteLine("Mask editing checks passed.");
 
 static void CheckStrokeAndErase()
@@ -97,6 +99,42 @@ static void CheckLargeStroke()
     Require(mask.Pixels.Span[272 * 3840 + 1919] == 4 && mask.Pixels.Span[271 * 3840 + 1919] == 0, "exact circle radius");
     Require(mask.Undo(), "large stroke still undoable");
     Require(mask.Pixels.Span.IndexOfAnyExcept((byte)0) == -1, "large stroke pixels restored");
+}
+
+static void CheckConnectedFill()
+{
+    byte[] initial =
+    [
+        0,   0, 2, 0, 0,
+        0, 255, 2, 0, 0,
+        0,   0, 0, 0, 0,
+        3,   3, 0, 2, 0,
+    ];
+    byte[] locks = [0, 1 << 4, 1 << 1];
+    var mask = new MaskEditing(5, 4, initial, locks);
+    Require(!mask.FillConnected(1, 1, 1), "ignore seed is protected");
+    Require(!mask.FillConnected(2, 2, 1), "lock seed is protected");
+    Require(mask.FillConnected(0, 0, 1), "first foreground class fills a connected region");
+    Require(mask.DirtyRegion == new MaskRect(0, 0, 2, 3), "fill updates original pixel bounds");
+    byte[] expected = [1, 1, 2, 0, 0, 1, 255, 2, 0, 0, 1, 1, 0, 0, 0, 3, 3, 0, 2, 0];
+    Require(mask.Pixels.Span.SequenceEqual(expected), "fill honors class, ignore and lock boundaries");
+    Require(!mask.FillConnected(0, 0, 1) && mask.DirtyRegion is null, "unchanged fill is a no-op");
+    Require(mask.Undo() && !mask.CanUndo && mask.Pixels.Span.SequenceEqual(initial), "one undo restores the entire fill");
+    Require(mask.Redo() && mask.Pixels.Span.SequenceEqual(expected), "one redo restores the entire fill");
+
+    var diagonal = new MaskEditing(2, 2, [0, 2, 2, 0]);
+    Require(diagonal.FillConnected(0, 0, 1) && diagonal.Pixels.Span[3] == 0, "only edge-connected pixels are filled");
+}
+
+static void CheckSquareBrush()
+{
+    var mask = new MaskEditing(5, 5, new byte[25]);
+    mask.BeginStroke(1, 1, 1, 4, square: true);
+    mask.ContinueStroke(2, 1);
+    mask.EndStroke();
+    Require(mask.Pixels.Span[0] == 4 && mask.Pixels.Span[2 * 5 + 3] == 4 &&
+        mask.Pixels.Span[2 * 5 + 4] == 0, "square brush preserves corners throughout the stroke");
+    Require(mask.Undo() && mask.Pixels.Span.IndexOfAnyExcept((byte)0) == -1, "square brush undo restores every pixel");
 }
 
 static void Require(bool valid, string description)

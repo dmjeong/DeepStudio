@@ -433,6 +433,15 @@ class MaskDocument:
         self._ensure_cache()
         return self._owners == -int(class_id) - 2
 
+    def locked_pixels(self):
+        """Return the existing locked owners in original-image coordinates."""
+        keys = [key for key, properties in self.objects.items() if properties.get("locked")]
+        if not keys:
+            return None
+        self._ensure_cache()
+        owners = {self.representative(key) for key in keys} - {-1}
+        return np.isin(self._owners, list(owners)) if owners else None
+
     def owner_at(self, x, y):
         self._ensure_cache()
         if (

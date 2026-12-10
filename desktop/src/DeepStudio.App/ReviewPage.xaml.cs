@@ -20,6 +20,7 @@ public partial class ReviewPage : UserControl
     private Workspace? workspace;
     private BitmapImage? originalImage, truthImage;
     private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
+    private CenterCropManifest? authoredCrop;
     private bool archived, populating, rulesEdited;
     private int minArea = 1;
     private double minScore;
@@ -39,6 +40,9 @@ public partial class ReviewPage : UserControl
         {
             attachedProject = workspace.ProjectPath;
             modelPath = keyPath = cropPath = runId = "";
+            authoredCrop = null;
+            Full.IsChecked = false;
+            RefreshCropDescription();
             archived = false;
             rulesEdited = false;
             minArea = 1;
@@ -77,10 +81,34 @@ public partial class ReviewPage : UserControl
         var picker = new OpenFileDialog { Filter = "크롭 설정|*.json" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
         {
-            cropPath = picker.FileName;
-            Full.IsChecked = false;
-            Note.Text = cropPath;
+            ApplyCrop(picker.FileName, null);
         }
+    }
+
+    private void AuthorCrop(object sender, RoutedEventArgs e)
+    {
+        var dialog = new CenterCropWindow { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() == true)
+            ApplyCrop(dialog.SavedPath, dialog.SavedCrop);
+    }
+
+    private void ApplyCrop(string path, CenterCropManifest? crop)
+    {
+        cropPath = path;
+        authoredCrop = crop;
+        Full.IsChecked = false;
+        RefreshCropDescription();
+    }
+
+    private void UseModelCrop(object sender, RoutedEventArgs e) => ApplyCrop("", null);
+    private void CropModeChanged(object sender, RoutedEventArgs e) => RefreshCropDescription();
+
+    private void RefreshCropDescription()
+    {
+        CropDescription.Text = Full.IsChecked == true ? "판정 영역 · 원본 전체"
+            : authoredCrop is CenterCropManifest area ? $"판정 영역 · 중앙 {area.Width:N0}×{area.Height:N0} px · {Path.GetFileName(cropPath)}"
+            : cropPath.Length > 0 ? $"판정 영역 · {Path.GetFileName(cropPath)}" : "판정 영역 · 모델 설정";
+        CropDescription.ToolTip = cropPath.Length > 0 && Full.IsChecked != true ? cropPath : null;
     }
 
     private async void Start(object sender, RoutedEventArgs e)

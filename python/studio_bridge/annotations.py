@@ -65,10 +65,14 @@ def read_mask(project, image, split):
 
 def mask_view(project, document, image, split, revision):
     paths = [str(path) for kind, path in sidecars(project, image, split) if kind == "masks"]
-    return {"path": image, "split": split, "width": document.width, "height": document.height,
+    view = {"path": image, "split": split, "width": document.width, "height": document.height,
             "revision": revision, "persisted": document.persisted, "mask_path": paths[0] if paths else None,
             "project_digest": project._saved_digest,
             "indices_b64": base64.b64encode(document.render(copy_pixels=False)).decode("ascii")}
+    locked = document.locked_pixels()
+    if locked is not None:
+        view["locked_bits_b64"] = base64.b64encode(np.packbits(locked, bitorder="little")).decode("ascii")
+    return view
 
 
 def _apply_indices(document, indices, protected):

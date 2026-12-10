@@ -13,6 +13,7 @@
         <Border Background="{StaticResource ShellBackground}" Padding="18,0">
             <DockPanel LastChildFill="False">
                 <TextBlock Text="DeepStudio" VerticalAlignment="Center" Foreground="White" FontSize="21" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding VersionLabel}" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="#C4D8DE" />
                 <TextBlock Text="{Binding ProjectName}" Margin="24,0" VerticalAlignment="Center" Foreground="#DBE4EB" />
                 <TextBlock DockPanel.Dock="Right" Text="{Binding ConnectionStatus}" VerticalAlignment="Center" Foreground="#C4D8DE"
                            AutomationProperties.AutomationId="EngineStatus" />

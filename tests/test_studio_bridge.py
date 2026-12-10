@@ -194,6 +194,19 @@ def test_segmentation_annotation_interoperability(tmp_path, monkeypatch):
         assert call("dataset_list", {**request, "annotation": "labeled"})["images"][0]["annotated"]
         assert call("dataset_list", {**request, "annotation": "unlabeled"})["total"] == 0
 
+        # The WPF editor receives existing locks in their original pixel coordinates.
+        retained.objects[retained.shapes[0]["object_id"]] = {"locked": True}
+        Path(edited["mask_path"]).write_bytes(retained.encode())
+        protected = call("mask_open", request)
+        locks = np.unpackbits(np.frombuffer(base64.b64decode(protected["locked_bits_b64"]), np.uint8),
+                              bitorder="little").reshape(48, 96)
+        assert locks[20, 48] and not locks[24, 48] and not locks[0, 0]
+        attempt = np.frombuffer(base64.b64decode(protected["indices_b64"]), np.uint8).copy().reshape(48, 96)
+        attempt[20, 48] = 2
+        with pytest.raises(RemoteError, match="잠긴 영역"):
+            call("mask_save", {**request, "revision": protected["revision"],
+                 "indices_b64": base64.b64encode(attempt.tobytes()).decode("ascii")})
+
 
 def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
     import onnxruntime as ort

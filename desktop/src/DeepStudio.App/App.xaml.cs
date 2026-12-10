@@ -88,6 +88,17 @@ public partial class ApplicationHost : Application
 
             string[] reviewImages = [Path.Combine(project, "data", "images", "val", "0.png"),
                                      Path.Combine(project, "data", "images", "val", "1.png")];
+            var cropFile = Path.Combine(project, "검사 영역.json");
+            CenterCropManifest.Parse("51", "37", 64, 48).Save(cropFile);
+            var roiProbe = await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "infer", project_path = workspace.ProjectPath, weights = workspace.CheckpointPath,
+                images = new[] { reviewImages[0] }, device = "cpu", threads = 1,
+                crop_mode = "json", crop_json = cropFile,
+            }, "중앙 ROI 검증");
+            var roi = roiProbe.Output.GetProperty("input_region").GetProperty("center_crop");
+            Require(roi.GetProperty("width").GetInt32() == 51 && roi.GetProperty("height").GetInt32() == 37, workspace);
+            WriteSmokeLog("WPF-authored center ROI read by the production Python inference path");
             await window.VerifyReviewAsync(reviewImages);
             Require(Directory.EnumerateDirectories(Path.Combine(project, "inference-runs")).Any(), workspace);
             WriteSmokeLog("WPF batch inference: two images, original comparison, project-owned archive");

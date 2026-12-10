@@ -52,10 +52,12 @@ jobs:
         run: >-
           python desktop/scripts/wpf_installer.py stage --output "$env:RUNNER_TEMP/p6"
           --assets-dir "$env:RUNNER_TEMP/assets" --approved-asset dinov2_vits14
-      - name: Build embedded offline setup and a rollback target
+      - name: Build the self-contained Windows Setup
+        timeout-minutes: 20
+        run: python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-current"
+      - name: Build the previous version for the rollback test
+        timeout-minutes: 20
         run: |
-          python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-current"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $current = Get-Content "$env:RUNNER_TEMP/setup-current/setup-artifact.json" -Raw | ConvertFrom-Json
           $v = [Version]$current.version
           if ($v.Build -gt 0) {

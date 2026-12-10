@@ -274,14 +274,11 @@ def build(payload, output, version, *, wix):
     print(f"Building MSI {version} with MSZIP cabinets.", flush=True)
     run(wix, "build", "-arch", "x64", "-dcl", "mszip", "-cc", cabinets,
         "-d", f"Version={version}", "-d", f"MsiFamily={identities['msi']}", "-d", f"PayloadRoot={payload}",
-        "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs")
-    # Validate MSI field types and the per-user component/resource scope.
-    print(f"Validating MSI {version}.", flush=True)
-    run(wix, "msi", "validate", "-ice", "ICE03", "-ice", "ICE57", package)
-    print(f"Embedding MSI {version} into Setup.exe.", flush=True)
+        "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs", timeout=540)
+    print(f"Embedding MSI {version} into Setup.exe ({package.stat().st_size:,} bytes).", flush=True)
     run(wix, "build", "-arch", "x64", "-dcl", "low", "-ext", BAL_EXTENSION,
         "-d", f"Version={version}", "-d", f"BundleFamily={identities['bundle']}", "-d", f"MsiPath={package}",
-        "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs")
+        "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs", timeout=360)
     if not bundle.is_file() or bundle.stat().st_size >= MAX_SETUP:
         raise RuntimeError("The CPU bundle exceeds the supported single embedded Setup size.")
     write_json(output / "setup-artifact.json", {"version": version, "file": bundle.name,

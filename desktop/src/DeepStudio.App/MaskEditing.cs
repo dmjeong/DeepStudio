@@ -22,6 +22,7 @@ internal sealed class MaskEditing
     // undoable even when that operation alone exceeds the history budget.
     private const int HistoryPixelBudget = 8_000_000;
     private readonly byte[] pixels;
+    private readonly byte[] lockedBits;
     private readonly List<Stroke> history = [];
     private int historyCount;
     private long historyPixels;
@@ -30,16 +31,19 @@ internal sealed class MaskEditing
     private long savedRevision;
     private Stroke? active;
 
-    internal MaskEditing(int width, int height, ReadOnlySpan<byte> pixels)
+    internal MaskEditing(int width, int height, ReadOnlySpan<byte> pixels, ReadOnlySpan<byte> lockedBits = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         if ((long)width * height != pixels.Length)
             throw new ArgumentException("The mask must have one byte per original image pixel.", nameof(pixels));
+        if (!lockedBits.IsEmpty && lockedBits.Length != (pixels.Length - 1) / 8 + 1)
+            throw new ArgumentException("The lock map must have one bit per original image pixel.", nameof(lockedBits));
 
         Width = width;
         Height = height;
         this.pixels = pixels.ToArray();
+        this.lockedBits = lockedBits.ToArray();
     }
 
     internal int Width { get; }
@@ -53,7 +57,7 @@ internal sealed class MaskEditing
     /// <summary>Bounds of pixels changed by the latest editing call, in source coordinates.</summary>
     internal MaskRect? DirtyRegion { get; private set; }
 
-    internal void BeginStroke(int x, int y, int radius, byte classId)
+    internal void BeginStroke(int x, int y, int radius, byte classId, bool square = false)
     {
         if (active is not null)
             throw new InvalidOperationException("End or cancel the previous stroke first.");
@@ -64,7 +68,7 @@ internal sealed class MaskEditing
         int[] reachByRow = new int[Math.Min(radius, Height - 1) + 1];
         long radiusSquared = (long)radius * radius;
         for (int yOffset = 0; yOffset < reachByRow.Length; yOffset++)
-            reachByRow[yOffset] = (int)Math.Sqrt(radiusSquared - (long)yOffset * yOffset);
+            reachByRow[yOffset] = square ? radius : (int)Math.Sqrt(radiusSquared - (long)yOffset * yOffset);
 
         active = new Stroke(classId, revision, reachByRow, x, y);
         DirtyRegion = null;
@@ -140,6 +144,59 @@ internal sealed class MaskEditing
                 Paint(active, row, left, right);
             }
         }
+        return CommitAreaEdit();
+    }
+
+    internal bool FillConnected(int x, int y, byte classId)
+    {
+        if (active is not null)
+            throw new InvalidOperationException("End or cancel the previous stroke first.");
+        if ((uint)x >= Width || (uint)y >= Height)
+            throw new ArgumentOutOfRangeException(nameof(x), "The fill must start inside the image.");
+
+        DirtyRegion = null;
+        int seed = y * Width + x;
+        byte original = pixels[seed];
+        if (original == classId || IsProtected(seed))
+            return false;
+
+        var stroke = active = new Stroke(classId, revision, [], x, y);
+        var pending = new Stack<(int Row, int Left, int Right)>();
+        FillRun(y, x);
+        while (pending.TryPop(out var span))
+        {
+            if (span.Row > 0)
+                VisitRow(span.Row - 1, span.Left, span.Right);
+            if (span.Row < Height - 1)
+                VisitRow(span.Row + 1, span.Left, span.Right);
+        }
+        return CommitAreaEdit();
+
+        void VisitRow(int row, int left, int right)
+        {
+            for (int column = left; column <= right; column++)
+                if (Eligible(row * Width + column))
+                    column = FillRun(row, column);
+        }
+
+        int FillRun(int row, int column)
+        {
+            int start = row * Width;
+            int left = column, right = column;
+            while (left > 0 && Eligible(start + left - 1))
+                left--;
+            while (right < Width - 1 && Eligible(start + right + 1))
+                right++;
+            Paint(stroke, row, left, right);
+            pending.Push((row, left, right));
+            return right;
+        }
+
+        bool Eligible(int index) => pixels[index] == original && !IsProtected(index);
+    }
+
+    private bool CommitAreaEdit()
+    {
         var dirty = DirtyRegion;
         bool result = EndStroke();
         DirtyRegion = dirty;
@@ -253,7 +310,7 @@ internal sealed class MaskEditing
         {
             int index = row * Width + x;
             byte previous = pixels[index];
-            if (previous == stroke.ClassId || previous == Ignore)
+            if (previous == stroke.ClassId || IsProtected(index))
                 continue;
             stroke.Changes.Add(new(index, previous));
             pixels[index] = stroke.ClassId;
@@ -269,6 +326,9 @@ internal sealed class MaskEditing
             stroke.Bounds = stroke.Bounds?.Union(changed) ?? changed;
         }
     }
+
+    private bool IsProtected(int index) => pixels[index] == Ignore ||
+        (lockedBits.Length != 0 && (lockedBits[index >> 3] & (1 << (index & 7))) != 0);
 
     private readonly record struct PixelChange(int Index, byte Previous);
 

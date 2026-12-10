@@ -14,6 +14,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
     private string connectionStatus = "엔진 연결 중";
     private string status = "엔진을 준비하고 있습니다.";
     private string projectName = "프로젝트 미선택";
+    private string versionLabel = "";
     private string projectPath = "";
     private IReadOnlyList<CatalogRow> models = [];
 
@@ -25,6 +26,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
     public string Status { get => status; private set => Set(ref status, value); }
     public string ProjectName { get => projectName; private set => Set(ref projectName, value); }
     public string ProjectPath { get => projectPath; private set => Set(ref projectPath, value); }
+    public string VersionLabel { get => versionLabel; private set => Set(ref versionLabel, value); }
     public IReadOnlyList<CatalogRow> Models { get => models; private set => Set(ref models, value); }
 
     internal async Task ConnectAsync()
@@ -39,6 +41,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
                 RequiredString(item, "model_id"),
                 TaskName(RequiredString(item, "task")),
                 RequiredString(item, "release_status"))).ToArray();
+            VersionLabel = $"WPF {RequiredString(hello, "engine_version")}";
             connected = true;
             PropertyChanged?.Invoke(this, new(nameof(Connected)));
             NotifyWorkflowOptions();

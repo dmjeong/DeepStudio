@@ -275,7 +275,9 @@ public partial class DatasetPage : UserControl
                     LoadBoxes(record);
                 else
                 {
-                    mask = new(imageWidth, imageHeight, Convert.FromBase64String(Text(record, "indices_b64")));
+                    var locked = record.TryGetProperty("locked_bits_b64", out var bits) ? bits.GetString() : null;
+                    mask = new(imageWidth, imageHeight, Convert.FromBase64String(Text(record, "indices_b64")),
+                        locked is null ? [] : Convert.FromBase64String(locked));
                     overlay = new(imageWidth, imageHeight, 96, 96, PixelFormats.Bgra32, null);
                     MaskOverlay.Source = overlay;
                     Render(0, 0, imageWidth, imageHeight);
@@ -335,11 +337,21 @@ public partial class DatasetPage : UserControl
             e.Handled = true;
             return;
         }
-        if (!Canvas.CaptureMouse())
-            return;
         byte id = EraseTool.IsChecked == true ? (byte)0 : checked((byte)((Label)Classes.SelectedItem).Id);
         Canvas.Focus();
-        mask.BeginStroke((int)point.X, (int)point.Y, (int)BrushRadius.Value, id);
+        if (FillTool.IsChecked == true)
+        {
+            bool changed = mask.FillConnected((int)point.X, (int)point.Y, id);
+            if (changed)
+                RenderChanges();
+            UpdateControls();
+            Note.Text = changed ? "연결된 영역의 클래스를 변경했습니다." : "변경할 픽셀이 없습니다.";
+            e.Handled = true;
+            return;
+        }
+        if (!Canvas.CaptureMouse())
+            return;
+        mask.BeginStroke((int)point.X, (int)point.Y, (int)BrushRadius.Value, id, square: BrushTip.SelectedIndex == 1);
         stroking = true;
         RenderChanges();
         e.Handled = true;
