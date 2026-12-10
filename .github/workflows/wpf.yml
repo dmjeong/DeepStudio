@@ -13,6 +13,7 @@ on:
       - "tests/test_wpf_training_options.py"
       - "tests/test_wpf_precision.py"
       - "tests/test_wpf_box_annotations.py"
+      - "tests/test_wpf_dataset_management.py"
       - "tests/test_wpf_vlm_settings.py"
       - "tests/test_wpf_migration_workflows.py"
       - "python/export/precision_job.py"
@@ -61,7 +62,7 @@ jobs:
           python -m pytest -q --timeout=180 --junitxml=wpf-engine.xml
           tests/test_studio_bridge.py tests/test_wpf_training_options.py tests/test_wpf_precision.py tests/test_worker_runtime.py
           tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
-          tests/test_wpf_box_annotations.py tests/test_wpf_vlm_settings.py tests/test_wpf_migration_workflows.py
+          tests/test_wpf_box_annotations.py tests/test_wpf_dataset_management.py tests/test_wpf_vlm_settings.py tests/test_wpf_migration_workflows.py
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build
       - name: Verify mask editing pixel geometry and undo

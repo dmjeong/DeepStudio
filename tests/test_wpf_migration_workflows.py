@@ -67,3 +67,27 @@ def test_mlflow_viewer_uses_loopback_and_closes_with_the_connection(tmp_path):
             assert reply.status == 200
     with pytest.raises(OSError):
         urlopen(url, timeout=3)
+
+
+def test_selected_region_renders_one_original_component(tmp_path):
+    import base64
+    import io
+    import numpy as np
+    from core.spatial_preview import segmentation_preview
+    from studio_bridge.inference import review_image
+    from webapp.storage import write_json
+
+    labels = np.zeros((30, 44), dtype=np.uint8)
+    labels[2:7, 3:7] = 1
+    labels[11:20, 23:28] = 1
+    original = np.full((*labels.shape, 3), 85, dtype=np.uint8)
+    regions = {}
+    preview, _ = segmentation_preview(labels, original, 2, labels=labels, details_out=regions)
+    np.savez(tmp_path / "0.npz", preview=preview, original=original, labels=labels)
+    write_json(tmp_path / "0.json", {"index": 0, "image_path": "inspection.png", "details": regions})
+    selected = review_image(tmp_path, 0, region_id=0)
+    with Image.open(io.BytesIO(base64.b64decode(selected["result_png"]))) as displayed:
+        pixels = np.array(displayed)
+        changed = np.any(pixels != original, axis=2)
+    assert changed.sum() == 45
+    assert changed[11:20, 23:28].all() and not changed[2:7, 3:7].any()

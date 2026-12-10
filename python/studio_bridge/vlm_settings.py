@@ -16,7 +16,7 @@ import threading
 from core.class_management import validate_class_name
 from vlm.data import EXTENSIONS, messages, read_rgb, save_review_sample
 from vlm.models import DEFAULT_MODEL_KEY, MODELS, read_adapter
-from vlm.setup_runtime import home as runtime_home
+from vlm.setup_runtime import healthy_runtime, home as runtime_home
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "vlm"
@@ -235,7 +235,14 @@ def run_child(context, command, *, allow_download=False):
                 context.emit("log_message", [line])
                 if line.startswith("RESULT "):
                     output["result_path"] = line[7:]
-        code = child.wait()
+        while True:
+            try:
+                code = child.wait(timeout=.2)
+                break
+            except subprocess.TimeoutExpired:
+                if context.cancelled():
+                    _stop_tree(child)
+                    return {"status": "cancelled", "output": output}
     if code:
         raise RuntimeError(f"VLM 실행이 종료되었습니다 ({code}). 위 작업 로그를 확인하세요.")
     return {"status": "completed", "output": output}
@@ -292,10 +299,25 @@ def vlm_job(context, data):
             raise ValueError("VLM 환경 준비에는 Windows x64와 NVIDIA CUDA GPU가 필요합니다.")
         if not _flag(data, "allow_download"):
             raise ValueError("VLM 환경 준비에 필요한 Python 패키지 다운로드를 허용하세요.")
-        python = _path(data, "setup_python", file=True) or Path(sys.executable).resolve()
+        supplied = _path(data, "setup_python", file=True)
+        python = supplied or _find_setup_python()
+        if python is None:
+            raise ValueError("가상환경을 만들 수 있는 Windows x64 Python 3.11 실행 파일을 선택하세요.")
         return run_child(context, [str(python), "-I", "-X", "utf8", "-u", str(SCRIPTS / "setup_runtime.py")],
                          allow_download=True)
     python = _runtime_python()
     if not python.is_absolute() or not python.is_file():
         raise ValueError("Windows NVIDIA VLM 전용 환경을 준비하거나 DVS_VLM_PYTHON 경로를 확인하세요.")
     return run_child(context, runner_command(data, python), allow_download=_flag(data, "allow_download"))
+
+
+def _find_setup_python():
+    preferred = [runtime_home() / "Scripts" / "python.exe", Path(sys.executable).with_name("python.exe")]
+    for env, parts in (("LOCALAPPDATA", ("Programs", "Python", "Python311")), ("ProgramFiles", ("Python311",))):
+        if os.environ.get(env):
+            preferred.append(Path(os.environ[env]).joinpath(*parts, "python.exe"))
+    for name in ("python3.11", "python"):
+        path = shutil.which(name)
+        if path and Path(path).parent.name.lower() != "windowsapps":
+            preferred.append(Path(path))
+    return next((candidate for candidate in dict.fromkeys(preferred) if healthy_runtime(candidate)), None)

@@ -282,6 +282,14 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         secure_result, _ = wait_for_job(call, exported["id"])
         assert secure_result["job"]["status"] == "completed", secure_result["console"]
         assert secure_result["job"]["output"]["encrypted"] and not encrypted.with_suffix(".onnx").exists()
+        for target, extras in ((clear, {}), (encrypted, {"key_path": str(key)})):
+            deployed = call("start", {"kind": "infer", "weights": str(target), "project_path": str(path),
+                                      "images": [image], "device": "cpu", "runtime": "onnxruntime",
+                                      "capture_masks": True, "threads": 1, **extras})
+            view, _ = wait_for_job(call, deployed["id"])
+            assert view["job"]["status"] == "completed", (view["job"], view["console"])
+            shown = call("inference_image", {"project_path": str(path), "run_id": deployed["id"], "index": 0})
+            assert shown["original_png"] and shown["result_png"]
         monkeypatch.syspath_prepend(str(ROOT / "python"))
         from export.model_crypto import load_package
         config, graphs = load_package(encrypted, secret)

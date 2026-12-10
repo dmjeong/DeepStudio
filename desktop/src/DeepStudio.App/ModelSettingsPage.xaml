@@ -15,6 +15,10 @@
                         <WrapPanel Margin="0,6,0,0">
                             <Button Content=".dvmodel 가져오기" Click="InstallPack" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ImportDvModel" />
+                            <Button Content="선택 팩 실행 및 관리" Click="ShowPackActions" Margin="0,0,8,0"
+                                    AutomationProperties.AutomationId="ManageSelectedDvModel" />
+                            <Button Content="보관한 팩 복원" Click="RestorePack" Margin="0,0,8,0" />
+                            <Button Content="설치용 공개 키 목록 선택" Click="ChooseTrustStore" Margin="0,0,8,0" />
                             <Button Content="모델 폴더 열기" Click="OpenModels" Margin="0,0,8,0" />
                             <Button Content="목록 새로 고침" Click="Refresh" />
                         </WrapPanel>

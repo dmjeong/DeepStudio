@@ -104,3 +104,15 @@ static void Require(bool valid, string description)
     if (!valid)
         throw new InvalidOperationException("Failed check: " + description);
 }
+
+// A concave mask is committed as one edit and respects the existing ignore label.
+var polygonInput = new byte[8 * 8];
+polygonInput[2 * 8 + 2] = 255;
+var polygon = new MaskEditing(8, 8, polygonInput);
+MaskPoint[] vertices = [new(1, 1), new(7, 1), new(7, 3), new(4, 3), new(4, 7), new(1, 7)];
+if (!polygon.FillPolygon(vertices, 2) || polygon.Pixels.Span[2 * 8 + 2] != 255 ||
+    polygon.Pixels.Span[2 * 8 + 5] != 2 || polygon.Pixels.Span[5 * 8 + 5] != 0 ||
+    polygon.Pixels.Span[5 * 8 + 2] != 2 || !polygon.Undo() ||
+    !polygon.Pixels.Span.SequenceEqual(polygonInput) || !polygon.Redo())
+    throw new InvalidOperationException("Concave polygon fill, ignore protection or polygon history failed.");
+Console.WriteLine("Polygon fill committed and restored correctly.");

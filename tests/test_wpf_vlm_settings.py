@@ -13,11 +13,11 @@ from PIL import Image
 from tests.test_studio_bridge import RemoteError, connection, wait_for_job
 
 
-def _pack(path, private_key=None):
+def _pack(path, private_key=None, version="1.2.3"):
     from model_runtime.pack_signing import signature_payload
 
     manifest = {"schema_version": 1, "model_id": "vendor.desktop", "family": "Vendor", "variant": "Tiny",
-                "pack_version": "1.2.3", "task": "segment", "runtimes": ["container"],
+                "pack_version": version, "task": "segment", "runtimes": ["container"],
                 "capabilities": ["train", "infer"], "input_size": [64, 64], "input_channels": [3],
                 "license": {"spdx": "MIT", "source": "local fixture", "revision": "test"}}
     files = {"README.ko.md": b"fixture", "model.onnx": b"dry-run asset"}
@@ -49,8 +49,10 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
     }}), encoding="utf-8")
     monkeypatch.setenv("DEEPVISION_MODEL_PACK_TRUST_STORE", str(trust))
     signed, unsigned = tmp_path / "서명 모델.dvmodel", tmp_path / "미서명 모델.dvmodel"
+    updated = tmp_path / "다음 버전 모델.dvmodel"
     _pack(signed, secret)
     _pack(unsigned)
+    _pack(updated, secret, "1.3.0")
     local_weight = tmp_path / "사용자 공급 파일.pt"
     with zipfile.ZipFile(local_weight, "w") as archive:
         archive.writestr("fixture", b"synthetic local asset format")
@@ -68,6 +70,17 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
         assert installed["job"]["output"]["signed"] is True
         rows = {row["id"]: row for row in call("model_settings")["models"]}
         assert rows["vendor.desktop"]["version"] == "1.2.3"
+        install_update, _ = wait_for_job(call, call("start", {**output, "path": str(updated)})["id"])
+        assert install_update["job"]["status"] == "completed"
+        rows = {row["id"]: row for row in call("model_settings")["models"]}
+        assert rows["vendor.desktop"]["versions"] == ["1.2.3", "1.3.0"]
+        assert rows["vendor.desktop"]["version"] == "1.3.0"
+        restored, _ = wait_for_job(call, call("start", {
+            **output, "action": "pack_activate", "model_id": "vendor.desktop", "version": "1.2.3",
+        })["id"])
+        assert restored["job"]["status"] == "completed"
+        rows = {row["id"]: row for row in call("model_settings")["models"]}
+        assert rows["vendor.desktop"]["version"] == "1.2.3"
         imported, _ = wait_for_job(call, call("start", {
             "kind": "model_settings_job", "action": "weights_import", "asset_id": asset_id, "path": str(local_weight),
         })["id"])
@@ -80,6 +93,61 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
             "kind": "model_settings_job", "action": "verify", "asset_id": asset_id,
         })["id"])
         assert checked["job"]["output"]["assets"][0]["status"] == "invalid"
+        archived, _ = wait_for_job(call, call("start", {
+            **output, "action": "pack_archive", "model_id": "vendor.desktop",
+        })["id"])
+        assert archived["job"]["status"] == "completed"
+        assert Path(archived["job"]["output"]["path"]).is_dir()
+        assert all(row["id"] != "vendor.desktop" for row in call("model_settings")["models"])
+        recovered, _ = wait_for_job(call, call("start", {
+            **output, "action": "pack_restore", "path": archived["job"]["output"]["path"],
+        })["id"])
+        assert recovered["job"]["status"] == "completed", recovered["job"]
+        rows = {row["id"]: row for row in call("model_settings")["models"]}
+        assert rows["vendor.desktop"]["version"] == "1.2.3"
+
+
+def test_model_pack_routes_project_contract_to_docker_worker(tmp_path, monkeypatch):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from core.project import ProjectManager
+    from model_runtime.pack_installer import PackInstaller
+    from studio_bridge.model_settings import model_settings_job
+    from webapp import worker
+    from webapp.storage import project_view
+
+    project = ProjectManager.create_new("팩 검사", "segment", str(tmp_path / "project"), ["부품"])
+    ProjectManager.save(project)
+    private = Ed25519PrivateKey.generate()
+    key = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    source = tmp_path / "fixture.dvmodel"
+    _pack(source, private)
+    root = tmp_path / "models"
+    monkeypatch.setenv("DEEP_STUDIO_MODEL_ROOT", str(root))
+    pack = PackInstaller(root, trusted_keys={"desktop-test": key}).install(source).path
+    intercepted = {}
+
+    def run(context, options):
+        intercepted.update(options)
+        return {"status": "completed", "output": {"result": {"metadata": "local fixture"}}}
+
+    class Context:
+        def cancelled(self):
+            return False
+
+        def emit(self, event, args):
+            assert event == "log_message"
+
+    monkeypatch.setattr(worker, "model_pack_operation", run)
+    job = {"action": "pack_run", "operation": "train", "model_id": "vendor.desktop", "project": project_view(project)}
+    result = model_settings_job(Context(), job)
+    assert result["status"] == "completed"
+    assert Path(result["output"]["work_dir"]).is_dir()
+    assert intercepted["pack_dir"] == str(pack) and intercepted["data_dir"] == project.data.root
+    assert intercepted["request"]["model"]["model_id"] == "vendor.desktop"
+    with pytest.raises(ValueError, match="제공하지 않습니다"):
+        model_settings_job(Context(), {**job, "operation": "export"})
 
 
 def test_vlm_bridge_preview_and_split_safe_sample(tmp_path):

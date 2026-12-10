@@ -59,7 +59,7 @@ public partial class DatasetPage : UserControl
         UpdateControls();
     }
 
-    internal bool IsDirty => mask?.IsDirty == true || boxEditing?.IsDirty == true || stroking || IsDrawingBox;
+    internal bool IsDirty => mask?.IsDirty == true || boxEditing?.IsDirty == true || stroking || IsDrawingBox || polygonPoints.Count != 0;
 
     internal async Task ActivateAsync()
     {
@@ -95,6 +95,11 @@ public partial class DatasetPage : UserControl
         Redo(this, new RoutedEventArgs());
         if (edited.Pixels.Span[where] != 0)
             throw new InvalidDataException("지우개 다시 적용 결과가 다릅니다.");
+        if (!edited.FillPolygon([new(12, 1), new(19, 1), new(17, 5), new(12, 5)], 1) ||
+            edited.Pixels.Span[2 * edited.Width + 14] != 1)
+            throw new InvalidDataException("다각형을 그린 뒤 원본 픽셀에 반영되지 않았습니다.");
+        RenderChanges();
+        UpdateControls();
 
         var expected = edited.Pixels.ToArray();
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");
@@ -181,6 +186,7 @@ public partial class DatasetPage : UserControl
                 source.Clear();
                 ClearMask();
                 ConfigureTools(Text(list, "task"));
+                UpdateOrphans(list.GetProperty("orphan_masks"), split);
                 Array.Clear(colors);
                 colors[255] = 0x74808080;
                 Classes.ItemsSource = list.GetProperty("classes").EnumerateArray().Select(row =>
@@ -236,6 +242,13 @@ public partial class DatasetPage : UserControl
             photo.EndInit();
             imageWidth = photo.PixelWidth;
             imageHeight = photo.PixelHeight;
+            loadedImage = image;
+            Canvas.Width = imageWidth;
+            Canvas.Height = imageHeight;
+            ImageSource.Source = photo;
+            ImageName.Text = Path.GetFileNameWithoutExtension(image.Path);
+            SetImageClassLabel(image);
+            FitToViewport();
             if (datasetTask == "segment" || IsBoxTask)
             {
                 var record = await workspace.RequestAsync(IsBoxTask ? "boxes_open" : "mask_open",
@@ -253,17 +266,12 @@ public partial class DatasetPage : UserControl
                     Render(0, 0, imageWidth, imageHeight);
                 }
             }
-            loadedImage = image;
-            Canvas.Width = imageWidth;
-            Canvas.Height = imageHeight;
-            ImageSource.Source = photo;
-            SetImageClassLabel(image);
-            FitToViewport();
             Note.Text = $"{image.Name} · {imageWidth} × {imageHeight} px";
         }
         catch (Exception error)
         {
-            ClearMask();
+            if (loadedImage is null)
+                ClearMask();
             Note.Text = error.Message;
         }
         finally { SetLoading(false); }
@@ -271,7 +279,7 @@ public partial class DatasetPage : UserControl
 
     private async Task SaveMaskAsync()
     {
-        if (workspace is null || loadedImage is null || mask is null || loading || stroking || WorkspaceBusy() || !mask.IsDirty)
+        if (workspace is null || loadedImage is null || mask is null || loading || stroking || WorkspaceBusy() || polygonPoints.Count != 0 || !mask.IsDirty)
             return;
         SetLoading(true);
         try
@@ -306,6 +314,12 @@ public partial class DatasetPage : UserControl
         var point = e.GetPosition(Canvas);
         if (point.X < 0 || point.Y < 0 || point.X >= mask.Width || point.Y >= mask.Height)
             return;
+        if (PolygonTool.IsChecked == true)
+        {
+            AddPolygonPoint(point, e.ClickCount);
+            e.Handled = true;
+            return;
+        }
         if (!Canvas.CaptureMouse())
             return;
         byte id = EraseTool.IsChecked == true ? (byte)0 : checked((byte)((Label)Classes.SelectedItem).Id);
@@ -321,6 +335,11 @@ public partial class DatasetPage : UserControl
         if (IsBoxTask)
         {
             ContinueBox(e);
+            return;
+        }
+        if (polygonPoints.Count != 0)
+        {
+            PreviewPolygon(e.GetPosition(Canvas));
             return;
         }
         if (!stroking || mask is null)
@@ -386,6 +405,7 @@ public partial class DatasetPage : UserControl
     private void ClearMask()
     {
         mask = null;
+        ClearPolygon();
         ClearBoxes();
         loadedImage = null;
         imageWidth = imageHeight = 0;
@@ -409,7 +429,7 @@ public partial class DatasetPage : UserControl
     {
         if (UndoButton is null)
             return;
-        bool ready = !loading && !WorkspaceBusy() && !stroking && !IsDrawingBox;
+        bool ready = !loading && !WorkspaceBusy() && !stroking && !IsDrawingBox && polygonPoints.Count == 0;
         UndoButton.IsEnabled = ready && (mask?.CanUndo == true || boxEditing?.CanUndo == true);
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
@@ -418,6 +438,9 @@ public partial class DatasetPage : UserControl
         ChangeImageClassButton.IsEnabled = ready && loadedImage is not null && (datasetTask == "classify" ||
             datasetTask == "anomaly" && loadedSplit == "test");
         UpdateBoxControls(ready);
+        UpdateDatasetManagementControls(ready);
+        FinishPolygonButton.IsEnabled = !loading && !WorkspaceBusy() && polygonPoints.Count >= 3;
+        Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox && polygonPoints.Count == 0;
     }
 
     private void Undo(object sender, RoutedEventArgs e)
@@ -442,6 +465,21 @@ public partial class DatasetPage : UserControl
     {
         if (loading || stroking)
             return;
+        if (polygonPoints.Count != 0 && e.Key is Key.Escape or Key.Back or Key.Enter)
+        {
+            if (e.Key == Key.Escape)
+                ClearPolygon();
+            else if (e.Key == Key.Back)
+            {
+                polygonPoints.RemoveAt(polygonPoints.Count - 1);
+                PreviewPolygon(null);
+            }
+            else
+                FinishPolygon();
+            UpdateControls();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && IsBoxTask)
         {
             CancelBox();

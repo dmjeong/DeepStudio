@@ -10,6 +10,7 @@ namespace DeepStudio.App;
 
 public partial class ReviewPage : UserControl
 {
+    private sealed record Region(int Index, string Name);
     private sealed record Row(int Index, string File, string Source, string Decision, double? Score, double? Milliseconds);
     private sealed record Saved(string Id, string Time, int Count)
     {
@@ -17,7 +18,7 @@ public partial class ReviewPage : UserControl
     }
 
     private Workspace? workspace;
-    private string attachedProject = "", modelPath = "", cropPath = "", runId = "";
+    private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
     private bool archived, populating;
     private int offset, count, pageRevision, imageRevision;
     private const int PerPage = 60;
@@ -33,7 +34,7 @@ public partial class ReviewPage : UserControl
         if (attachedProject != workspace.ProjectPath)
         {
             attachedProject = workspace.ProjectPath;
-            modelPath = cropPath = runId = "";
+            modelPath = keyPath = cropPath = runId = "";
             archived = false;
             pageRevision++;
             imageRevision++;
@@ -46,9 +47,19 @@ public partial class ReviewPage : UserControl
 
     private void ChooseModel(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.onnx;*.json|모든 파일|*.*" };
+        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.onnx;*.json;*.dvsenc|모든 파일|*.*" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
             Model.Text = modelPath = picker.FileName;
+    }
+
+    private void ChooseKey(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "암호 키 (*.key)|*.key" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            keyPath = picker.FileName;
+            Note.Text = "암호 키를 선택했습니다.";
+        }
     }
 
     private void SelectCrop(object sender, RoutedEventArgs e)
@@ -80,12 +91,16 @@ public partial class ReviewPage : UserControl
                 throw new InvalidOperationException("프로젝트와 사용할 모델을 선택하세요.");
             if (!int.TryParse(Threads.Text, CultureInfo.InvariantCulture, out int threads) || threads is < 1 or > 512)
                 throw new ArgumentException("CPU 스레드 수는 1~512 사이입니다.");
+            bool encrypted = Model.Text.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase);
+            if (encrypted && !File.Exists(keyPath))
+                throw new InvalidOperationException("암호화 모델에 대응하는 키 파일을 선택하세요.");
             var job = await workspace.RunWorkspaceJobAsync(new
             {
                 kind = "infer", project_path = attachedProject, weights = Model.Text, images,
                 runtime = Runtime.SelectedValue, threads, device = "cpu", gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
-                segment_review = new { min_area = 1, min_score = 0 },
+                key_path = encrypted ? keyPath : null, capture_masks = true,
+                segment_review = new { min_area = 1, min_score = 0, capture_masks = true },
             }, "이미지 추론 중");
             archived = false;
             runId = job.Id;
@@ -196,8 +211,13 @@ public partial class ReviewPage : UserControl
 
     private async void ShowRow(object sender, SelectionChangedEventArgs e) { if (!populating) await LoadImageAsync(); }
     private async void RefreshImage(object sender, RoutedEventArgs e) => await LoadImageAsync();
+    private async void SelectRegion(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating && Regions.SelectedItem is Region region)
+            await LoadImageAsync(region.Index);
+    }
 
-    private async Task LoadImageAsync()
+    private async Task LoadImageAsync(int regionId = -2)
     {
         int revision = ++imageRevision;
         Original.Source = Result.Source = null;
@@ -209,11 +229,26 @@ public partial class ReviewPage : UserControl
             var image = await workspace.RequestAsync("inference_image", new
             {
                 project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
+                region_id = regionId >= 0 ? regionId : (int?)null,
             });
             if (revision != imageRevision)
                 return;
             Original.Source = Decode(Text(image, "original_png"));
             Result.Source = Decode(Text(image, "result_png"));
+            if (regionId == -2)
+            {
+                populating = true;
+                try
+                {
+                    var regions = image.GetProperty("regions").EnumerateArray()
+                        .Select((item, index) => new Region(index, $"{Text(item, "name")} · {item.GetProperty("area_px").GetInt32():N0} px")).ToArray();
+                    Regions.DisplayMemberPath = "Name";
+                    Regions.ItemsSource = new[] { new Region(-1, "전체 분할 결과") }.Concat(regions).ToArray();
+                    Regions.SelectedIndex = 0;
+                    Regions.Visibility = regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                }
+                finally { populating = false; }
+            }
             var evaluation = image.GetProperty("evaluation");
             Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
                 ? string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))

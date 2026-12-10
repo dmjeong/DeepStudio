@@ -95,6 +95,10 @@ class StudioBridge:
             "mask_open": self.mask_open,
             "boxes_open": self.boxes_open,
             "boxes_save": self.boxes_save,
+            "dataset_class_add": lambda data: self.dataset_management("dataset_class_add", data),
+            "dataset_class_delete_preview": lambda data: self.dataset_management("dataset_class_delete_preview", data),
+            "dataset_image_rename": lambda data: self.dataset_management("dataset_image_rename", data),
+            "dataset_relink_mask": lambda data: self.dataset_management("dataset_relink_mask", data),
             "model_settings": lambda data: model_settings(self, data),
             "vlm_settings": lambda data: vlm_settings(self, data),
             "vlm_preview": lambda data: vlm_preview(self, data),
@@ -182,6 +186,14 @@ class StudioBridge:
         from gui.core.model_registry import ModelRegistry
         registry = ModelRegistry.builtin()
         return {"models": [item.to_dict() for item in registry.list(surface="desktop")]}
+
+    def dataset_management(self, command, data):
+        from .dataset_management import dispatch
+
+        self.manager.require_idle("dataset_edit", {})
+        with exclusive_file(self.manager.root / "compute.lock"):
+            project = self._load_project(data.get("project_path"), data.get("project_digest"))
+            return dispatch(project, command, data)
 
     def project_create(self, data):
         path = _path(data.get("path"), "프로젝트 폴더")
@@ -312,7 +324,7 @@ class StudioBridge:
         from .inference import review_image
 
         _, source = self._inference_source(data)
-        return review_image(source, data.get("index"), cam=bool(data.get("cam")))
+        return review_image(source, data.get("index"), cam=bool(data.get("cam")), region_id=data.get("region_id"))
 
     def generation_info(self, data):
         from gen.project_generation import ProjectGenerationStore, class_options
@@ -363,6 +375,8 @@ class StudioBridge:
             payload["images"] = [_path(image, "추론 이미지") for image in images]
             if len(set(payload["images"])) != len(images):
                 raise ValueError("중복 없는 추론 이미지를 선택하세요.")
+            if payload.get("key_path"):
+                payload["key_path"] = _path(payload["key_path"], "암호 키", ".key")
             if "crop_mode" in payload:
                 from core.inference_region import read_input_region
 

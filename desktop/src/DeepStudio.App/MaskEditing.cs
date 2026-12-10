@@ -12,6 +12,8 @@ internal readonly record struct MaskRect(int X, int Y, int Width, int Height)
     }
 }
 
+internal readonly record struct MaskPoint(double X, double Y);
+
 internal sealed class MaskEditing
 {
     private const byte Ignore = 255;
@@ -101,6 +103,47 @@ internal sealed class MaskEditing
             stroke.LastX = px;
             stroke.LastY = py;
         }
+    }
+
+    internal bool FillPolygon(IReadOnlyList<MaskPoint> vertices, byte classId)
+    {
+        if (active is not null)
+            throw new InvalidOperationException("End or cancel the previous stroke first.");
+        if (vertices.Count is < 3 or > 4096 || vertices.Any(point =>
+                !double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+                point.X < 0 || point.Y < 0 || point.X > Width || point.Y > Height))
+            throw new ArgumentException("The polygon needs 3–4096 vertices inside the image.", nameof(vertices));
+
+        active = new Stroke(classId, revision, [], 0, 0);
+        DirtyRegion = null;
+        var intersections = new double[vertices.Count];
+        int firstRow = Math.Clamp((int)Math.Ceiling(vertices.Min(point => point.Y) - .5), 0, Height);
+        int afterLastRow = Math.Clamp((int)Math.Ceiling(vertices.Max(point => point.Y) - .5), 0, Height);
+        for (int row = firstRow; row < afterLastRow; row++)
+        {
+            int count = 0;
+            double center = row + .5;
+            for (int index = 0; index < vertices.Count; index++)
+            {
+                var a = vertices[index];
+                var b = vertices[(index + 1) % vertices.Count];
+                if ((a.Y > center) == (b.Y > center))
+                    continue;
+                intersections[count++] = a.X + (center - a.Y) * (b.X - a.X) / (b.Y - a.Y);
+            }
+            Array.Sort(intersections, 0, count);
+            // Pair crossings in scan order, retaining holes and concave edges.
+            for (int index = 0; index + 1 < count; index += 2)
+            {
+                int left = Math.Clamp((int)Math.Ceiling(intersections[index] - .5), 0, Width);
+                int right = Math.Clamp((int)Math.Ceiling(intersections[index + 1] - .5) - 1, -1, Width - 1);
+                Paint(active, row, left, right);
+            }
+        }
+        var dirty = DirtyRegion;
+        bool result = EndStroke();
+        DirtyRegion = dirty;
+        return result;
     }
 
     internal bool EndStroke()

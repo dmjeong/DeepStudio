@@ -247,9 +247,6 @@ class _Runner:
         self.cfg = cfg
         self.names = cfg.get("output_names") or [cfg["output_name"]]
         model_dir = Path(config_path).parent
-        if graph_data is not None and backend != "openvino":
-            raise ValueError("In-memory graphs require the OpenVINO benchmark backend")
-
         def graph(name):
             return graph_data[name] if graph_data is not None else model_dir / name
 
@@ -282,12 +279,14 @@ class _Runner:
         if profile_dir is not None:
             options.enable_profiling = True
             options.profile_file_prefix = str(profile_dir / "model")
-        self.session = ort.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
+        self.session = ort.InferenceSession(model if isinstance(model, bytes) else str(model), options,
+                                            providers=["CPUExecutionProvider"])
         if cfg["backend"] == "sam2":
             if profile_dir is not None:
                 options.profile_file_prefix = str(profile_dir / "decoder")
-            self.decoder = ort.InferenceSession(str(model_dir / self.decoder_cfg["file"]), options,
-                                                providers=["CPUExecutionProvider"])
+            decoder_source = graph(self.decoder_cfg["file"])
+            self.decoder = ort.InferenceSession(decoder_source if isinstance(decoder_source, bytes) else str(decoder_source),
+                                                options, providers=["CPUExecutionProvider"])
             self.decoder_input_names = [item.name for item in self.decoder.get_inputs()]
         self.detail = f"ONNX Runtime {ort.__version__} · CPUExecutionProvider · 그래프 최적화 {settings['graph_optimization_level']}"
         compute_precision = cfg.get("export", {}).get("compute_precision", "float32")
@@ -314,14 +313,14 @@ class _Runner:
             raise ValueError("ONNX 출력에 NaN/Inf가 있습니다.")
         return outputs
 
-    def predict(self, path):
+    def predict(self, path, *, decoded=None):
         cfg = self.cfg
         task = cfg["task"]
         if task == "detect":
             from export.detection_quantization import DetectionInputs, _predict
             return _predict(cfg, self, DetectionInputs(cfg, path))
 
-        image = _read_image(path)
+        image = _read_image(path) if decoded is None else decoded
         prep = cfg["preprocessing"]
         if self.decoder is not None:
             return self._sam2_prediction(image)

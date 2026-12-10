@@ -10,7 +10,8 @@ namespace DeepStudio.App;
 
 public partial class ModelSettingsPage : UserControl
 {
-    private sealed record ModelRow(string Task, string Name, string Runtime, string Operations, string Version);
+    private sealed record ModelRow(string Id, string Task, string Name, string Runtime, string Operations,
+        string Version, string[] Versions, string[] Capabilities);
     private sealed record WeightRow(string Id, string Name, string Status, string Source, string Path, string Detail);
 
     private Workspace? workspace;
@@ -38,12 +39,16 @@ public partial class ModelSettingsPage : UserControl
         {
             var result = await workspace.RequestAsync("model_settings");
             var previous = (WeightRows.SelectedItem as WeightRow)?.Id;
-            ModelRows.ItemsSource = result.GetProperty("models").EnumerateArray().Select(row => new ModelRow(
-                DisplayTask(Field(row, "task")), Field(row, "name"),
-                row.GetProperty("built_in").GetBoolean() ? "내장" : "Docker",
-                string.Join(" · ", row.GetProperty("capabilities").EnumerateArray().Select(value => value.GetString())
-                    .Where(value => value is "train" or "fit" or "infer" or "export_onnx").Select(DisplayOperation)),
-                Field(row, "version"))).ToArray();
+            ModelRows.ItemsSource = result.GetProperty("models").EnumerateArray().Select(row =>
+            {
+                var capabilities = row.GetProperty("capabilities").EnumerateArray()
+                    .Select(value => value.GetString() ?? "").ToArray();
+                return new ModelRow(Field(row, "id"), DisplayTask(Field(row, "task")), Field(row, "name"),
+                    row.GetProperty("built_in").GetBoolean() ? "내장" : "Docker",
+                    string.Join(" · ", capabilities.Where(value => value is "train" or "fit" or "infer" or "export_onnx")
+                        .Select(DisplayOperation)), Field(row, "version"),
+                    row.GetProperty("versions").EnumerateArray().Select(value => value.GetString() ?? "").ToArray(), capabilities);
+            }).ToArray();
             modelRoot = Field(result, "model_root");
             weightRoot = Field(result, "weights_root");
             ModelRootLabel.Text = modelRoot;
@@ -85,7 +90,7 @@ public partial class ModelSettingsPage : UserControl
         try
         {
             var result = await workspace.RunWorkspaceJobAsync(
-                new { kind = "model_settings_job", action = "pack_install", path = pick.FileName },
+                new { kind = "model_settings_job", action = "pack_install", path = pick.FileName, trust_store = trustStore },
                 "모델 팩 검증 및 설치 중");
             message = $"{Field(result.Output, "id")} {Field(result.Output, "version")} 설치 완료";
             CatalogChanged?.Invoke(this, EventArgs.Empty);

@@ -309,6 +309,12 @@ class InferenceOperations:
             from core.spatial_preview import segmentation_labels
             region = original_np[box[1]:box[3], box[0]:box[2]] if crop else original_np
             labels = segmentation_labels(pred_mask, region.shape[1], region.shape[0])
+            if review and review.get("capture_masks"):
+                self._current_label_map = np.zeros(original_np.shape[:2], dtype=labels.dtype)
+                if crop:
+                    self._current_label_map[box[1]:box[3], box[0]:box[2]] = labels
+                else:
+                    self._current_label_map[:] = labels
             regions = {}
             base_preview, counts = segmentation_preview(pred_mask, region, self.model.num_classes,
                                                         class_names=self.class_names or (), details_out=regions)
@@ -554,10 +560,16 @@ class InferenceOperations:
         height, width = original.shape[:2]
         review = getattr(self, "segment_review", None)
         labels = segmentation_labels(mask, width, height)
-        preview, counts = segmentation_preview(mask, original, 2, labels=labels, tint_background=review is None)
+        regions = {}
+        capture = review and review.get("capture_masks")
+        if capture:
+            self._current_label_map = labels
+        preview, counts = segmentation_preview(mask, original, 2, labels=labels, tint_background=review is None,
+                                               details_out=regions if capture else None)
         prediction = InferenceResult(image_path, "ok", "segment", "세그멘테이션", "#A78BFA",
                                      details={"num_classes": 2, "pixel_counts": counts,
                                               "class_names": list(self.class_names),
+                                              **regions,
                                               "sam2": {**info, "model_id": self._sam2_model_id},
                                               "runtime": "pytorch", "device": str(self._infer_device)})
         if review is not None:
@@ -653,7 +665,7 @@ class InferenceEngine(InferenceOperations):
             self._onnx_runtime = None
         self._heatmap_cache = None
         self._current_preview_rgb = None
-        self._original_preview_rgb = None
+        self._original_preview_rgb = self._current_label_map = None
         self.info = ""
         from dataset.center_crop import validate_center_crop
         self._saved_center_crop = validate_center_crop(
@@ -731,7 +743,7 @@ class InferenceEngine(InferenceOperations):
         started = time.perf_counter()
         self._stage_timings = {}
         self._heatmap_cache = self._current_preview_rgb = None
-        self._original_preview_rgb = None
+        self._original_preview_rgb = self._current_label_map = None
         self.info = ""
         try:
             self.prepare()

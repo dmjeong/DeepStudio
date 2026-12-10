@@ -63,8 +63,11 @@
                     </ComboBox>
                     <StackPanel x:Name="MaskTools" Visibility="Collapsed">
                         <TextBlock Text="도구" Style="{StaticResource FieldLabel}" />
-                        <RadioButton x:Name="BrushTool" GroupName="MaskTool" Content="브러시" IsChecked="True" Margin="0,0,0,6" />
-                        <RadioButton x:Name="EraseTool" GroupName="MaskTool" Content="지우개" />
+                        <RadioButton x:Name="BrushTool" GroupName="MaskTool" Content="브러시" IsChecked="True" Checked="MaskToolChanged" Margin="0,0,0,6" />
+                        <RadioButton x:Name="EraseTool" GroupName="MaskTool" Content="지우개" Checked="MaskToolChanged" />
+                        <RadioButton x:Name="PolygonTool" GroupName="MaskTool" Content="다각형" Checked="MaskToolChanged" Margin="0,6,0,0" />
+                        <Button x:Name="FinishPolygonButton" Content="다각형 닫기" Click="ClosePolygon"
+                                IsEnabled="False" Margin="0,5,0,0" AutomationProperties.AutomationId="CloseMaskPolygon" />
                         <TextBlock Text="브러시 반경 (px)" Style="{StaticResource FieldLabel}" />
                         <Slider x:Name="BrushRadius" Minimum="1" Maximum="100" Value="7" IsSnapToTickEnabled="True" TickFrequency="1"
                                 AutomationProperties.Name="브러시 반경" />
@@ -106,6 +109,25 @@
                     <Button x:Name="RedoButton" Content="다시 적용" Click="Redo" IsEnabled="False" />
                     <Button x:Name="SaveButton" Content="정답 저장" Click="Save" Style="{StaticResource PrimaryButton}" IsEnabled="False"
                             Margin="0,8,0,0" AutomationProperties.AutomationId="SaveMask" />
+                    <Expander x:Name="DatasetManagement" Header="데이터셋 관리" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="원본 이름 (확장자 제외)" Style="{StaticResource FieldLabel}" />
+                            <TextBox x:Name="ImageName" AutomationProperties.Name="새 이미지 파일명" />
+                            <Button x:Name="RenameImageButton" Content="원본과 정답 이름 변경" Click="RenameImage" Margin="0,6,0,0" />
+                            <StackPanel x:Name="OrphanPanel" Visibility="Collapsed">
+                                <TextBlock Text="연결되지 않은 마스크" Style="{StaticResource FieldLabel}" />
+                                <ComboBox x:Name="OrphanMasks" DisplayMemberPath="Name" AutomationProperties.Name="연결할 마스크" />
+                                <Button x:Name="RelinkMaskButton" Content="선택 영상에 연결" Click="RelinkMask" Margin="0,6,0,0" />
+                            </StackPanel>
+                            <StackPanel x:Name="ClassManagement">
+                                <TextBlock Text="클래스 관리" Style="{StaticResource FieldLabel}" />
+                                <TextBox x:Name="NewClassName" AutomationProperties.Name="새 클래스 이름" />
+                                <Button x:Name="AddClassButton" Content="클래스 추가" Click="AddClass" Margin="0,6,0,0" />
+                                <Button x:Name="RenameClassButton" Content="선택 클래스 이름 변경" Click="RenameClass" Margin="0,6,0,0" />
+                                <Button x:Name="DeleteClassButton" Content="선택 클래스 삭제" Click="DeleteClass" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

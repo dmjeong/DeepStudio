@@ -608,11 +608,20 @@ def infer(context, payload):
     from core.inference_timing import batch_stage_summary
     from core.inference_review import source_class
     device = get_device_manager().get_device(payload.get("device", "cpu"))
-    engine = load_inference_engine(payload["weights"], device=device, gradcam=payload.get("gradcam", True),
-                                   input_region=payload.get("input_region"), runtime=payload.get("runtime", "auto"),
-                                   threads=payload.get("threads", max(1, min(4, os.cpu_count() or 1))),
-                                   # 데스크톱 추론만 보내는 분할 결함 분석·SAM2 자동 분할 설정. 웹 요청에는 없다.
-                                   segment_review=payload.get("segment_review"), sam2=payload.get("sam2"))
+    if Path(payload["weights"]).suffix.lower() in {".onnx", ".json", ".dvsenc"}:
+        from core.deployed_inference import DeployedInference
+
+        if device.type != "cpu":
+            raise ValueError("이 데스크톱 ONNX 실행기는 CPU를 사용합니다.")
+        engine = DeployedInference(payload["weights"], key_path=payload.get("key_path"),
+                                   runtime=payload.get("runtime", "auto"), threads=payload.get("threads", 4),
+                                   input_region=payload.get("input_region"))
+    else:
+        engine = load_inference_engine(payload["weights"], device=device, gradcam=payload.get("gradcam", True),
+                                       input_region=payload.get("input_region"), runtime=payload.get("runtime", "auto"),
+                                       threads=payload.get("threads", max(1, min(4, os.cpu_count() or 1))),
+                                       # 데스크톱 추론만 보내는 분할 결함 분석·SAM2 자동 분할 설정. 웹 요청에는 없다.
+                                       segment_review=payload.get("segment_review"), sam2=payload.get("sam2"))
     from core.segmentation_evaluation import project_snapshot
     engine._evaluation_project = project_snapshot(payload.get("project"))
     if callable(getattr(engine, "prepare", None)):
@@ -645,6 +654,9 @@ def infer(context, payload):
                     with Image.open(path) as source:
                         original = display_rgb(np.array(source.convert("RGB") if source.mode == "P" else source))
                 arrays["original"] = original
+            label_map = getattr(engine, "_current_label_map", None)
+            if payload.get("capture_masks") and label_map is not None:
+                arrays["labels"] = label_map
             cache = engine._heatmap_cache
             if cache is not None:
                 if cache.get("image_path", path) != path:
@@ -845,7 +857,10 @@ def delete_class(context, payload):
         raise ValueError("미리보기 이후 데이터 변경. 클래스 삭제 내용을 다시 확인 필요")
     if context.cancelled():
         return {"status": "cancelled"}
-    archive = ClassManager.delete(project, payload["class_name"], preview=preview)
+    keep_drawings = payload.get("keep_drawings", False)
+    if type(keep_drawings) is not bool:
+        raise ValueError("그리기 기록 보존 여부에는 true 또는 false를 지정하세요.")
+    archive = ClassManager.delete(project, payload["class_name"], preview=preview, keep_drawings=keep_drawings)
     return {"status": "completed", "output": {"archive": archive}}
 
 

@@ -24,6 +24,7 @@
                 <TextBox x:Name="Threads" Text="4" Width="44" AutomationProperties.Name="CPU 스레드"/>
                 <CheckBox x:Name="Cam" Content="열지도" Margin="10,0" VerticalAlignment="Center" Click="RefreshImage"/>
                 <CheckBox x:Name="Full" Content="원본 전체" Margin="4,0" VerticalAlignment="Center"/>
+                <Button Content="암호 키" Click="ChooseKey" Margin="6,0"/>
                 <Button Content="크롭 JSON" Click="SelectCrop" Margin="6,0"/>
             </WrapPanel>
         </StackPanel>
@@ -54,6 +55,8 @@
         </DockPanel>
         <StackPanel Grid.Row="4" Margin="0,4,0,0">
             <TextBlock x:Name="Note" MaxHeight="48" Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="ReviewStatus"/>
+            <ComboBox x:Name="Regions" Width="235" HorizontalAlignment="Left" SelectionChanged="SelectRegion"
+                      Visibility="Collapsed" AutomationProperties.Name="검출된 개별 분할 영역"/>
             <TextBlock x:Name="Metrics" MaxHeight="40" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>
         </StackPanel>
     </Grid>

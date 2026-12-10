@@ -76,6 +76,19 @@ def _installed_pack(model_id):
     return path
 
 
+def _signed_record(target, model_id):
+    metadata_file = target / "installed.json"
+    hash_file = target / "pack.sha256"
+    if any(path.is_symlink() or not path.is_file() for path in (metadata_file, hash_file)):
+        raise ValueError("팩 설치 기록의 경로를 확인하세요.")
+    metadata = read_json(metadata_file)
+    checksum = hash_file.read_text(encoding="ascii").strip()
+    if (metadata.get("signed") is not True or metadata.get("model_id") != model_id
+            or metadata.get("pack_version") != target.name or metadata.get("content_hash") != checksum):
+        raise ValueError("이 팩의 서명 설치 기록을 검증할 수 없습니다.")
+    return checksum
+
+
 def _activate_pack(model_id, version):
     from model_runtime.pack_installer import PACK_VERSION_RE
 
@@ -85,15 +98,7 @@ def _activate_pack(model_id, version):
     target = selected.parent / version
     if target.is_symlink() or not target.is_dir():
         raise ValueError("해당 버전이 설치되어 있지 않습니다.")
-    metadata_file = target / "installed.json"
-    hash_file = target / "pack.sha256"
-    if metadata_file.is_symlink() or hash_file.is_symlink():
-        raise ValueError("팩 설치 기록의 경로를 확인하세요.")
-    metadata = read_json(metadata_file)
-    checksum = hash_file.read_text(encoding="ascii").strip()
-    if (metadata.get("signed") is not True or metadata.get("model_id") != model_id
-            or metadata.get("pack_version") != version or metadata.get("content_hash") != checksum):
-        raise ValueError("이 팩의 서명 설치 기록을 검증할 수 없습니다.")
+    checksum = _signed_record(target, model_id)
     candidate = ModelRegistry.builtin().load_installed_pack(target)
     if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
         raise ValueError("선택한 버전은 Docker 팩이 아닙니다.")
@@ -114,13 +119,54 @@ def _archive_pack(model_id):
     return target
 
 
+def _restore_archived_pack(raw):
+    from model_runtime.pack_installer import PACK_VERSION_RE
+
+    root = default_installed_model_root()
+    parent = root.parent / (root.name + "-archive")
+    if not isinstance(raw, str) or not Path(raw).is_absolute():
+        raise ValueError("보관한 모델 팩 폴더의 전체 경로를 선택하세요.")
+    archive = Path(raw)
+    if parent.is_symlink() or archive.is_symlink() or archive.resolve().parent != parent.resolve():
+        raise ValueError("모델 보관 폴더에서 보관한 팩을 선택하세요.")
+    archive = archive.resolve(strict=True)
+    current = archive / "current.json"
+    if current.is_symlink():
+        raise ValueError("보관본의 버전 기록을 확인하세요.")
+    pointer = read_json(current)
+    model_id, version = pointer.get("model_id"), pointer.get("pack_version")
+    if (not isinstance(model_id, str) or not MODEL_ID_RE.fullmatch(model_id)
+            or not isinstance(version, str) or not PACK_VERSION_RE.fullmatch(version)
+            or not archive.name.startswith(model_id + "-")):
+        raise ValueError("보관본의 모델과 버전 기록을 확인하세요.")
+    selected = archive / version
+    if selected.is_symlink() or not selected.is_dir():
+        raise ValueError("보관한 모델의 활성 버전이 누락되었습니다.")
+    checksum = _signed_record(selected, model_id)
+    candidate = ModelRegistry.builtin().load_installed_pack(selected)
+    if candidate.model_id != model_id or "container" not in candidate.runtimes:
+        raise ValueError("보관본의 모델 팩 계약이 다릅니다.")
+    target = root / model_id
+    if target.exists() or target.is_symlink():
+        raise FileExistsError("같은 ID의 팩이 설치되어 있습니다. 먼저 보관하세요.")
+    root.mkdir(parents=True, exist_ok=True)
+    # Refresh the pointer before moving the directory. If the move fails, its
+    # archive is still well formed and the next attempt can safely retry.
+    write_json(current, {"model_id": model_id, "pack_version": version,
+                         "path": str(target / version), "content_hash": checksum})
+    archive.rename(target)
+    return target
+
+
 def _run_pack(context, data):
     from webapp.worker import model_pack_operation
 
     operation = data.get("operation")
     if operation not in {"train", "infer", "export"}:
         raise ValueError("모델 팩 작업을 선택하세요.")
-    pack = _installed_pack(data.get("model_id"))
+    model_id = data.get("model_id")
+    pack = _installed_pack(model_id)
+    _signed_record(pack, model_id)
     spec = ModelRegistry.builtin().load_installed_pack(pack)
     capability = "export_onnx" if operation == "export" else operation
     if capability not in spec.capabilities:
@@ -170,7 +216,8 @@ def model_settings_job(context, data):
         candidate = ModelRegistry.builtin().load_pack(source)
         if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
             raise ValueError("추가 모델은 Docker 모델 팩이어야 합니다.")
-        package = PackInstaller(default_installed_model_root()).install(source)
+        trust_store = _source_path({"path": data["trust_store"]}, ".json") if data.get("trust_store") else None
+        package = PackInstaller(default_installed_model_root(), trust_store=trust_store).install(source)
         context.emit("log_message", [f"모델 팩 설치 · {package.model_id} {package.pack_version}"])
         return {"status": "completed", "output": {
             "id": package.model_id, "version": package.pack_version, "path": str(package.path), "signed": package.signed,
@@ -180,6 +227,9 @@ def model_settings_job(context, data):
         return {"status": "completed", "output": {"path": str(path)}}
     if action == "pack_archive":
         path = _archive_pack(data.get("model_id"))
+        return {"status": "completed", "output": {"path": str(path)}}
+    if action == "pack_restore":
+        path = _restore_archived_pack(data.get("path"))
         return {"status": "completed", "output": {"path": str(path)}}
     if action == "pack_run":
         return _run_pack(context, data)

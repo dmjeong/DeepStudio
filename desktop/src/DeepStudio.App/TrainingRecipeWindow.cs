@@ -1,0 +1,208 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace DeepStudio.App;
+
+internal sealed class TrainingRecipeWindow : Window
+{
+    private sealed record Field(string Key, Control Input, JsonValueKind Kind, string Group);
+    private readonly StackPanel form = new();
+    private readonly TextBlock validation = new() { Margin = new Thickness(0, 8, 0, 4) };
+    private readonly List<Field> fields = [];
+    private readonly JsonElement defaults;
+    private readonly JsonElement capabilities;
+    private readonly IReadOnlyDictionary<string, object?> changes;
+    internal Dictionary<string, object?> Values { get; private set; } = [];
+
+    internal TrainingRecipeWindow(JsonElement defaults, JsonElement capabilities, IReadOnlyDictionary<string, object?> changes,
+                                  string task, string model, bool patches)
+    {
+        this.defaults = defaults;
+        this.capabilities = capabilities;
+        this.changes = changes;
+        Title = "DeepStudio · 학습 상세 설정";
+        Width = 610; Height = 720; MinHeight = 440;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var root = new DockPanel { Margin = new Thickness(16) };
+        var footer = new StackPanel();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(new Button { Content = "취소", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) });
+        var apply = new Button { Content = "적용", IsDefault = true };
+        apply.Click += Accept;
+        buttons.Children.Add(apply);
+        footer.Children.Add(validation); footer.Children.Add(buttons);
+        DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
+        root.Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Content = root;
+
+        Header("학습 레시피");
+        Choices("optimizer", "옵티마이저", "adamw", "adam", "sgd");
+        Choices("scheduler", "스케줄러", "cosine", "step", "none");
+        Add("learning_rate", "기준 학습률"); Add("weight_decay", "Weight decay");
+        Add("warmup_epochs", "워밍업 에폭"); Add("early_stop_patience", "조기 종료 대기 에폭");
+        if (task == "classify")
+        {
+            Choices("selection_metric", "Best 기준", "engine_default", "accuracy", "f1_macro", "val_loss");
+            Add("label_smoothing", "라벨 스무딩");
+        }
+        if (task is "classify" or "segment")
+            Choices("class_weights", "클래스 가중치", "none", "balanced", "sqrt");
+        if (task == "segment")
+            Choices("segmentation_loss", "분할 손실", "ce_dice", "ce");
+        if (model == "mask2former_swin_small") Add("mask2former_num_queries", "Mask2Former 마스크 후보 수");
+        Add("freeze_backbone", "백본 고정"); Add("backbone_lr_mult", "백본 학습률 배수");
+
+        if (capabilities.TryGetProperty("augmentation", out var supported) && supported.GetArrayLength() > 0)
+        {
+            Header("데이터 증강");
+            var labels = new Dictionary<string, string>
+            {
+                ["horizontal_flip"] = "좌우 반전 확률", ["vertical_flip"] = "상하 반전 확률",
+                ["rotation"] = "회전 각도", ["color_jitter"] = "색상 변화", ["mixup_alpha"] = "MixUp α", ["mosaic"] = "Mosaic",
+            };
+            foreach (var item in supported.EnumerateArray())
+                if (item.GetString() is string key && labels.TryGetValue(key, out var display))
+                    Add(key, display, "augmentation");
+        }
+        if (patches && Capable("patch_training"))
+        {
+            Header("패치 학습");
+            Add("patches_per_image", "이미지당 패치 수 (0 = 자동)"); Add("patch_scale", "패치 해상도 배율");
+        }
+        if (Capable("small_object_coverage")) Add("small_object_coverage", "작은 객체 보강");
+        if (Capable("detection_foreground_supervision")) Add("detection_foreground_supervision", "전경 학습 보강");
+        if (Capable("distillation"))
+        {
+            Header("증류");
+            Add("distillation_alpha", "교사 손실 비중"); Add("distillation_temperature", "온도");
+        }
+        if (Capable("layer_debug"))
+        {
+            Header("레이어 관찰");
+            Add("layer_debug_enabled", "레이어 관찰 사용"); Add("layer_debug_patterns", "관찰 레이어 패턴");
+            Add("layer_debug_batches", "관찰할 배치 수");
+        }
+        if (model.StartsWith("patchcore_", StringComparison.Ordinal))
+        {
+            Header("PatchCore");
+            Choices("patchcore_weight_source", "가중치 소스", "imagenet", "backbone", "patchcore");
+            Add("patchcore_weights", "로컬 가중치", picker: true);
+            Add("patchcore_append", "메모리 뱅크 이어서 추가");
+            Add("patchcore_sampling_ratio", "코어셋 비율"); Add("patchcore_n_neighbors", "이웃 수");
+            Add("patchcore_max_candidates", "후보 수 한도"); Add("patchcore_max_memory_bank", "메모리 뱅크 한도");
+            Add("patchcore_seed", "시드"); Add("patchcore_augmentation_views", "정상 증강 반복");
+            Add("patchcore_crop_enabled", "중앙 판정 영역 사용"); Add("patchcore_crop_width", "판정 영역 가로");
+            Add("patchcore_crop_height", "판정 영역 세로");
+        }
+    }
+
+    private bool Capable(string key) => capabilities.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private void Header(string title) => form.Children.Add(new TextBlock { Text = title, FontSize = 16,
+        FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4) });
+
+    private JsonElement Value(string key, string group)
+    {
+        object? overrideValue = null;
+        if (group.Length == 0)
+            changes.TryGetValue(key, out overrideValue);
+        else if (changes.TryGetValue(group, out var entries) && entries is Dictionary<string, object?> values)
+            values.TryGetValue(key, out overrideValue);
+        if (overrideValue is not null) return JsonSerializer.SerializeToElement(overrideValue);
+        var parent = group.Length == 0 ? defaults : defaults.GetProperty(group);
+        return parent.TryGetProperty(key, out var item) ? item : default;
+    }
+
+    private void Choices(string key, string label, params string[] choices)
+    {
+        var value = Value(key, "");
+        if (value.ValueKind != JsonValueKind.String) return;
+        string current = value.GetString() ?? "";
+        var combo = new ComboBox { ItemsSource = choices.Contains(current) ? choices : choices.Append(current).ToArray(),
+            SelectedItem = current };
+        AddRow(key, label, combo, value.ValueKind, "");
+    }
+
+    private void Add(string key, string label, string group = "", bool picker = false)
+    {
+        var value = Value(key, group);
+        if (value.ValueKind == JsonValueKind.Undefined) return;
+        if (value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            AddRow(key, label, new CheckBox { IsChecked = value.GetBoolean(), VerticalAlignment = VerticalAlignment.Center },
+                value.ValueKind, group);
+            return;
+        }
+        var text = new TextBox { Text = value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.GetRawText() };
+        AddRow(key, label, text, value.ValueKind, group, picker);
+    }
+
+    private void AddRow(string key, string label, Control control, JsonValueKind kind, string group, bool picker = false)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+        var caption = new TextBlock { Text = label, Width = 190, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(caption, Dock.Left); row.Children.Add(caption);
+        System.Windows.Automation.AutomationProperties.SetName(control, label);
+        if (picker && control is TextBox text)
+        {
+            var button = new Button { Content = "파일 선택" };
+            button.Click += (_, _) => { var dialog = new OpenFileDialog(); if (dialog.ShowDialog(this) == true) text.Text = dialog.FileName; };
+            DockPanel.SetDock(button, Dock.Right); row.Children.Add(button);
+        }
+        row.Children.Add(control); form.Children.Add(row);
+        fields.Add(new(key, control, kind, group));
+    }
+
+    private void Accept(object sender, RoutedEventArgs e)
+    {
+        var values = new Dictionary<string, object?>();
+        foreach (var field in fields)
+        {
+            object? value;
+            bool valid = true;
+            switch (field.Input)
+            {
+                case CheckBox check: value = check.IsChecked == true; break;
+                case ComboBox combo: value = combo.SelectedItem; break;
+                case TextBox text when field.Kind == JsonValueKind.Number:
+                    var initial = field.Group.Length == 0 ? defaults.GetProperty(field.Key) : defaults.GetProperty(field.Group).GetProperty(field.Key);
+                    if (initial.TryGetInt32(out _) && !initial.GetRawText().Contains('.'))
+                    {
+                        valid = int.TryParse(text.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int integer);
+                        value = integer;
+                    }
+                    else
+                    {
+                        valid = double.TryParse(text.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && double.IsFinite(number);
+                        value = number;
+                    }
+                    break;
+                case TextBox text:
+                    value = text.Text.Trim();
+                    if (field.Key == "patchcore_weights" && (string)value != "")
+                        valid = Path.IsPathFullyQualified((string)value) && File.Exists((string)value);
+                    break;
+                default: value = null; valid = false; break;
+            }
+            if (!valid)
+            {
+                validation.Text = $"{System.Windows.Automation.AutomationProperties.GetName(field.Input)} 값을 확인하세요.";
+                return;
+            }
+            if (field.Group.Length == 0)
+                values[field.Key] = value;
+            else
+            {
+                if (!values.TryGetValue(field.Group, out var list))
+                    values[field.Group] = list = new Dictionary<string, object?>();
+                ((Dictionary<string, object?>)list!)[field.Key] = value;
+            }
+        }
+        Values = values;
+        DialogResult = true;
+    }
+}

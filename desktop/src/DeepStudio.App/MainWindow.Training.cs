@@ -13,6 +13,8 @@ public partial class MainWindow
     private string trainingProject = "";
     private bool updatingTraining;
     private int trainingRevision;
+    private JsonElement recipeDefaults;
+    private Dictionary<string, object?> recipeOverrides = [];
 
     internal async Task VerifyTrainingFormAsync()
     {
@@ -51,6 +53,8 @@ public partial class MainWindow
             }
 
             var defaults = data.GetProperty("defaults");
+            recipeDefaults = defaults;
+            recipeOverrides = [];
             TrainingMode.ItemsSource = data.GetProperty("modes").EnumerateArray()
                 .Select(item => new ModeOption(Get(item, "id"), Get(item, "label"), Get(item, "help"),
                     item.GetProperty("requires_checkpoint").GetBoolean(), MissingAsset(item), item.GetProperty("capabilities"))).ToArray();
@@ -135,6 +139,17 @@ public partial class MainWindow
         if (PatchTraining.IsChecked == true)
             OriginalSize.IsChecked = false;
         ApplyMode();
+    }
+
+    private void OpenRecipe(object sender, RoutedEventArgs e)
+    {
+        if (recipeDefaults.ValueKind != JsonValueKind.Object ||
+            TrainingModel.SelectedItem is not ModelOption model || TrainingMode.SelectedItem is not ModeOption mode)
+            return;
+        var window = new TrainingRecipeWindow(recipeDefaults, mode.Capabilities, recipeOverrides,
+            workspace.DatasetTask, model.Id, PatchTraining.IsChecked == true) { Owner = this };
+        if (window.ShowDialog() == true)
+            recipeOverrides = window.Values;
     }
 
     private void ChooseCheckpoint(object sender, RoutedEventArgs e) => ChooseWeight(CheckpointInput);

@@ -119,14 +119,14 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var options = new
+        var options = new Dictionary<string, object?>(recipeOverrides)
         {
-            model_id = model.Id, training_mode = mode.Id, epochs, batch_size = batch, input_size = size,
-            in_channels = inputChannels, device, use_amp = device != "cpu" && AmpInput.IsChecked == true,
-            pretrained_weights = mode.RequiresCheckpoint ? CheckpointInput.Text.Trim() : "",
-            teacher_checkpoint = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
-            original_size_training = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
-            patch_training = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
+            ["model_id"] = model.Id, ["training_mode"] = mode.Id, ["epochs"] = epochs, ["batch_size"] = batch, ["input_size"] = size,
+            ["in_channels"] = inputChannels, ["device"] = device, ["use_amp"] = device != "cpu" && AmpInput.IsChecked == true,
+            ["pretrained_weights"] = mode.RequiresCheckpoint ? CheckpointInput.Text.Trim() : "",
+            ["teacher_checkpoint"] = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
+            ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
+            ["patch_training"] = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
         };
         await workspace.TrainModelAsync(model.Name, options);
     }
