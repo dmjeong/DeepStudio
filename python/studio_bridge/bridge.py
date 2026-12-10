@@ -1,0 +1,380 @@
+"""Headless WPF service. Frame payloads are UTF-8 JSON objects.
+
+The existing JobManager owns job state and the worker owns model operations.
+A start receipt is written before launching anything so a disconnected client
+can retransmit the same request ID without running the operation twice.
+"""
+
+from __future__ import annotations
+
+from contextlib import suppress
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import traceback
+import uuid
+
+from model_runtime.worker_protocol import Frame, WorkerProtocolError, response_request_id
+from webapp.jobs import JobManager, TERMINAL
+from webapp.locking import exclusive_file
+from webapp.storage import digest, json_value, project_view, read_json, restore_project, write_json
+from webapp.worker import OPERATIONS
+from core.project import ProjectManager
+from core.version import APP_VERSION
+
+
+PROTOCOL_VERSION = 1
+CANCEL_TIMEOUT = 30
+TRAIN_OPTION_TYPES = {
+    "model_id": str,
+    "training_mode": str,
+    "device": str,
+    "epochs": int,
+    "batch_size": int,
+    "input_size": int,
+    "in_channels": int,
+    "use_amp": bool,
+    "pretrained_weights": str,
+}
+
+
+class BridgeError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def _object(data):
+    if not isinstance(data, dict):
+        raise ValueError("JSON 객체를 지정하세요.")
+    return data
+
+
+def _path(value, label, suffix=None):
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise ValueError(f"{label}의 절대 경로를 지정하세요.")
+    path = Path(value)
+    if suffix and path.suffix.lower() != suffix:
+        raise ValueError(f"{label} 확장자는 {suffix}여야 합니다.")
+    # Canonicalize cross-process project identities, including existing links.
+    return str(path.resolve())
+
+
+def _number(value, label, minimum, maximum=None):
+    if type(value) is not int or value < minimum or (maximum is not None and value > maximum):
+        raise ValueError(f"{label}의 정수 범위가 올바르지 않습니다.")
+    return value
+
+
+def _project(project):
+    return {"project": project_view(project), "project_digest": project._saved_digest}
+
+
+def _error(request_id, code, message):
+    # Deployment/model failures may contain a huge diagnostics block.
+    return Frame({"type": "error", "request_id": request_id, "status": "error",
+                  "code": code, "message": str(message)[:6000]})
+
+
+class StudioBridge:
+    def __init__(self, state_dir):
+        self.manager = JobManager(state_dir)
+        self.receipts = Path(state_dir) / "bridge-requests"
+        self.closed = False
+        self.cancel_timer = None
+        self.commands = {
+            "hello": self.hello,
+            "catalog": self.catalog,
+            "project_create": self.project_create,
+            "project_open": self.project_open,
+            "key_create": self.key_create,
+            "start": self.start,
+            "read": self.read,
+            "list": self.list_jobs,
+            "cancel": self.cancel,
+            "shutdown": self.shutdown,
+        }
+
+    def serve(self, source, sink):
+        while not self.closed:
+            try:
+                request = Frame.read(source)
+                if request is None:
+                    break
+                response = self.dispatch(request)
+                try:
+                    raw = response.encode()
+                except WorkerProtocolError:
+                    raw = _error(response_request_id(request), "response_too_large",
+                                 "응답이 DVW1 프레임 한도를 넘었습니다.").encode()
+                sink.write(raw)
+                sink.flush()
+            except WorkerProtocolError as exc:
+                print(f"DeepStudio DVW1: {exc}", file=sys.stderr, flush=True)
+                return 2
+            except BrokenPipeError:
+                break
+        return 0
+
+    def dispatch(self, request):
+        request_id = response_request_id(request)
+        if len(request_id) > 128:
+            # Use a short error without echoing back unbounded input.
+            raise WorkerProtocolError("request_id exceeds 128 characters")
+        command = request.header["type"]
+        try:
+            handler = self.commands.get(command)
+            if handler is None:
+                raise BridgeError("unsupported_command", f"지원하지 않는 명령: {command}")
+            if request.payload:
+                def invalid_constant(value):
+                    raise ValueError(f"JSON 숫자 형식 오류: {value}")
+
+                payload = _object(json.loads(request.payload.decode("utf-8"), parse_constant=invalid_constant))
+            else:
+                payload = {}
+            if command == "start":
+                payload = dict(payload)
+                kind = request.header.get("kind", payload.get("kind"))
+                if "kind" in payload and payload["kind"] != kind:
+                    raise ValueError("작업 형식이 프레임과 요청 내용에서 다릅니다.")
+                payload["kind"] = kind
+                result = handler(payload, request_id)
+            else:
+                result = handler(payload)
+            response = json.dumps(json_value(result), ensure_ascii=False, allow_nan=False).encode("utf-8")
+            return Frame({"type": "response", "request_id": request_id, "status": "ok"}, response)
+        except BridgeError as exc:
+            return _error(request_id, exc.code, exc)
+        except FileExistsError as exc:
+            return _error(request_id, "already_exists", exc)
+        except FileNotFoundError as exc:
+            return _error(request_id, "not_found", exc)
+        except (ValueError, TypeError, KeyError) as exc:
+            return _error(request_id, "invalid_request", exc)
+        except (OSError, RuntimeError) as exc:
+            return _error(request_id, "operation_failed", exc)
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
+            return _error(request_id, "internal_error", exc)
+
+    def hello(self, data):
+        requested_version = data.get("protocol_version", PROTOCOL_VERSION)
+        if type(requested_version) is not int or requested_version != PROTOCOL_VERSION:
+            raise BridgeError("incompatible_version", f"지원 프로토콜 버전: {PROTOCOL_VERSION}")
+        return {"protocol": "DVW1", "protocol_version": PROTOCOL_VERSION, "engine_version": APP_VERSION,
+                "commands": sorted(self.commands), "operations": sorted(OPERATIONS)}
+
+    def catalog(self, data):
+        from gui.core.model_registry import ModelRegistry
+        registry = ModelRegistry.builtin()
+        return {"models": [item.to_dict() for item in registry.list(surface="desktop")]}
+
+    def project_create(self, data):
+        path = _path(data.get("path"), "프로젝트 폴더")
+        names = data.get("class_names", [])
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise ValueError("클래스 이름 목록을 지정하세요.")
+        project = ProjectManager.create_new(data["name"], data["task"], path, names)
+        ProjectManager.save(project)
+        return _project(project)
+
+    def project_open(self, data):
+        return _project(ProjectManager.load(_path(data.get("path"), "프로젝트", ".dvproj")))
+
+    def key_create(self, data):
+        from export.model_crypto import create_key
+        path = _path(data.get("path"), "암호 키", ".key")
+        create_key(path)
+        return {"path": path, "created": True}
+
+    def _prepare(self, kind, data):
+        payload = dict(data)
+        payload.pop("kind", None)
+        path = payload.pop("project_path", None)
+        submitted = _object(payload.pop("project", {}))
+        if path or submitted or kind == "train":
+            path = _path(path or submitted.get("filepath"), "프로젝트", ".dvproj")
+            project = ProjectManager.load(path)
+            client_digest = payload.get("project_digest")
+            if client_digest is not None and client_digest != project._saved_digest:
+                raise BridgeError("project_conflict", "프로젝트가 변경됐습니다. 다시 열어 주세요.")
+            if kind == "train":
+                options = _object(payload.pop("options", {}))
+                for key, value in options.items():
+                    kind_of_option = TRAIN_OPTION_TYPES.get(key)
+                    if kind_of_option is None or type(value) is not kind_of_option:
+                        raise ValueError(f"지원하지 않는 학습 설정 또는 형식 오류: {key}")
+                    if kind_of_option is int:
+                        _number(value, key, 1)
+                    target = project.model if key in ("model_id", "pretrained_weights") else project.training
+                    setattr(target, key, value)
+                payload.update(persist_project=False, class_report=True, bridge_merge=True)
+            payload.update(project=project_view(project), project_digest=project._saved_digest)
+        elif kind in ("infer", "export"):
+            payload["project"] = {}
+        if "threads" in payload:
+            _number(payload["threads"], "스레드", 1, 512)
+        if kind == "infer":
+            images = payload.get("images")
+            if not isinstance(images, list) or not images:
+                raise ValueError("추론 이미지가 1장 이상 필요합니다.")
+            payload["images"] = [_path(image, "추론 이미지") for image in images]
+        if kind in ("infer", "export"):
+            payload["weights"] = _path(payload.get("weights"), "모델 또는 체크포인트")
+        if kind == "export":
+            suffix = ".dvsenc" if payload.get("encryption_key_path") else ".onnx"
+            payload["output"] = _path(payload.get("output"), "내보내기 파일", suffix)
+            if payload.get("encryption_key_path"):
+                payload["encryption_key_path"] = _path(payload["encryption_key_path"], "암호 키", ".key")
+        return payload
+
+    def start(self, data, request_id):
+        kind = data.get("kind")
+        if not isinstance(kind, str) or kind not in OPERATIONS:
+            raise ValueError(f"지원하지 않는 작업: {kind}")
+        encoded = json.dumps(data, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        payload_hash = hashlib.sha256(encoded).hexdigest()
+        request_key = hashlib.sha256(request_id.encode("utf-8")).hexdigest()
+        receipt = self.receipts / f"{request_key}.json"
+        with exclusive_file(receipt.with_suffix(".lock"), "같은 요청 처리 중입니다. 같은 요청 ID로 다시 조회하세요."):
+            if receipt.exists():
+                previous = read_json(receipt)
+                if previous["payload_hash"] != payload_hash:
+                    raise BridgeError("request_conflict", "같은 요청 ID에 서로 다른 작업 내용이 들어왔습니다.")
+                try:
+                    return self.manager.read(previous["id"])["job"]
+                except FileNotFoundError:
+                    return {**previous["fallback"], "id": previous["id"], "kind": kind}
+            # Check invalid inputs / busy before recording an accepted operation.
+            payload = self._prepare(kind, data)
+            self.manager.require_idle(kind, payload)
+            job_id = uuid.uuid4().hex
+            reservation = {"id": job_id, "payload_hash": payload_hash,
+                           "fallback": {"status": "interrupted", "error": "작업 시작 기록이 중단됐습니다."}}
+            write_json(receipt, reservation)
+            try:
+                return self.manager.start(kind, payload, job_id=job_id)
+            except (OSError, ValueError, RuntimeError) as exc:
+                reservation["fallback"] = {"status": "failed", "error": str(exc)}
+                write_json(receipt, reservation)
+                raise
+
+    def _verify_artifacts(self, job):
+        if job["status"] != "completed":
+            return
+        output = job.get("output", {})
+        if job["kind"] == "train":
+            runs = output.get("runs", [])
+            paths = [run["checkpoint_path"] for run in runs if run.get("checkpoint_path")]
+        elif job["kind"] == "export":
+            paths = [output.get("output_path")]
+            if not output.get("encrypted"):
+                paths.append(output.get("config_path"))
+        else:
+            return
+        if not paths or any(not path or not Path(path).is_file() for path in paths):
+            job.update(status="failed", error="작업 완료 기록의 필수 모델 파일을 찾을 수 없습니다.")
+
+    def _merge_project_run(self, view, directory):
+        job = view["job"]
+        if job["kind"] != "train" or job["status"] not in TERMINAL:
+            return
+        result_file = directory / "project_result.json"
+        if not result_file.is_file():
+            return
+        try:
+            request = read_json(directory / "request.json")["payload"]
+            if not request.get("bridge_merge"):
+                return
+            target = request["project"]["filepath"]
+            original = ProjectManager.load(target)
+            if any(run.config_snapshot.get("job_id") == job["id"] for run in original.runs):
+                view["project_digest"] = original._saved_digest
+                return
+            trained = restore_project(read_json(result_file))
+            new_runs = [run for run in trained.runs if run.config_snapshot.get("job_id") == job["id"]]
+            if not new_runs:
+                return
+            if original._saved_digest != request["project_digest"]:
+                raise RuntimeError("외부 변경 감지. 작업 폴더의 project_result.json에 결과를 보존했습니다.")
+            # ProjectManager uses the load digest again under its save lock.
+            original.runs.extend(new_runs)
+            original.data.class_names = trained.data.class_names
+            original.data.num_classes = trained.data.num_classes
+            submitted = restore_project(request["project"])
+            original.model, original.training = submitted.model, submitted.training
+            ProjectManager.save(original, target)
+            view["project_digest"] = original._saved_digest
+        except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
+            job["project_error"] = str(exc)
+
+    def read(self, data):
+        job_id = data["job_id"]
+        offset = _number(data.get("offset", 0), "로그 읽기 위치", 0)
+        view = self.manager.read(job_id, offset)
+        directory = self.manager.directory(job_id)
+        self._verify_artifacts(view["job"])
+        self._merge_project_run(view, directory)
+        result_dir = directory / "results"
+        if result_dir.is_dir():
+            view["result_dir"] = str(result_dir)
+        return view
+
+    def list_jobs(self, data):
+        path = data.get("project_path")
+        if path:
+            path = _path(path, "프로젝트", ".dvproj")
+        limit = _number(data.get("limit", 30), "작업 최대 표시 수", 1, 1000)
+        return {"jobs": self.manager.list(path, limit), "warnings": self.manager.warnings}
+
+    def _force_cancel(self, job_id):
+        import psutil
+        with self.manager.lock:
+            process = self.manager.process
+            if self.manager.active_id != job_id or process is None or process.poll() is not None:
+                return
+            try:
+                parent = psutil.Process(process.pid)
+                processes = parent.children(recursive=True) + [parent]
+            except psutil.NoSuchProcess:
+                return
+            result = self.manager.directory(job_id) / "result.json"
+            if not result.exists():
+                write_json(result, {"status": "cancelled", "error": "",
+                                    "note": "중지 요청 후 응답이 없어 계산 프로세스를 종료했습니다."})
+            for item in processes:
+                with suppress(psutil.NoSuchProcess):
+                    item.kill()
+        psutil.wait_procs(processes, timeout=5)
+
+    def cancel(self, data):
+        job_id = data["job_id"]
+        job = self.manager.cancel(job_id)
+        if self.manager.active_id == job_id:
+            if self.cancel_timer is None or self.cancel_timer.args != (job_id,):
+                if self.cancel_timer is not None:
+                    self.cancel_timer.cancel()
+                self.cancel_timer = threading.Timer(CANCEL_TIMEOUT, self._force_cancel, (job_id,))
+                self.cancel_timer.daemon = True
+                self.cancel_timer.start()
+        return job
+
+    def shutdown(self, data):
+        self.closed = True
+        return {"closing": True}
+
+    def close(self):
+        job_id = self.manager.active_id
+        if job_id:
+            with suppress(FileNotFoundError):
+                self.cancel({"job_id": job_id})
+            if self.manager.monitor is not None:
+                self.manager.monitor.join(timeout=CANCEL_TIMEOUT + 2)
+            self._force_cancel(job_id)
+        if self.cancel_timer is not None:
+            self.cancel_timer.cancel()
+        self.manager.close()

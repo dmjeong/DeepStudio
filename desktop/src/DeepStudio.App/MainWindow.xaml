@@ -1,0 +1,72 @@
+<Window x:Class="DeepStudio.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeepStudio" Width="1296" Height="820" MinWidth="840" MinHeight="620"
+        WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="56" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="35" />
+        </Grid.RowDefinitions>
+        <Border Background="{StaticResource ShellBackground}" Padding="18,0">
+            <DockPanel LastChildFill="False">
+                <TextBlock Text="DeepStudio" VerticalAlignment="Center" Foreground="White" FontSize="21" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding ProjectName}" Margin="24,0" VerticalAlignment="Center" Foreground="#DBE4EB" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ConnectionStatus}" VerticalAlignment="Center" Foreground="#C4D8DE"
+                           AutomationProperties.AutomationId="EngineStatus" />
+            </DockPanel>
+        </Border>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="194" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="#E7ECF0" BorderBrush="{StaticResource Divider}" BorderThickness="0,0,1,0" Padding="12">
+                <ListBox x:Name="Navigation" SelectedIndex="0" SelectionChanged="Navigate" Background="Transparent"
+                         BorderThickness="0" AutomationProperties.Name="작업 메뉴">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="10,9" />
+                            <Setter Property="Margin" Value="0,2" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBoxItem Content="프로젝트" AutomationProperties.AutomationId="NavProject" />
+                    <ListBoxItem Content="모델 카탈로그" AutomationProperties.AutomationId="NavModels" />
+                </ListBox>
+            </Border>
+            <Grid Grid.Column="1" Margin="20">
+                <Border x:Name="ProjectPage" Style="{StaticResource Panel}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel MaxWidth="690" HorizontalAlignment="Left">
+                            <TextBlock Text="프로젝트" Style="{StaticResource Heading}" />
+                            <Button Content="프로젝트 열기" Click="OpenProject" HorizontalAlignment="Left"
+                                    IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="OpenProject" />
+                            <TextBlock Margin="0,8,0,0" Text="{Binding ProjectPath}" Foreground="{StaticResource TextSecondary}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <Border x:Name="ModelsPage" Style="{StaticResource Panel}" Visibility="Collapsed">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="모델 카탈로그" Style="{StaticResource Heading}" />
+                        <DataGrid ItemsSource="{Binding Models}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  RowBackground="White" AlternatingRowBackground="White"
+                                  AutomationProperties.AutomationId="ModelCatalog">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="모델 ID" Binding="{Binding Id}" Width="2*" />
+                                <DataGridTextColumn Header="Task" Binding="{Binding Task}" Width="*" />
+                                <DataGridTextColumn Header="카탈로그 상태" Binding="{Binding ReleaseStatus}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+        <Border Grid.Row="2" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource Divider}"
+                BorderThickness="0,1,0,0" Padding="16,0">
+            <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="OperationStatus" ToolTip="{Binding Status}" />
+        </Border>
+    </Grid>
+</Window>

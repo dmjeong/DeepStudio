@@ -94,10 +94,12 @@ class JobManager:
         with exclusive_file(self.root / "compute.lock"):
             pass
 
-    def start(self, kind, payload):
+    def start(self, kind, payload, *, job_id=None):
         with self.lock:
             self.require_idle(kind, payload)
-            job_id = uuid.uuid4().hex
+            job_id = uuid.uuid4().hex if job_id is None else job_id
+            if not isinstance(job_id, str) or len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
+                raise ValueError("작업 ID 형식 오류")
             directory = self.root / job_id
             directory.mkdir(parents=True)
             import psutil

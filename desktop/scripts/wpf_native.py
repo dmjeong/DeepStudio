@@ -1,0 +1,77 @@
+"""Prepare the existing VS2017-compatible C++ and C# SDKs for WPF smoke testing."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+GENERATOR = "Visual Studio 18 2026"
+
+
+def run(args):
+    subprocess.run([str(arg) for arg in args], cwd=ROOT, check=True)
+
+
+def ensure_toolset():
+    install = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer"
+    query = [str(install / "vswhere.exe"), "-latest", "-products", "*",
+             "-version", "[18.0,19.0)", "-property", "installationPath"]
+    vs_root = subprocess.check_output(query, text=True).strip()
+    if not vs_root:
+        raise RuntimeError("Visual Studio 2026 is required for the native SDK smoke.")
+    if not list((Path(vs_root) / "VC/Tools/MSVC").glob("14.16*")):
+        installer = subprocess.run([str(install / "vs_installer.exe"), "modify",
+                                    "--installPath", vs_root, "--add",
+                                    "Microsoft.VisualStudio.Component.VC.v141.x86.x64",
+                                    "--quiet", "--norestart"], cwd=ROOT)
+        if installer.returncode not in (0, 3010):
+            raise RuntimeError(f"The v141 toolset installer returned {installer.returncode}.")
+
+
+def prepare_native(output):
+    ensure_toolset()
+    output.mkdir(parents=True, exist_ok=True)
+    ort = output / "ort"
+    run([sys.executable, "example/cpp/prepare_onnxruntime_sdk.py", "--platform", "win-x64", ort])
+
+    wheels = output / "wheels"
+    run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--no-deps",
+         "--dest", wheels, "openvino==2025.4.0"])
+    wheel, = wheels.glob("openvino-*.whl")
+    kit = output / "openvino"
+    run([sys.executable, "tools/stage_segmentation_openvino_kit.py", "--wheel", wheel,
+         "--ort-sdk", ort, "--out", kit])
+    build = output / "segmenter-build"
+    run(["cmake", "-S", "example/cpp/segmentation", "-B", build,
+         "-G", GENERATOR, "-A", "x64", "-T", "v141", f"-DOPENVINO_ROOT={kit}"])
+    run(["cmake", "--build", build, "--config", "Release", "--target", "seg_infer", "--parallel", "2"])
+    shutil.copy2(build / "Release/seg_infer.exe", kit / "bin")
+
+    opencv = output / "opencv.exe"
+    url = "https://github.com/opencv/opencv/releases/download/4.12.0/opencv-4.12.0-windows.exe"
+    run(["curl.exe", "--fail", "--location", "--retry", "3", url, "-o", opencv])
+    run(["7z", "x", opencv, f"-o{output}", "opencv/build/*", "-y"])
+    opencv_sdk = output / "opencv/build/x64/vc16"
+    sdk_build = output / "sdk-build"
+    run(["cmake", "-S", "desktop/tests/DeepStudio.Deployment.Smoke", "-B", sdk_build,
+         "-G", GENERATOR, "-A", "x64", f"-DOpenCV_DIR={opencv_sdk / 'lib'}",
+         f"-DONNXRUNTIME_ROOT={ort}", "-DVISION_BUILD_DEMO=OFF", "-DBUILD_TESTING=OFF"])
+    run(["cmake", "--build", sdk_build, "--config", "Release", "--target", "vision_runtime", "--parallel", "2"])
+    native = output / "sdk-native"
+    native.mkdir(exist_ok=True)
+    for path in (sdk_build / "runtime/Release/vision_runtime.dll", ort / "lib/onnxruntime.dll",
+                 opencv_sdk / "bin/opencv_world4120.dll"):
+        shutil.copy2(path, native)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if os.name != "nt":
+        parser.error("Run this command on a Windows x64 machine.")
+    prepare_native(args.output.resolve())

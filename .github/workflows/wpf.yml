@@ -1,0 +1,100 @@
+name: WPF desktop verification
+
+on:
+  push:
+    branches: [wpf]
+  pull_request:
+    branches: [wpf, main]
+    paths:
+      - "desktop/**"
+      - "python/studio_bridge/**"
+      - "webapp/**"
+      - "tests/test_studio_bridge.py"
+      - ".github/workflows/wpf.yml"
+  workflow_dispatch:
+    inputs:
+      segmentation_e2e:
+        description: "Run the WPF segmentation training, inference and encrypted export smoke test"
+        type: boolean
+        default: false
+      native_sdk:
+        description: "Also load the WPF segmentation export with the v141 C++ example and C# SDK"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wpf-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  QT_QPA_PLATFORM: offscreen
+  HF_HUB_OFFLINE: "1"
+
+jobs:
+  windows-wpf:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: desktop/global.json
+      - name: Install CPU engine dependencies
+        run: |
+          python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install pytest pytest-timeout numpy scipy pillow psutil matplotlib onnx onnxruntime==1.29.0 opencv-python-headless cryptography shapely PySide6-Essentials
+      - name: Verify the Python bridge and unchanged segmentation engine
+        run: >
+          python -m pytest -q --timeout=180 --junitxml=wpf-engine.xml
+          tests/test_studio_bridge.py tests/test_worker_runtime.py
+          tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
+      - name: Build Windows x64 Release
+        run: python desktop/scripts/wpf.py build
+      - name: Run C# bridge smoke across real Python process boundary
+        working-directory: desktop
+        env:
+          DEEPSTUDIO_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: dotnet run --project tests/DeepStudio.EngineClient.Smoke -c Release -- "$env:DEEPSTUDIO_TEST_PYTHON" "$env:GITHUB_WORKSPACE"
+      - name: Publish self-contained Windows x64 application
+        run: python desktop/scripts/wpf.py publish --output "$env:RUNNER_TEMP/wpf-publish"
+      - name: Start published WPF application and connect to Python
+        run: >
+          python desktop/scripts/wpf.py smoke
+          --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
+          --log wpf-smoke.log
+      - name: Train, infer and export an encrypted model from WPF
+        if: inputs.segmentation_e2e == true && inputs.native_sdk != true
+        run: >
+          python desktop/scripts/wpf.py smoke-e2e
+          --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
+          --log wpf-segmentation-smoke.log
+      - name: Build existing v141 OpenVINO example and C# SDK native runtime
+        if: inputs.native_sdk == true
+        run: python desktop/scripts/wpf_native.py --output "$env:RUNNER_TEMP/wpf-native"
+      - name: Validate WPF export using both shipped SDK loaders
+        if: inputs.native_sdk == true
+        run: >
+          python desktop/scripts/wpf.py smoke-e2e
+          --exe "$env:RUNNER_TEMP/wpf-publish/DeepStudio.App.exe"
+          --log wpf-segmentation-smoke.log
+          --native-kit "$env:RUNNER_TEMP/wpf-native"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wpf-windows-test-results
+          path: |
+            wpf-engine.xml
+            wpf-smoke.log
+            wpf-segmentation-smoke.log
+          retention-days: 7

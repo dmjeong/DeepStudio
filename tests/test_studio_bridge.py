@@ -1,0 +1,248 @@
+from contextlib import contextmanager
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+import numpy as np
+from PIL import Image
+import pytest
+
+from model_runtime.worker_protocol import Frame, request_frame
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
+
+
+class RemoteError(Exception):
+    def __init__(self, header):
+        self.code = header["code"]
+        super().__init__(header["message"])
+
+
+@contextmanager
+def connection(state):
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "python"), PYTHONDONTWRITEBYTECODE="1",
+               HF_HUB_OFFLINE="1", QT_QPA_PLATFORM="offscreen")
+    with (state.parent / "bridge-stderr.log").open("ab") as diagnostic:
+        child = subprocess.Popen([sys.executable, "-u", "-m", "studio_bridge", "--state-dir", str(state)],
+                                 cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic)
+        try:
+            def call(command, data=None, *, request_id=None):
+                request = request_frame(request_id or uuid.uuid4().hex, command,
+                                        payload=json.dumps(data or {}, ensure_ascii=False).encode("utf-8"))
+                child.stdin.write(request.encode())
+                child.stdin.flush()
+                reply = Frame.read(child.stdout)
+                assert reply is not None, (state.parent / "bridge-stderr.log").read_text(encoding="utf-8")
+                assert reply.header["request_id"] == request.header["request_id"]
+                if reply.header["type"] == "error":
+                    raise RemoteError(reply.header)
+                assert reply.header["status"] == "ok"
+                return json.loads(reply.payload)
+
+            yield call
+            assert call("shutdown") == {"closing": True}
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=40)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+        assert child.returncode == 0
+
+
+def wait_for_job(call, job_id):
+    events, offset = [], 0
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        result = call("read", {"job_id": job_id, "offset": offset})
+        events.extend(result["events"])
+        offset = result["offset"]
+        if result["job"]["status"] in TERMINAL and len(result["events"]) < 250:
+            return result, events
+        time.sleep(0.05)
+    pytest.fail(f"worker did not terminate: {job_id}")
+
+
+def read_saved_job(job_dir):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
+        if job["status"] in TERMINAL:
+            return job
+        time.sleep(0.05)
+    pytest.fail(f"worker did not terminate: {job_dir.name}")
+
+
+def make_dataset(data, count=2):
+    for split in ("train", "val"):
+        for index in range(count):
+            image = np.full((48, 64, 3), 90, np.uint8)
+            target = np.zeros((48, 64), np.uint8)
+            y = 8 + 4 * index
+            image[y:y + 4, 9:40] = 210
+            target[y:y + 4, 9:40] = 1
+            Image.fromarray(image).save(data / "images" / split / f"원본 {index}.png")
+            Image.fromarray(target).save(data / "masks" / split / f"원본 {index}.png")
+
+
+def test_handshake_and_catalog(tmp_path):
+    with connection(tmp_path / "state") as call:
+        hello = call("hello", {"protocol_version": 1})
+        assert hello["protocol"] == "DVW1" and hello["protocol_version"] == 1
+        assert {"start", "read", "cancel", "key_create", "project_open"} <= set(hello["commands"])
+        assert {"train", "infer", "export", "pack_train"} <= set(hello["operations"])
+        with pytest.raises(RemoteError) as wrong_version:
+            call("hello", {"protocol_version": 2})
+        assert wrong_version.value.code == "incompatible_version"
+        with pytest.raises(RemoteError) as unsupported:
+            call("unknown")
+        assert unsupported.value.code == "unsupported_command"
+        assert any(item["model_id"] == "unet_lite" for item in call("catalog")["models"])
+
+
+def test_partial_frames_and_bad_json(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "python"))
+    from studio_bridge.bridge import StudioBridge
+
+    bridge = StudioBridge(tmp_path)
+
+    class PartialRead(io.BytesIO):
+        def read(self, size=-1):
+            return super().read(1 if size > 1 else size)
+
+    good_frame = request_frame("partial", "hello").encode()
+    sink = io.BytesIO()
+    assert bridge.serve(PartialRead(good_frame), sink) == 0
+    assert Frame.read(io.BytesIO(sink.getvalue())).header["status"] == "ok"
+
+    bad_json = request_frame("bad-json", "hello", payload=b"[NaN]").encode()
+    sink = io.BytesIO()
+    assert bridge.serve(PartialRead(bad_json + good_frame), sink) == 0
+    sink.seek(0)
+    assert Frame.read(sink).header["code"] == "invalid_request"
+    assert Frame.read(sink).header["status"] == "ok"
+    assert bridge.serve(PartialRead(good_frame[:-1]), io.BytesIO()) == 2
+
+
+def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
+    import onnxruntime as ort
+    state = tmp_path / "state dir"
+    with connection(state) as call:
+        opened = call("project_create", {"name": "분할 검증", "task": "segment",
+                      "path": str(tmp_path / "프로젝트 예제"), "class_names": ["background", "crack"]})
+        project = opened["project"]
+        path = Path(project["filepath"])
+        make_dataset(Path(project["data"]["root"]))
+        request = {"kind": "train", "project_path": str(path), "project_digest": opened["project_digest"],
+                   "threads": 1, "options": {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+                   "device": "cpu", "epochs": 1, "batch_size": 2, "input_size": 48, "use_amp": False}}
+        training = call("start", request, request_id="first-training")
+        assert call("start", request, request_id="first-training")["id"] == training["id"]
+        with pytest.raises(RemoteError) as mismatch:
+            call("start", {**request, "threads": 2}, request_id="first-training")
+        assert mismatch.value.code == "request_conflict"
+        job_dir = state / "jobs" / training["id"]
+        assert read_saved_job(job_dir)["status"] == "completed"
+        # Default success must still preserve another window's project edit.
+        fresh = path.read_bytes()
+        external_edit = json.loads(fresh)
+        external_edit["training"]["batch_size"] = 3
+        path.write_text(json.dumps(external_edit, ensure_ascii=False), encoding="utf-8")
+        changed = path.read_bytes()
+        held = call("read", {"job_id": training["id"]})
+        assert "project_result.json" in held["job"]["project_error"]
+        assert path.read_bytes() == changed
+        assert (job_dir / "project_result.json").is_file()
+        path.write_bytes(fresh)
+
+        trained, events = wait_for_job(call, training["id"])
+        assert trained["job"]["status"] == "completed", trained["console"]
+        assert not trained["job"].get("project_error")
+        payload = json.loads((job_dir / "request.json").read_bytes())["payload"]
+        assert payload["persist_project"] is False and payload["class_report"] is True
+        names = {event["event"] for event in events}
+        assert {"epoch_finished", "best_epoch_updated", "validation_classes"} <= names
+        run = trained["job"]["output"]["runs"][0]
+        assert run["best_epoch"] == 1
+        checkpoint = run["checkpoint_path"]
+        assert Path(checkpoint).is_file()
+        saved = call("project_open", {"path": str(path)})
+        assert saved["project_digest"] == trained["project_digest"] != opened["project_digest"]
+        assert len(saved["project"]["runs"]) == 1
+        assert saved["project"]["runs"][0]["config_snapshot"]["job_id"] == training["id"]
+
+    with connection(state) as call:
+        assert call("start", request, request_id="first-training")["id"] == training["id"]
+        assert len(call("project_open", {"path": str(path)})["project"]["runs"]) == 1
+        assert len(call("list", {"project_path": str(path)})["jobs"]) == 1
+        assert call("read", {"job_id": training["id"]})["project_digest"] == saved["project_digest"]
+        image = str(Path(project["data"]["val_dir"]) / "원본 0.png")
+        inference = call("start", {"kind": "infer", "weights": checkpoint, "project_path": str(path),
+                                   "images": [image], "device": "cpu", "gradcam": False, "threads": 1})
+        inferred, events = wait_for_job(call, inference["id"])
+        assert inferred["job"]["status"] == "completed", inferred["console"]
+        detail = next(e["args"][0] for e in events if e["event"] == "inference_result")
+        assert detail["image_path"] == image and detail["status"] == "ok"
+        assert sum(detail["details"]["pixel_counts"].values()) == 48 * 64
+        assert (Path(inferred["result_dir"]) / "0.thumb.png").is_file()
+
+        clear = tmp_path / "exported.onnx"
+        options = {"kind": "export", "weights": checkpoint, "project_path": str(path),
+                   "threads": 1, "precision": "float32", "opset": 17}
+        exported = call("start", {**options, "output": str(clear)})
+        assert wait_for_job(call, exported["id"])[0]["job"]["status"] == "completed"
+        key = tmp_path / "example.key"
+        assert call("key_create", {"path": str(key)}) == {"path": str(key), "created": True}
+        secret = key.read_bytes()
+        with pytest.raises(RemoteError) as duplicate_key:
+            call("key_create", {"path": str(key)})
+        assert duplicate_key.value.code == "already_exists" and key.read_bytes() == secret
+
+        encrypted = tmp_path / "encrypted.dvsenc"
+        exported = call("start", {**options, "output": str(encrypted), "encryption_key_path": str(key)})
+        secure_result, _ = wait_for_job(call, exported["id"])
+        assert secure_result["job"]["status"] == "completed", secure_result["console"]
+        assert secure_result["job"]["output"]["encrypted"] and not encrypted.with_suffix(".onnx").exists()
+        monkeypatch.syspath_prepend(str(ROOT / "python"))
+        from export.model_crypto import load_package
+        config, graphs = load_package(encrypted, secret)
+        session = ort.SessionOptions()
+        session.intra_op_num_threads = 1
+        baseline, restored = [ort.InferenceSession(model, session, providers=["CPUExecutionProvider"])
+                              for model in (str(clear), graphs[config["model_path"]])]
+        x = np.random.default_rng(0).standard_normal((1, 3, 48, 48)).astype(np.float32)
+        results = [runner.run(None, {runner.get_inputs()[0].name: x})[0] for runner in (baseline, restored)]
+        np.testing.assert_array_equal(*results)
+        assert results[0].shape == (1, 2, 48, 48)
+
+        missing = call("start", {**options, "weights": str(tmp_path / "missing.pt"),
+                                 "output": str(tmp_path / "missing.onnx")})
+        failed, _ = wait_for_job(call, missing["id"])
+        assert failed["job"]["status"] == "failed"
+        assert failed["job"]["error"] and not (tmp_path / "missing.onnx").exists()
+
+        running = call("start", {**request, "project_digest": saved["project_digest"],
+                                 "options": {**request["options"], "epochs": 5000}})
+        offset = 0
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            current = call("read", {"job_id": running["id"], "offset": offset})
+            assert current["job"]["status"] == "running", current["console"]
+            if any(event["event"] == "epoch_finished" for event in current["events"]):
+                break
+            offset = current["offset"]
+            time.sleep(0.05)
+        else:
+            pytest.fail("no epoch received before cancel")
+        assert call("cancel", {"job_id": running["id"]})["status"] == "cancelling"
+        cancelled, _ = wait_for_job(call, running["id"])
+        assert cancelled["job"]["status"] == "cancelled", cancelled["console"]
