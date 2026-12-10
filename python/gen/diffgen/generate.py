@@ -37,6 +37,8 @@ class Generator:
         self.image_classes = list(meta["image_classes"])
         self.alpha_bar = cosine_alpha_bar(int(meta.get("timesteps", 1000)))
         self.dilation = int(meta.get("dilation", 3))
+        # 한 번에 계산할 창 수: GPU는 크게 묶어야 빠르고, CPU는 8이면 충분하다
+        self.tile_batch = 32 if device.type == "cuda" else 8
 
     @classmethod
     def load(cls, path, device="auto"):
@@ -108,7 +110,7 @@ class Generator:
         out = tiled_sample(self.model, known, mask, region=self.model.region_null,
                            image=self.image_class_id(image_class), whole=True, window=self.window, steps=steps,
                            alpha_bar=self.alpha_bar, start=start, strength=full_strength, guidance=guidance,
-                           generator=generator, progress=progress, cancelled=cancelled)
+                           generator=generator, progress=progress, cancelled=cancelled, batch=self.tile_batch)
         return self._image(out)[:h, :w]
 
     # ── 불량 ───────────────────────────────────────────────
@@ -144,7 +146,7 @@ class Generator:
             known = self._tensor(crop)
             mask = torch.from_numpy(mcrop.astype(np.float32))[None, None].to(self.device)
             out = tiled_sample(self.model, known, mask, region=cls, whole=False, window=self.window, steps=steps,
-                               alpha_bar=self.alpha_bar, guidance=guidance, generator=generator,
+                               alpha_bar=self.alpha_bar, guidance=guidance, generator=generator, batch=self.tile_batch,
                                progress=(lambda i, n, k=number: progress(k * n + i, len(requests) * n))
                                if progress else None, cancelled=cancelled)
             result = self._image(out)[:ch, :cw]
