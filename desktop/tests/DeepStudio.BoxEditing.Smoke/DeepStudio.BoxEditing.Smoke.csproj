@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/DeepStudio.App/BoxEditing.cs" Link="BoxEditing.cs" />
+    <Compile Include="../../src/DeepStudio.App/AnnotationGrid.cs" Link="AnnotationGrid.cs" />
   </ItemGroup>
 </Project>

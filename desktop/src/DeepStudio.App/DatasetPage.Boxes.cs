@@ -388,6 +388,7 @@ public partial class DatasetPage
             workspace.AcceptDatasetRevision(record);
             boxEditing.MarkSaved();
             Note.Text = $"{loadedImage.Name} 정답을 저장했습니다.";
+            await FinishDraftAsync();
         }
         catch (Exception error) { Note.Text = error.Message; }
         finally { SetLoading(false); }

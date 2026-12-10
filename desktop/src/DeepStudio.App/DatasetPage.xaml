@@ -84,6 +84,10 @@
                         <ComboBox x:Name="BrushTip" SelectedIndex="0" AutomationProperties.Name="브러시 모양">
                             <ComboBoxItem Content="원형"/><ComboBoxItem Content="사각형"/>
                         </ComboBox>
+                        <Button x:Name="MaskAssistButton" Content="SAM2 라벨 보조" Margin="0,6,0,0"
+                                Click="OpenAnnotationAssist" AutomationProperties.AutomationId="OpenMaskAssist" />
+                        <Button x:Name="MaskGridButton" Content="격자 복제" Margin="0,6,0,0" Click="OpenAnnotationGrid"
+                                AutomationProperties.AutomationId="OpenMaskGrid" />
                         <TextBlock Text="브러시 반경 (px)" Style="{StaticResource FieldLabel}" />
                         <Slider x:Name="BrushRadius" Minimum="1" Maximum="100" Value="7" IsSnapToTickEnabled="True" TickFrequency="1"
                                 AutomationProperties.Name="브러시 반경" />
@@ -99,6 +103,8 @@
                                  AutomationProperties.AutomationId="DatasetBoxes" />
                         <Button x:Name="ChangeBoxClassButton" Content="선택 클래스 변경" Click="ChangeBoxClass" Margin="0,5,0,0" />
                         <Button x:Name="DeleteBoxButton" Content="선택 박스 삭제" Click="DeleteBox" Margin="0,5,0,0" />
+                        <Button x:Name="BoxGridButton" Content="격자 복제" Margin="0,5,0,0" Click="OpenAnnotationGrid"
+                                AutomationProperties.AutomationId="OpenBoxGrid" />
                     </StackPanel>
                     <StackPanel x:Name="ImageClassTools" Visibility="Collapsed">
                         <TextBlock x:Name="CurrentImageClass" TextWrapping="Wrap" Margin="0,8,0,4" />
@@ -121,6 +127,10 @@
                         <Button Content="맞춤" Click="Fit" />
                     </WrapPanel>
                     <TextBlock Text="편집 저장" Style="{StaticResource FieldLabel}" />
+                    <WrapPanel x:Name="DraftActions" Visibility="Collapsed" Margin="0,0,0,5">
+                        <Button Content="초안 복원" Click="RestoreDraft" AutomationProperties.AutomationId="RestoreDraft"/>
+                        <Button Content="삭제" Click="DeleteDraft" Margin="4,0,0,0" AutomationProperties.AutomationId="DeleteDraft"/>
+                    </WrapPanel>
                     <Button x:Name="UndoButton" Content="되돌리기" Click="Undo" IsEnabled="False" Margin="0,0,0,5" />
                     <Button x:Name="RedoButton" Content="다시 적용" Click="Redo" IsEnabled="False" />
                     <Button x:Name="SaveButton" Content="정답 저장" Click="Save" Style="{StaticResource PrimaryButton}" IsEnabled="False"

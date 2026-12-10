@@ -1,0 +1,47 @@
+<Window x:Class="DeepStudio.App.AnnotationAssistWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SAM2 라벨 보조" Width="980" Height="710" MinWidth="660" MinHeight="440"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock x:Name="ClassName" Style="{StaticResource Heading}" />
+            <WrapPanel Margin="0,4,0,6">
+                <RadioButton x:Name="Positive" Content="포함점" IsChecked="True" GroupName="Prompt" Margin="0,4,12,4" />
+                <RadioButton x:Name="Negative" Content="제외점" GroupName="Prompt" Margin="0,4,12,4" />
+                <RadioButton x:Name="RectangleMode" Content="박스 드래그" GroupName="Prompt" Margin="0,4,12,4" />
+                <Button x:Name="ClearButton" Content="표시 지우기" Click="ClearPrompts" Margin="0,0,12,0" />
+                <ComboBox x:Name="Model" Width="132" SelectedIndex="0" SelectedValuePath="Tag"
+                          SelectionChanged="ChangeSettings" AutomationProperties.Name="SAM2 모델" Margin="0,0,6,0">
+                    <ComboBoxItem Content="Hiera Tiny" Tag="sam2_hiera_tiny"/>
+                    <ComboBoxItem Content="Hiera Small" Tag="sam2_hiera_small"/>
+                    <ComboBoxItem Content="Hiera Base+" Tag="sam2_hiera_base_plus"/>
+                    <ComboBoxItem Content="Hiera Large" Tag="sam2_hiera_large"/>
+                </ComboBox>
+                <ComboBox x:Name="Device" Width="90" SelectedIndex="0" SelectedValuePath="Tag"
+                          SelectionChanged="ChangeSettings" AutomationProperties.Name="보조 실행 장치">
+                    <ComboBoxItem Content="자동" Tag="auto"/><ComboBoxItem Content="CPU" Tag="cpu"/>
+                    <ComboBoxItem Content="NVIDIA" Tag="cuda"/>
+                </ComboBox>
+            </WrapPanel>
+            <TextBlock x:Name="Note" TextWrapping="Wrap" Margin="0,0,0,6"/>
+        </StackPanel>
+        <Border Grid.Row="1" Background="#222B37" BorderThickness="1" BorderBrush="{StaticResource Divider}">
+            <Viewbox Stretch="Uniform">
+                <Grid x:Name="Surface" Background="Transparent" MouseLeftButtonDown="PointDown" MouseMove="BoxMove"
+                      MouseLeftButtonUp="BoxUp" LostMouseCapture="CaptureLost" AutomationProperties.Name="SAM2 보조 원본 이미지">
+                    <Image x:Name="Photo" Stretch="Fill" IsHitTestVisible="False"/>
+                    <Image x:Name="Preview" Stretch="Fill" IsHitTestVisible="False"/>
+                    <Canvas x:Name="Marks" IsHitTestVisible="False"/>
+                </Grid>
+            </Viewbox>
+        </Border>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button x:Name="PreviewButton" Content="마스크 미리보기" Click="RunPreview" Margin="0,0,6,0" AutomationProperties.AutomationId="RunAnnotationAssist"/>
+            <Button x:Name="CancelJobButton" Content="작업 중지" Click="CancelJob" IsEnabled="False" Margin="0,0,6,0"/>
+            <Button Content="닫기" IsCancel="True" Margin="0,0,6,0"/>
+            <Button x:Name="ApplyButton" Content="후보 적용" Click="ApplyPreview" IsEnabled="False" AutomationProperties.AutomationId="ApplyAnnotationAssist"/>
+        </StackPanel>
+    </Grid>
+</Window>

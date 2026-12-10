@@ -54,6 +54,11 @@ jobs:
         run: >-
           python desktop/scripts/wpf_installer.py stage --output "$env:RUNNER_TEMP/p6"
           --assets-dir "$env:RUNNER_TEMP/assets" --approved-asset dinov2_vits14
+      - name: Test the staged private Python and WPF bridge before packaging
+        timeout-minutes: 4
+        run: >-
+          python desktop/scripts/wpf_installer.py preflight --payload "$env:RUNNER_TEMP/p6"
+          --logs "$env:RUNNER_TEMP/setup-logs"
       - name: Build the self-contained Windows Setup
         timeout-minutes: 20
         run: python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-current"
@@ -70,11 +75,42 @@ jobs:
             $prior = "$($v.Major - 1).0.0"
           }
           python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-previous" --version "$prior"
-      - name: Install and exercise app-local runtime, then roll back
+      - name: Install the previous version per user
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action install
+          --setup-dir "$env:RUNNER_TEMP/setup-previous" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Install the current version per user
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action install
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Verify installed files, training, inference and ONNX export
+        run: >-
+          python desktop/scripts/wpf_installer.py verify-installed
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --previous-dir "$env:RUNNER_TEMP/setup-previous"
+          --work "$env:RUNNER_TEMP/setup-check" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Uninstall the current version
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action uninstall
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Verify the previous version and project survive rollback
+        run: >-
+          python desktop/scripts/wpf_installer.py verify-installed --after-rollback
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --previous-dir "$env:RUNNER_TEMP/setup-previous"
+          --work "$env:RUNNER_TEMP/setup-check" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Clean up the current test installation
+        if: always()
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action uninstall --allow-missing
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Clean up the previous test installation and fixture
+        if: always()
         run: |
-          $current = Get-Content "$env:RUNNER_TEMP/setup-current/setup-artifact.json" -Raw | ConvertFrom-Json
-          $previous = Get-Content "$env:RUNNER_TEMP/setup-previous/setup-artifact.json" -Raw | ConvertFrom-Json
-          python desktop/scripts/wpf_installer.py verify-install --setup "$env:RUNNER_TEMP/setup-current/$($current.file)" --version $current.version --previous-setup "$env:RUNNER_TEMP/setup-previous/$($previous.file)" --previous-version $previous.version --logs "$env:RUNNER_TEMP/setup-logs"
+          python desktop/scripts/wpf_installer.py setup-action uninstall --allow-missing --setup-dir "$env:RUNNER_TEMP/setup-previous" --logs "$env:RUNNER_TEMP/setup-logs"
+          $code = $LASTEXITCODE
+          if (Test-Path "$env:RUNNER_TEMP/setup-check") {
+            Remove-Item -LiteralPath "$env:RUNNER_TEMP/setup-check" -Recurse -Force
+          }
+          exit $code
       - uses: actions/upload-artifact@v4
         if: success()
         with:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from importlib import metadata
+from io import BytesIO
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -19,8 +20,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from wpf import APP, DESKTOP, ROOT, check_encrypted_export, make_fixture
 
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "packaging" / "windows"))
 sys.path.insert(0, str(ROOT / "python"))
+from model_runtime.worker_protocol import Frame, request_frame
 from payload_manifest import collect_payload, sha256, verify_payload
 from models.builtin_assets import ASSET_FILES, SOURCE_URLS, verify_local_asset
 
@@ -331,6 +334,39 @@ def smoke_installed(root, work, log, *, train):
             print(log.read_text(encoding="utf-8", errors="replace"), flush=True)
     if train:
         check_encrypted_export(work / "project")
+    elif not log.is_file() or "WPF engine connected;" not in log.read_text(encoding="utf-8"):
+        raise RuntimeError("The WPF process did not confirm engine readiness.")
+
+
+def preflight(payload, log_dir):
+    payload = payload.resolve(strict=True)
+    log_dir = log_dir.resolve()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="dvs-preflight-") as temporary:
+        work = Path(temporary).resolve() / "한글과 공백"
+        work.mkdir()
+        environment = isolated_environment(work)
+        environment.pop("PYTHONHOME")
+        environment["PYTHONPATH"] = str(payload / "python")
+        requests = request_frame("hello", "hello", payload=b'{"protocol_version":1}').encode()
+        requests += request_frame("catalog", "catalog").encode()
+        probe = subprocess.run(
+            [str(payload / "runtime/python/python.exe"), "-u", "-m", "studio_bridge",
+             "--state-dir", str(work / "bridge-state")],
+            input=requests, capture_output=True, cwd=payload, env=environment, timeout=60,
+        )
+        diagnostic = probe.stderr.decode("utf-8", errors="replace")
+        (log_dir / "staged-bridge.log").write_text(diagnostic, encoding="utf-8")
+        if diagnostic:
+            print(diagnostic, flush=True)
+        probe.check_returncode()
+        replies = BytesIO(probe.stdout)
+        for operation in ("hello", "catalog"):
+            reply = Frame.read(replies)
+            if reply is None or reply.header.get("request_id") != operation or reply.header.get("status") != "ok":
+                raise RuntimeError(f"Portable Python did not answer the bridge {operation} request: {reply}")
+        print("PASS: staged private Python answered DVW1 hello and catalog.", flush=True)
+        smoke_installed(payload, work, log_dir / "staged-wpf.log", train=False)
 
 
 def installed_files(root):
@@ -347,58 +383,81 @@ def installed_files(root):
           f"({installed_manifest['payload_bytes']:,} bytes).", flush=True)
 
 
-def checkout_app(output, version, previous, previous_version, log_dir):
+def setup_details(directory):
+    record = json.loads((directory / "setup-artifact.json").read_text(encoding="utf-8"))
+    version = parse_version(record["version"])
+    name = f"DeepStudio-WPF-Setup-{version}-x64.exe"
+    if record["file"] != name:
+        raise ValueError("Unexpected installer file in setup-artifact.json.")
+    return (directory / name).resolve(strict=True), version
+
+
+def registered_path(version, *, allow_missing=False):
     import winreg
 
-    def action(setup, verb, log):
-        print(f"{verb}: {setup.name}", flush=True)
-        try:
-            run(setup, verb, "/quiet", "/norestart", "/log", log, timeout=420)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            for diagnostic in sorted(log.parent.glob(log.stem + "*.log")):
-                print(f"Tail of {diagnostic.name}:\n"
-                      + "\n".join(diagnostic.read_text(encoding="utf-8", errors="replace").splitlines()[-20:]),
-                      flush=True)
-            raise
-        print(f"Completed {verb}: {setup.name}", flush=True)
-
-    def registered_path(version_to_read):
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\DeepStudio\\WPF\\{version_to_read}",
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\DeepStudio\\WPF\\{version}",
                             access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
             return Path(winreg.QueryValueEx(key, "InstallPath")[0])
+    except FileNotFoundError:
+        if not allow_missing:
+            raise
 
+
+def setup_action(directory, verb, log_dir, *, allow_missing=False):
+    if allow_missing and not (directory / "setup-artifact.json").is_file():
+        return
+    setup, version = setup_details(directory)
+    installed = registered_path(version, allow_missing=True)
+    if verb == "uninstall" and installed is None:
+        if allow_missing:
+            return
+        raise RuntimeError(f"Cannot uninstall an unregistered build: {version}")
     log_dir = log_dir.resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
-    previous_installed = False
-    current_installed = False
+    log = log_dir / f"{directory.name}-{verb}{'-cleanup' if allow_missing else ''}.log"
+    print(f"{verb}: {setup.name}", flush=True)
     try:
-        action(previous, "/install", log_dir / "previous-setup.log")
-        previous_installed = True
-        old_app = registered_path(previous_version)
-        action(output, "/install", log_dir / "setup.log")
-        current_installed = True
-        new_app = registered_path(version)
-        assert old_app != new_app and (old_app / "DeepStudio.App.exe").is_file()
-        installed_files(new_app)
-        with TemporaryDirectory(prefix="dvs-installed-") as work:
-            test_root = Path(work).resolve() / "한글과 공백"
-            test_root.mkdir()
-            smoke_installed(new_app, test_root, log_dir / "installed-wpf.log", train=True)
-            persistent = test_root / "project" / "exports" / "model.dvsenc"
-            original = sha256(persistent)
-            action(output, "/uninstall", log_dir / "uninstall.log")
-            current_installed = False
-            if (new_app / "DeepStudio.App.exe").exists():
-                raise RuntimeError("New WPF installation remained after uninstall.")
-            if not persistent.is_file() or sha256(persistent) != original:
-                raise RuntimeError("Uninstall removed or modified the user project.")
-            smoke_installed(old_app, test_root, log_dir / "rollback-wpf.log", train=False)
-            print("PASS: uninstall kept the project and the previous version still launches.", flush=True)
-    finally:
-        if current_installed:
-            action(output, "/uninstall", log_dir / "cleanup-current.log")
-        if previous_installed:
-            action(previous, "/uninstall", log_dir / "cleanup-previous.log")
+        run(setup, f"/{verb}", "/quiet", "/norestart", "/log", log, timeout=420)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        for diagnostic in sorted(log.parent.glob(log.stem + "*.log")):
+            print(f"Tail of {diagnostic.name}:\n"
+                  + "\n".join(diagnostic.read_text(encoding="utf-8", errors="replace").splitlines()[-20:]),
+                  flush=True)
+        raise
+    if verb == "install":
+        expected = Path(os.environ["LOCALAPPDATA"]) / "DeepStudio WPF" / version
+        root = registered_path(version)
+        if root != expected or not (root / "DeepStudio.App.exe").is_file():
+            raise RuntimeError(f"Incorrect per-user installation path: {root}")
+    elif registered_path(version, allow_missing=True) is not None or (installed / "DeepStudio.App.exe").exists():
+        raise RuntimeError(f"WPF installation {version} remained after uninstall.")
+    print(f"Completed {verb}: {setup.name}", flush=True)
+
+
+def verify_installed_app(directory, previous, work, log_dir, *, after_rollback):
+    _, version = setup_details(directory)
+    _, previous_version = setup_details(previous)
+    old_app = registered_path(previous_version)
+    test_root = work.resolve() / "한글과 공백"
+    log_dir = log_dir.resolve()
+    persistent = test_root / "project" / "exports" / "model.dvsenc"
+    marker = work / "project-export-sha256.txt"
+    if after_rollback:
+        if registered_path(version, allow_missing=True) is not None:
+            raise RuntimeError(f"WPF installation {version} remained after uninstall.")
+        if not persistent.is_file() or sha256(persistent) != marker.read_text(encoding="ascii"):
+            raise RuntimeError("Uninstall removed or modified the user project.")
+        smoke_installed(old_app, test_root, log_dir / "rollback-wpf.log", train=False)
+        print("PASS: uninstall kept the project and the previous version still launches.", flush=True)
+        return
+    new_app = registered_path(version)
+    if old_app == new_app or not (old_app / "DeepStudio.App.exe").is_file():
+        raise RuntimeError("Current installation did not preserve the previous version.")
+    installed_files(new_app)
+    test_root.mkdir(parents=True)
+    smoke_installed(new_app, test_root, log_dir / "installed-wpf.log", train=True)
+    marker.write_text(sha256(persistent), encoding="ascii")
 
 
 def main():
@@ -409,17 +468,25 @@ def main():
     stage_args.add_argument("--python-archive", type=Path)
     stage_args.add_argument("--assets-dir", type=Path)
     stage_args.add_argument("--approved-asset", default=[], action="append")
+    probe = sub.add_parser("preflight")
+    probe.add_argument("--payload", type=Path, required=True)
+    probe.add_argument("--logs", type=Path, required=True)
     build_args = sub.add_parser("build")
     build_args.add_argument("--payload", required=True, type=Path)
     build_args.add_argument("--output", required=True, type=Path)
     build_args.add_argument("--version", type=parse_version, default=default_version())
     build_args.add_argument("--wix", default="wix")
-    test = sub.add_parser("verify-install")
-    test.add_argument("--setup", type=Path, required=True)
-    test.add_argument("--version", type=parse_version, required=True)
-    test.add_argument("--previous-setup", type=Path, required=True)
-    test.add_argument("--previous-version", type=parse_version, required=True)
+    action = sub.add_parser("setup-action")
+    action.add_argument("verb", choices=("install", "uninstall"))
+    action.add_argument("--setup-dir", type=Path, required=True)
+    action.add_argument("--logs", type=Path, required=True)
+    action.add_argument("--allow-missing", action="store_true")
+    test = sub.add_parser("verify-installed")
+    test.add_argument("--setup-dir", type=Path, required=True)
+    test.add_argument("--previous-dir", type=Path, required=True)
+    test.add_argument("--work", type=Path, required=True)
     test.add_argument("--logs", type=Path, required=True)
+    test.add_argument("--after-rollback", action="store_true")
     args = cli.parse_args()
     if os.name != "nt" or struct.calcsize("P") != 8:
         cli.error("Run this release build on Windows x64 with a 64-bit Python.")
@@ -431,11 +498,15 @@ def main():
                 archive = Path(work) / "python.tar.gz"
                 urlretrieve(PYTHON_URL, archive)
                 stage(args.output, archive, args.assets_dir, args.approved_asset)
+    elif args.step == "preflight":
+        preflight(args.payload, args.logs)
     elif args.step == "build":
         build(args.payload, args.output, args.version, wix=args.wix)
+    elif args.step == "setup-action":
+        setup_action(args.setup_dir, args.verb, args.logs, allow_missing=args.allow_missing)
     else:
-        checkout_app(args.setup.resolve(strict=True), args.version, args.previous_setup.resolve(strict=True),
-                     args.previous_version, args.logs)
+        verify_installed_app(args.setup_dir, args.previous_dir, args.work, args.logs,
+                             after_rollback=args.after_rollback)
 
 
 if __name__ == "__main__":

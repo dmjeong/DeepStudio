@@ -38,4 +38,21 @@ editing.Delete(0);
 Require(editing.IsDirty && editing.Undo() && !editing.IsDirty, "Deleting and undoing a saved object preserves the saved revision state.");
 editing.Replace(0, box with { ClassId = 4 });
 Require(!editing.CanRedo, "A new edit invalidates redo.");
+var grid = AnnotationGrid.Copies(2, 2, 40, 24).ToArray();
+Require(grid.Length == 3 && grid[0] == new GridCopy(1, 2, 40, 0) && grid[2] == new GridCopy(2, 2, 40, 24),
+    "Grid uses original-pixel pitch and does not replace its seed");
+var regularCopy = box.GridCopy(40, 24, (int)width, (int)height);
+Require(regularCopy is not null && regularCopy.Coordinates[2..].SequenceEqual(box.Coordinates[2..]),
+    "Axis-aligned grid copies preserve width and height");
+var copies = grid.Select(cell => oriented.GridCopy(cell.X, cell.Y, (int)width, (int)height)
+    ?? throw new InvalidOperationException("Expected an in-bounds copy.")).ToArray();
+for (int i = 0; i < copies[2].Corners.Length; i++)
+    Require(Math.Abs((copies[2].Corners[i].X - oriented.Corners[i].X) * width - 40) < 1e-9 &&
+        Math.Abs((copies[2].Corners[i].Y - oriented.Corners[i].Y) * height - 24) < 1e-9,
+        "OBB translations retain every vertex and its angle");
+Require(oriented.GridCopy(900, 0, (int)width, (int)height) is null, "Grid never clips out-of-frame boxes");
+var batch = new BoxEditing([oriented]);
+Require(batch.AddCopies(copies) && batch.Rows.Length == 4 && batch.Rows[0] == oriented, "One edit adds all grid copies");
+Require(batch.Undo() && batch.Rows.Length == 1 && !batch.CanUndo && batch.Redo() && batch.Rows.Length == 4,
+    "The grid has one undo/redo transaction");
 Console.WriteLine("Axis-aligned and oriented box geometry and edit history passed.");

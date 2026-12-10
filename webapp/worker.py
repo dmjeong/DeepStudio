@@ -995,13 +995,18 @@ def vlm_job(context, payload):
     return run_vlm(context, payload)
 
 
+def annotation_assist(context, payload):
+    from studio_bridge.annotation_assist import annotation_assist as propose
+    return propose(context, payload)
+
+
 OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
               "dataset_edit": dataset_edit, "inspect_model": inspect_model, "project_copy": project_copy,
               "precision_benchmark": precision_benchmark, "inference_archive": inference_archive,
-              "model_settings_job": model_settings_job, "vlm_job": vlm_job}
+              "model_settings_job": model_settings_job, "vlm_job": vlm_job, "annotation_assist": annotation_assist}
 
 
 def run_job(request_path, monitor_parent=True):
@@ -1034,7 +1039,7 @@ def run_job(request_path, monitor_parent=True):
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
-        if request["kind"] in {"train", "infer", "export"}:
+        if request["kind"] in {"train", "infer", "export", "annotation_assist"}:
             import torch
             torch.set_num_threads(threads)
         lock = (request_path.parent / "compute.lock" if parallel_cpu_job(request["kind"], request["payload"])

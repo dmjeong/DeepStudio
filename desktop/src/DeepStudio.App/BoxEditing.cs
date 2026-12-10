@@ -74,6 +74,17 @@ internal sealed record BoxLabel(int ClassId, ImmutableArray<double> Coordinates)
             : new(ClassId, [Coordinates[0] + dx, Coordinates[1] + dy, Coordinates[2], Coordinates[3]]);
     }
 
+    internal BoxLabel? GridCopy(int x, int y, int width, int height)
+    {
+        double dx = (double)x / width;
+        double dy = (double)y / height;
+        if (Corners.Any(point => point.X + dx > 1 || point.Y + dy > 1))
+            return null;
+        return Rotated
+            ? new(ClassId, [.. Coordinates.Select((value, index) => value + (index % 2 == 0 ? dx : dy))])
+            : new(ClassId, [Coordinates[0] + dx, Coordinates[1] + dy, Coordinates[2], Coordinates[3]]);
+    }
+
     internal bool Contains(BoxPoint location)
     {
         const double epsilon = 1e-12;
@@ -116,6 +127,15 @@ internal sealed class BoxEditing
         return Rows.Length - 1;
     }
 
+    internal bool AddCopies(IEnumerable<BoxLabel> copies)
+    {
+        var next = Rows.AddRange(copies);
+        if (next.Length == Rows.Length)
+            return false;
+        ReplaceRows(next);
+        return true;
+    }
+
     internal void Replace(int index, BoxLabel label)
     {
         if (Rows[index].ClassId == label.ClassId && Rows[index].Coordinates.SequenceEqual(label.Coordinates))
@@ -155,6 +175,13 @@ internal sealed class BoxEditing
     }
 
     internal void MarkSaved() => saved = Rows;
+
+    internal void RestoreDraft(IEnumerable<BoxLabel> values)
+    {
+        var next = values.ToImmutableArray();
+        if (!Rows.SequenceEqual(next))
+            ReplaceRows(next);
+    }
 
     private void ReplaceRows(ImmutableArray<BoxLabel> next)
     {

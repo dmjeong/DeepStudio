@@ -74,7 +74,7 @@ public partial class ApplicationHost : Application
             await workspace.ImportSegmentationImagesAsync("test", [import]);
             Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
-            WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, save and exact reopen");
+            WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, draft restore and exact canonical reopen");
             await window.VerifyTrainingFormAsync();
             WriteSmokeLog("WPF training form: U-Net Lite scratch/transfer/resume capabilities");
             await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));

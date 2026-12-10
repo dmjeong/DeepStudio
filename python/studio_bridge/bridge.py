@@ -396,7 +396,7 @@ class StudioBridge:
         expected_digest = payload.pop("project_digest", None)
         if kind == "project_copy" and (not path or not expected_digest):
             raise ValueError("복사할 원본 프로젝트와 저장 버전이 필요합니다.")
-        if path or submitted or kind == "train":
+        if path or submitted or kind in {"train", "annotation_assist"}:
             project = self._load_project(path or submitted.get("filepath"), expected_digest)
             if kind == "train":
                 from .training import apply_training_options
@@ -485,10 +485,12 @@ class StudioBridge:
             paths = [output.get("output_path")]
             if not output.get("encrypted"):
                 paths.append(output.get("config_path"))
+        elif job["kind"] == "annotation_assist":
+            paths = [output.get("mask_path")]
         else:
             return
         if not paths or any(not path or not Path(path).is_file() for path in paths):
-            job.update(status="failed", error="작업 완료 기록의 필수 모델 파일을 찾을 수 없습니다.")
+            job.update(status="failed", error="작업 완료 기록의 필수 파일을 찾을 수 없습니다.")
 
     def _merge_project_run(self, view, directory):
         job = view["job"]

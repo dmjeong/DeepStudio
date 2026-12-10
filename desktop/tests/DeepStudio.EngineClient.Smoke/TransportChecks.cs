@@ -28,6 +28,10 @@ internal static class TransportChecks
                 header = {"type":"response", "status":"ok", "request_id":request["request_id"]}
                 if command == "stall":
                     time.sleep(60)
+                elif command == "startup_error":
+                    sys.stderr.write("실행 시작 오류\n")
+                    sys.stderr.flush()
+                    break
                 elif command == "truncated":
                     out.write(b"DVW1")
                     out.flush()
@@ -83,6 +87,11 @@ internal static class TransportChecks
         Require(File.Exists(Path.Combine(healthy, "closed")), "disposing must close stdin cleanly");
 
         await VerifyFailureAsync<EndOfStreamException>("truncated");
+        await using (var failed = EngineConnection.Start(python, root, Path.Combine(root, "startup_error")))
+        {
+            await ExpectAsync<EndOfStreamException>(() => failed.SendAsync("startup_error", cancellationToken: token));
+            Require(failed.Diagnostics.Contains("실행 시작 오류"), "bridge exit diagnostics must be available with the transport failure");
+        }
         await VerifyFailureAsync<InvalidDataException>("oversized");
         await VerifyFailureAsync<InvalidDataException>("wrong_id");
         await VerifyFailureAsync<TimeoutException>("stall", TimeSpan.FromSeconds(2));

@@ -71,9 +71,16 @@ public partial class DatasetPage : UserControl
             await ReadImagesAsync(false);
     }
 
-    internal bool CanLeaveImage() => !loading && (!IsDirty ||
-        MessageBox.Show(Window.GetWindow(this), "저장하지 않은 라벨 편집을 버릴까요?", "데이터셋", MessageBoxButton.YesNo,
-            MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes);
+    internal bool CanLeaveImage()
+    {
+        if (loading) return false;
+        if (!IsDirty) return true;
+        if (MessageBox.Show(Window.GetWindow(this), "편집 중인 라벨과 초안을 버릴까요?", "데이터셋", MessageBoxButton.YesNo,
+            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return false;
+        ForgetDraft();
+        return true;
+    }
 
     internal async Task VerifyEditorAsync()
     {
@@ -114,6 +121,19 @@ public partial class DatasetPage : UserControl
         await ReadAnnotationAsync(image);
         if (mask is null || !mask.Pixels.Span.SequenceEqual(expected))
             throw new InvalidDataException("저장하고 다시 연 마스크가 편집 픽셀과 다릅니다.");
+
+        var origin = draftOrigin ?? throw new InvalidDataException("초안의 원본 상태를 확인하지 못했습니다.");
+        var recovered = expected.ToArray();
+        recovered[0] = recovered[0] == 0 ? (byte)1 : (byte)0;
+        await ModifyDraftAsync(origin, new(origin, recovered, null));
+        if (!await RestorePublishedDraftAsync() || mask is not { IsDirty: true } ||
+            !mask.Pixels.Span.SequenceEqual(recovered))
+            throw new InvalidDataException("초안 복원 결과가 다릅니다.");
+        await ReadAnnotationAsync(image);
+        await ModifyDraftAsync(origin, null);
+        if (mask is null || !mask.Pixels.Span.SequenceEqual(expected))
+            throw new InvalidDataException("초안이 정답 파일을 변경했습니다.");
+        ShowDraftActions();
     }
 
     private async void RefreshImages(object sender, RoutedEventArgs e)
@@ -271,6 +291,7 @@ public partial class DatasetPage : UserControl
                 if (imageWidth != record.GetProperty("width").GetInt32() || imageHeight != record.GetProperty("height").GetInt32())
                     throw new InvalidDataException("원본 이미지와 정답의 크기가 다릅니다.");
                 revision = Text(record, "revision");
+                draftClassContract = record.GetProperty("class_names").GetRawText();
                 if (IsBoxTask)
                     LoadBoxes(record);
                 else
@@ -283,6 +304,7 @@ public partial class DatasetPage : UserControl
                     Render(0, 0, imageWidth, imageHeight);
                 }
             }
+            BeginDraftTracking();
             Note.Text = $"{image.Name} · {imageWidth} × {imageHeight} px";
         }
         catch (Exception error)
@@ -310,6 +332,7 @@ public partial class DatasetPage : UserControl
             mask.MarkSaved();
             workspace.AcceptDatasetRevision(record);
             Note.Text = $"{loadedImage.Name} 정답을 저장했습니다.";
+            await FinishDraftAsync();
         }
         catch (Exception error) { Note.Text = error.Message; }
         finally { SetLoading(false); }
@@ -431,6 +454,9 @@ public partial class DatasetPage : UserControl
 
     private void ClearMask()
     {
+        draftTimer?.Stop();
+        draftOrigin = null;
+        ShowDraftActions();
         mask = null;
         ClearPolygon();
         ClearBoxes();
@@ -467,6 +493,10 @@ public partial class DatasetPage : UserControl
         UpdateBoxControls(ready);
         UpdateDatasetManagementControls(ready);
         FinishPolygonButton.IsEnabled = !loading && !WorkspaceBusy() && polygonPoints.Count >= 3;
+        DraftActions.IsEnabled = ready && !IsDirty;
+        QueueDraft(ready);
+        UpdateGridControls(ready);
+        UpdateAssistControls(ready);
         Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox && polygonPoints.Count == 0;
     }
 

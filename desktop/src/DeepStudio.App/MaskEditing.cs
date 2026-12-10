@@ -1,5 +1,8 @@
 namespace DeepStudio.App;
 
+internal readonly record struct MaskSpan(int Row, int Left, int Right);
+internal sealed record MaskGridSeed(byte ClassId, MaskRect Bounds, IReadOnlyList<MaskSpan> Spans);
+
 internal readonly record struct MaskRect(int X, int Y, int Width, int Height)
 {
     internal MaskRect Union(MaskRect other)
@@ -53,6 +56,7 @@ internal sealed class MaskEditing
     internal bool CanUndo => active is null && historyCount != 0;
     internal bool CanRedo => active is null && historyCount < history.Count;
     internal bool IsDirty => revision != savedRevision || active?.Changes.Count > 0;
+    internal long EditRevision => revision;
 
     /// <summary>Bounds of pixels changed by the latest editing call, in source coordinates.</summary>
     internal MaskRect? DirtyRegion { get; private set; }
@@ -161,7 +165,108 @@ internal sealed class MaskEditing
             return false;
 
         var stroke = active = new Stroke(classId, revision, [], x, y);
-        var pending = new Stack<(int Row, int Left, int Right)>();
+        WalkConnected(x, y, index => pixels[index] == original && !IsProtected(index),
+            (row, left, right) => Paint(stroke, row, left, right));
+        return CommitAreaEdit();
+    }
+
+    internal MaskGridSeed? GridSeed(int x, int y)
+    {
+        if (active is not null || (uint)x >= Width || (uint)y >= Height)
+            return null;
+        byte original = pixels[y * Width + x];
+        if (original is 0 or Ignore)
+            return null;
+
+        var visited = new System.Collections.BitArray(pixels.Length);
+        var spans = new List<MaskSpan>();
+        var bounds = new MaskRect(x, y, 1, 1);
+        WalkConnected(x, y, index => pixels[index] == original && !visited[index], (row, left, right) =>
+        {
+            int first = row * Width;
+            for (int column = left; column <= right; column++)
+                visited[first + column] = true;
+            spans.Add(new(row, left, right));
+            bounds = bounds.Union(new(left, row, right - left + 1, 1));
+        });
+        return new(original, bounds, spans);
+    }
+
+    internal bool CanCopyTo(MaskGridSeed seed, GridCopy copy)
+    {
+        var bounds = seed.Bounds;
+        if (copy.X < 0 || copy.Y < 0 || copy.X > Width - bounds.X - bounds.Width || copy.Y > Height - bounds.Y - bounds.Height)
+            return false;
+        foreach (var span in seed.Spans)
+        {
+            int start = (span.Row + copy.Y) * Width + copy.X;
+            for (int column = span.Left; column <= span.Right; column++)
+                if (pixels[start + column] != 0 || IsProtected(start + column))
+                    return false;
+        }
+        return true;
+    }
+
+    internal int AddGridCopies(MaskGridSeed seed, IEnumerable<GridCopy> copies)
+    {
+        if (active is not null)
+            throw new InvalidOperationException("End or cancel the previous stroke first.");
+        var stroke = active = new Stroke(seed.ClassId, revision, [], 0, 0);
+        DirtyRegion = null;
+        int added = 0;
+        foreach (var copy in copies)
+        {
+            if (!CanCopyTo(seed, copy))
+                continue;
+            foreach (var span in seed.Spans)
+                Paint(stroke, span.Row + copy.Y, span.Left + copy.X, span.Right + copy.X);
+            added++;
+        }
+        CommitAreaEdit();
+        return added;
+    }
+
+    internal byte[] BackgroundProposal(ReadOnlySpan<byte> proposal)
+    {
+        if (proposal.Length != pixels.Length || proposal.IndexOfAnyExcept((byte)0, (byte)255) >= 0)
+            throw new ArgumentException("보조 마스크는 원본 크기의 이진 마스크여야 합니다.", nameof(proposal));
+        var allowed = new byte[proposal.Length];
+        for (int i = 0; i < proposal.Length; i++)
+            if (proposal[i] == 255 && pixels[i] == 0 && !IsProtected(i))
+                allowed[i] = 255;
+        return allowed;
+    }
+
+    internal bool ApplyProposal(ReadOnlySpan<byte> proposal, byte classId)
+    {
+        if (active is not null)
+            throw new InvalidOperationException("End or cancel the previous stroke first.");
+        if (classId is 0 or Ignore)
+            throw new ArgumentOutOfRangeException(nameof(classId));
+        var eligible = BackgroundProposal(proposal).AsSpan();
+        var stroke = active = new Stroke(classId, revision, [], 0, 0);
+        DirtyRegion = null;
+        for (int row = 0; row < Height; row++)
+        {
+            var line = eligible.Slice(row * Width, Width);
+            int after = 0;
+            while (after < line.Length)
+            {
+                int start = line[after..].IndexOf((byte)255);
+                if (start < 0)
+                    break;
+                start += after;
+                int gap = line[start..].IndexOf((byte)0);
+                after = gap < 0 ? Width : start + gap;
+                Paint(stroke, row, start, after - 1);
+            }
+        }
+        return CommitAreaEdit();
+    }
+
+    private void WalkConnected(int x, int y, Func<int, bool> eligible, Action<int, int, int> visit)
+    {
+        var pending = new Stack<MaskSpan>();
         FillRun(y, x);
         while (pending.TryPop(out var span))
         {
@@ -170,12 +275,10 @@ internal sealed class MaskEditing
             if (span.Row < Height - 1)
                 VisitRow(span.Row + 1, span.Left, span.Right);
         }
-        return CommitAreaEdit();
-
         void VisitRow(int row, int left, int right)
         {
             for (int column = left; column <= right; column++)
-                if (Eligible(row * Width + column))
+                if (eligible(row * Width + column))
                     column = FillRun(row, column);
         }
 
@@ -183,16 +286,15 @@ internal sealed class MaskEditing
         {
             int start = row * Width;
             int left = column, right = column;
-            while (left > 0 && Eligible(start + left - 1))
+            while (left > 0 && eligible(start + left - 1))
                 left--;
-            while (right < Width - 1 && Eligible(start + right + 1))
+            while (right < Width - 1 && eligible(start + right + 1))
                 right++;
-            Paint(stroke, row, left, right);
-            pending.Push((row, left, right));
+            visit(row, left, right);
+            pending.Push(new(row, left, right));
             return right;
         }
 
-        bool Eligible(int index) => pixels[index] == original && !IsProtected(index);
     }
 
     private bool CommitAreaEdit()
@@ -266,6 +368,23 @@ internal sealed class MaskEditing
         if (active is not null)
             throw new InvalidOperationException("End the stroke before saving the mask.");
         savedRevision = revision;
+    }
+
+    internal void RestoreDraft(ReadOnlySpan<byte> snapshot)
+    {
+        if (IsDirty || active is not null || snapshot.Length != pixels.Length)
+            throw new ArgumentException("The draft does not match the current mask.");
+        for (int index = 0; index < pixels.Length; index++)
+            if (pixels[index] != snapshot[index] && (IsProtected(index) || snapshot[index] == Ignore))
+                throw new ArgumentException("The draft would change protected pixels.");
+        if (snapshot.SequenceEqual(pixels))
+            return;
+        snapshot.CopyTo(pixels);
+        history.Clear();
+        historyCount = 0;
+        historyPixels = 0;
+        revision = ++revisionClock;
+        DirtyRegion = new(0, 0, Width, Height);
     }
 
     private void RestoreBefore(Stroke stroke)

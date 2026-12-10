@@ -6,6 +6,9 @@ CheckLineGeometry();
 CheckLargeStroke();
 CheckConnectedFill();
 CheckSquareBrush();
+CheckDraftRecovery();
+CheckMaskGrid();
+CheckMaskProposal();
 Console.WriteLine("Mask editing checks passed.");
 
 static void CheckStrokeAndErase()
@@ -137,6 +140,39 @@ static void CheckSquareBrush()
     Require(mask.Undo() && mask.Pixels.Span.IndexOfAnyExcept((byte)0) == -1, "square brush undo restores every pixel");
 }
 
+static void CheckMaskGrid()
+{
+    byte[] initial = new byte[7 * 5];
+    initial[0] = initial[1] = initial[7] = 1;
+    initial[3 * 7 + 3] = 255;
+    var mask = new MaskEditing(7, 5, initial);
+    var seed = mask.GridSeed(0, 0) ?? throw new InvalidOperationException("foreground component missing");
+    Require(mask.GridSeed(2, 0) is null, "background cannot be a grid seed");
+    Require(seed.Bounds == new MaskRect(0, 0, 2, 2), "seed bounds are in original pixels");
+    Require(mask.AddGridCopies(seed, AnnotationGrid.Copies(2, 3, 3, 3)) == 2, "only valid disjoint mask copies are created");
+    Require(mask.Pixels.Span[4] == 1 && mask.Pixels.Span[7 + 3] == 1 && mask.Pixels.Span[7 + 4] == 0,
+        "mask grid preserves the exact L shape");
+    Require(mask.Pixels.Span[3 * 7 + 3] == 255 && mask.Pixels.Span[3 * 7 + 4] == 0,
+        "mask grid leaves an entire copy unapplied when it overlaps protected pixels");
+    Require(mask.Undo() && !mask.CanUndo && mask.Pixels.Span.SequenceEqual(initial), "mask grid uses one undo");
+    Require(mask.Redo() && mask.Pixels.Span[4] == 1, "mask grid uses one redo");
+}
+
+static void CheckMaskProposal()
+{
+    byte[] initial = [0, 2, 255, 0, 0, 0, 3, 0];
+    byte[] candidate = [255, 255, 255, 255, 0, 255, 255, 255];
+    byte[] expected = [1, 2, 255, 0, 0, 1, 3, 1];
+    var editor = new MaskEditing(4, 2, initial, [1 << 3]);
+    var preview = editor.BackgroundProposal(candidate);
+    Require(preview.SequenceEqual(new byte[] { 255, 0, 0, 0, 0, 255, 0, 255 }) && !editor.IsDirty,
+        "preview excludes existing answers, ignore labels and locked pixels without changing the document");
+    Require(editor.ApplyProposal(candidate, 1) && editor.Pixels.Span.SequenceEqual(expected),
+        "SAM2 proposal replaces only unlocked background with the first defect class");
+    Require(editor.Undo() && editor.Pixels.Span.SequenceEqual(initial) && !editor.CanUndo && editor.Redo() &&
+        editor.Pixels.Span.SequenceEqual(expected), "entire proposal uses one undo and redo operation");
+}
+
 static void Require(bool valid, string description)
 {
     if (!valid)
@@ -154,3 +190,39 @@ if (!polygon.FillPolygon(vertices, 2) || polygon.Pixels.Span[2 * 8 + 2] != 255 |
     !polygon.Pixels.Span.SequenceEqual(polygonInput) || !polygon.Redo())
     throw new InvalidOperationException("Concave polygon fill, ignore protection or polygon history failed.");
 Console.WriteLine("Polygon fill committed and restored correctly.");
+
+
+static void CheckDraftRecovery()
+{
+    var temp = Directory.CreateTempSubdirectory("deepstudio-draft-");
+    try
+    {
+        string image = Path.Combine(temp.FullName, "검사.png");
+        string project = Path.Combine(temp.FullName, "검사.dvproj");
+        File.WriteAllBytes(image, [1, 2, 3]);
+        var origin = DraftOrigin.Read(project, image, "segment", "mask-revision", "background,crack");
+        string archive = AnnotationDraft.Location(temp.FullName, origin);
+        new AnnotationDraft(origin, [0, 2, 255, 0], null).Save(archive);
+        var editor = new MaskEditing(4, 1, [0, 0, 255, 0]);
+        var recovered = AnnotationDraft.Restore(archive, origin);
+        editor.RestoreDraft(recovered.Pixels);
+        Require(editor.IsDirty && editor.Pixels.Span.SequenceEqual(new byte[] { 0, 2, 255, 0 }),
+            "draft restores editable pixels without committing ground truth");
+        try
+        {
+            AnnotationDraft.Restore(archive, origin with { Revision = "changed-on-disk" });
+            throw new Exception("stale draft accepted");
+        }
+        catch (InvalidDataException) { }
+        var protectedMask = new MaskEditing(4, 1, [0, 0, 255, 0], [2]);
+        try
+        {
+            protectedMask.RestoreDraft(recovered.Pixels);
+            throw new Exception("draft touched locked pixels");
+        }
+        catch (ArgumentException) { }
+        Require(!protectedMask.IsDirty && protectedMask.Pixels.Span[1] == 0, "locked draft is rejected before changing pixels");
+        Require(File.Exists(archive) && !temp.EnumerateFiles("*.tmp").Any(), "the staged draft is replaced atomically");
+    }
+    finally { temp.Delete(recursive: true); }
+}

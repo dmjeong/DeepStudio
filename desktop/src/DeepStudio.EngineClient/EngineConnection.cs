@@ -142,13 +142,20 @@ public sealed class EngineConnection : IAsyncDisposable
             {
                 throw;
             }
-            catch
+            catch (Exception error)
             {
                 transportCancellation.Cancel();
                 _ = ObserveAsync(wire);
                 Interlocked.Exchange(ref broken, 1);
                 if (!shutdown.IsCancellationRequested)
+                {
                     Stop(process);
+                    if (error is IOException)
+                    {
+                        try { await diagnosticsTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+                        catch (TimeoutException) { }
+                    }
+                }
                 throw;
             }
         }

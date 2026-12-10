@@ -67,7 +67,7 @@ def mask_view(project, document, image, split, revision):
     paths = [str(path) for kind, path in sidecars(project, image, split) if kind == "masks"]
     view = {"path": image, "split": split, "width": document.width, "height": document.height,
             "revision": revision, "persisted": document.persisted, "mask_path": paths[0] if paths else None,
-            "project_digest": project._saved_digest,
+            "project_digest": project._saved_digest, "class_names": list(project.data.class_names),
             "indices_b64": base64.b64encode(document.render(copy_pixels=False)).decode("ascii")}
     locked = document.locked_pixels()
     if locked is not None:

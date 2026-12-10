@@ -51,7 +51,8 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         catch (Exception error)
         {
             ConnectionStatus = "연결 오류";
-            Status = error.Message;
+            string detail = connection.Diagnostics.Trim();
+            Status = detail.Length == 0 ? error.Message : error.Message + Environment.NewLine + detail;
         }
     }
 

@@ -21,7 +21,7 @@ def open_boxes(project, image, split):
         require_unrotated_image(path)
     record = annotation_view(project, path, split)
     return {**record, "task": project.task, "revision": annotation_revision(project, path, split),
-            "project_digest": project._saved_digest}
+            "project_digest": project._saved_digest, "class_names": list(project.data.class_names)}
 
 
 def save_boxes(project, image, split, revision, annotations):
@@ -43,4 +43,4 @@ def save_boxes(project, image, split, revision, annotations):
     result = edit_dataset(project, "annotations", [original["path"]], split=split,
                           annotations=annotations, expected_revision=revision)
     return {"saved": True, "revision": result["annotation_revision"],
-            "project_digest": project._saved_digest}
+            "project_digest": project._saved_digest, "class_names": list(project.data.class_names)}

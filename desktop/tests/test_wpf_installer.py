@@ -84,6 +84,31 @@ class WpfInstaller(unittest.TestCase):
                 installer.installed_files(work)
             self.assertTrue(manifest.is_file())
 
+    def test_rollback_checks_persisted_export_from_the_installed_app(self):
+        with TemporaryDirectory(prefix="wpf-package-test-") as temporary:
+            base = Path(temporary).resolve()
+            setups = []
+            for version in ("2.0.0", "1.0.0"):
+                directory = base / version
+                directory.mkdir()
+                name = f"DeepStudio-WPF-Setup-{version}-x64.exe"
+                (directory / name).touch()
+                installer.write_json(directory / "setup-artifact.json", {"file": name, "version": version})
+                setups.append(directory)
+            work, logs = base / "work", base / "logs"
+            original = work / "한글과 공백/project/exports/model.dvsenc"
+            original.parent.mkdir(parents=True)
+            original.write_bytes(b"original export")
+            (work / "project-export-sha256.txt").write_text(installer.sha256(original), encoding="ascii")
+            with patch.object(installer, "registered_path", side_effect=[base, None]), \
+                    patch.object(installer, "smoke_installed") as smoke:
+                installer.verify_installed_app(*setups, work, logs, after_rollback=True)
+                smoke.assert_called_once_with(base, work / "한글과 공백", logs / "rollback-wpf.log", train=False)
+            original.write_bytes(b"damaged export")
+            with patch.object(installer, "registered_path", side_effect=[base, None]), \
+                    self.assertRaisesRegex(RuntimeError, "removed or modified"):
+                installer.verify_installed_app(*setups, work, logs, after_rollback=True)
+
 
 if __name__ == "__main__":
     unittest.main()
