@@ -180,8 +180,11 @@ class Workspace:
             raise ValueError(f"라벨 PNG 오류: {path}")
         return label
 
-    def save_label(self, image_id, label):
-        """불량 영역 라벨 저장. 전부 0이면 라벨을 지운다 (= 불량 없는 이미지)."""
+    def save_label(self, image_id, label, *, save=True):
+        """불량 영역 라벨 저장. 전부 0이면 라벨을 지운다 (= 불량 없는 이미지).
+
+        save=False: workspace.json 저장을 미룬다 (프로젝트 가져오기처럼 수천 장을 연달아 넣을 때 마지막에 한 번).
+        """
         entry = self.find(image_id)
         label = np.asarray(label, dtype=np.uint8)
         valid = label[label != 255]
@@ -197,7 +200,8 @@ class Workspace:
             # 표에 보일 불량 덩어리 수 (화면 갱신 때 라벨을 다시 읽지 않게)
             entry["defects"] = int(sum(cv2.connectedComponents((label == c).astype(np.uint8))[0] - 1
                                        for c in np.unique(label) if c not in (0, 255)))
-        self.save()
+        if save:
+            self.save()
 
     def summary(self):
         rows = self.data["images"]
@@ -229,11 +233,16 @@ class Workspace:
                 if not folder.is_dir():
                     continue
                 files = image_files(folder)
+                before = {e["id"] for e in self.data["images"]}
                 added += self.add_images(files, split=target, save=False)
                 for path in files:
+                    # 새로 들어온 이미지만 프로젝트 라벨을 가져온다. 이미 있던 이미지는 Data Gen에서 고친
+                    # 라벨일 수 있어 다시 가져오기로 덮어쓰지 않는다.
+                    if self._id(path) in before:
+                        continue
                     label = self._project_label(root, split, path, task, names)
                     if label is not None:
-                        self.save_label(self._id(path), label)
+                        self.save_label(self._id(path), label, save=False)
             else:
                 raise ValueError(f"가져올 수 없는 작업 종류: {task}")
         self.save()
@@ -241,7 +250,10 @@ class Workspace:
 
     def _project_label(self, root, split, image_path, task, names):
         relative = image_path.relative_to(root / "images" / split)
-        shape = cv2.imdecode(np.fromfile(str(image_path), np.uint8), cv2.IMREAD_GRAYSCALE).shape
+        decoded = cv2.imdecode(np.fromfile(str(image_path), np.uint8), cv2.IMREAD_GRAYSCALE)
+        if decoded is None:                     # 깨진 이미지: 라벨 없이 두고 가져오기는 계속한다
+            return None
+        shape = decoded.shape
         if task == "segment":
             mask_path = (root / "masks" / split / relative).with_suffix(".png")
             if not mask_path.is_file():

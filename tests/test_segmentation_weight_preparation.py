@@ -68,7 +68,9 @@ def test_sam2_mirror_errors_preserve_both_download_causes(tmp_path, monkeypatch)
 def test_segmentation_group_covers_every_builtin_pretrained_model():
     from core.model_registry import builtin_model_specs
     # Each model's public catalog contract must be represented in preparation.
-    ids = {spec.model_id for spec in builtin_model_specs() if spec.task == 'segment' and spec.pretrained_asset}
+    # 라이선스상 사용자가 직접 넣는 가중치(DINOv3 등, '사용자 제공')는 내려받기 준비 대상이 아니다.
+    ids = {spec.model_id for spec in builtin_model_specs()
+           if spec.task == 'segment' and spec.pretrained_asset and '사용자 제공' not in spec.pretrained_asset}
     expected = {assets.BUILTIN_BACKBONE_ASSETS.get(model, model) for model in ids}
     assert expected == set(assets.SEGMENTATION_ASSET_IDS)
 

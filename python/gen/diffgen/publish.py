@@ -39,6 +39,13 @@ def set_status(folder, item_ids, status):
     return batch
 
 
+def published_in(item, project):
+    """이 프로젝트에 이미 추가한 항목인가 (다른 프로젝트에 추가한 것은 상관없음)."""
+    target = str(Path(project.project_dir).resolve())
+    records = item.get("published_all") or ([item["published"]] if item.get("published") else [])
+    return any(str(Path(r["project"]).resolve()) == target for r in records)
+
+
 def _read_label(path):
     label = cv2.imdecode(np.fromfile(str(path), np.uint8), cv2.IMREAD_UNCHANGED)
     if label is None or label.ndim != 2:
@@ -56,6 +63,10 @@ def plan(folder, project, item_ids):
     wanted = [item for item in batch["items"] if item["id"] in set(item_ids)]
     if not wanted:
         raise ValueError("추가할 항목을 선택하세요")
+    done = [item["id"] for item in wanted if published_in(item, project)]
+    if done:
+        # 같은 생성 이미지가 한 프로젝트의 학습·검증 양쪽에 들어가면 검증이 학습 데이터를 보게 된다
+        raise ValueError("이미 이 프로젝트에 추가한 항목: " + ", ".join(done))
     missing = set()
     actions = []
     for item in wanted:
@@ -99,6 +110,23 @@ def publish(folder, project, item_ids, *, split="train"):
 
     def target_name(item):
         return f"dg_{batch['id']}_{item['id']}.png"
+
+    def destinations(item, target):
+        name = target_name(item)
+        if task == "segment":
+            return [root / "images" / split / name, root / "masks" / split / name]
+        if task in ("detect", "obb"):
+            return [root / "images" / split / name, (root / "labels" / split / name).with_suffix(".txt")]
+        if task == "classify":
+            return [root / split / target / name]
+        return [root / ("test/defect" if target == "defect" else "train/good") / name]
+
+    # 쓰기 전에 전부 확인: 중간에 기존 파일을 만나 일부만 쓰고 멈추면, 기록(batch.json)이 안 남아
+    # 다시 추가할 때마다 앞 항목에서 계속 실패했다 → 하나라도 있으면 아무것도 쓰지 않는다
+    existing = [str(path) for item, target in actions for path in destinations(item, target) if path.exists()]
+    if existing:
+        raise FileExistsError("이미 있는 파일 (아무것도 추가하지 않음): " + ", ".join(existing[:5]) +
+                              (f" 외 {len(existing) - 5}개" if len(existing) > 5 else ""))
 
     def unique(path):
         if path.exists():
@@ -150,7 +178,9 @@ def publish(folder, project, item_ids, *, split="train"):
             shutil.copyfile(image_src, image_dst)
             written.append(image_dst)
     for item, _target in actions:
+        record = {"project": str(project.project_dir), "task": task, "split": split}
         item["status"] = "approved"
-        item["published"] = {"project": str(project.project_dir), "task": task, "split": split}
+        item["published"] = record                                     # 마지막 추가 (화면 표시용)
+        item["published_all"] = [*(item.get("published_all") or []), record]
     _atomic_json(folder / "batch.json", batch)
     return written

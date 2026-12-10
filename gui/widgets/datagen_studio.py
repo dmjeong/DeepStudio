@@ -530,13 +530,14 @@ class DataGenStudio(QWidget):
         self.show_batch()
 
     def publish(self):
-        from gen.diffgen.publish import load_batch, publish
+        from gen.diffgen.publish import load_batch, publish, published_in
         folder = self.batch_combo.currentData()
         if not folder:
             raise ValueError("생성 묶음이 없습니다")
-        ids = [i["id"] for i in load_batch(folder)["items"] if i["status"] == "approved" and not i.get("published")]
+        ids = [i["id"] for i in load_batch(folder)["items"]
+               if i["status"] == "approved" and not published_in(i, self.project)]
         if not ids:
-            raise ValueError("승인했고 아직 추가하지 않은 항목이 없습니다")
+            raise ValueError("승인했고 아직 이 프로젝트에 추가하지 않은 항목이 없습니다")
         split = self.split_combo.currentData()
         if QMessageBox.question(self, "프로젝트에 추가",
                                 f"{len(ids)}개를 현재 프로젝트({self.project.task})의 {split}에 추가할까요? "

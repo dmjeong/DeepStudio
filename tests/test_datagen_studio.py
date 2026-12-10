@@ -217,8 +217,8 @@ def test_generation_batch_and_publish_to_every_task(trained, tmp_path):
     written = publish(folder, seg, ids)
     mask = cv2.imread(str([p for p in written if "masks" in str(p)][0]), cv2.IMREAD_UNCHANGED)
     assert set(np.unique(mask)) - {0} <= {2, 3}                      # 프로젝트 클래스 번호로 바뀜
-    with pytest.raises(FileExistsError):
-        publish(folder, seg, ids)                                   # 덮어쓰지 않는다
+    with pytest.raises(ValueError, match="이미 이 프로젝트에 추가"):
+        publish(folder, seg, ids, split="val")                      # 같은 항목을 학습·검증 양쪽에 넣지 않는다
 
     det = ProjectManager.create_new("d", "detect", str(tmp_path / "d"), list(reversed(names)))
     written = publish(folder, det, ids)
@@ -337,3 +337,103 @@ def test_variation_keeps_labeled_defects_and_carries_the_label(trained):
     image = cv2.imread(str(folder / item["image"]), cv2.IMREAD_UNCHANGED)
     original = cv2.imread(entry["path"], cv2.IMREAD_UNCHANGED)
     assert np.array_equal(image[source > 0], original[source > 0])     # 불량 픽셀은 바뀌지 않는다
+
+
+# ── 검토에서 찾은 버그의 회귀 테스트 ──────────────────────────
+def test_defect_generation_keeps_labels_already_on_the_base_image(trained):
+    """바탕 이미지에 이미 라벨된 불량은 결과 라벨에 남고, 자동 배치는 그 불량을 피한다."""
+    from gen.diffgen.generate import run_generation
+    from gen.diffgen.publish import load_batch
+    ws, best = trained
+    entry = next(e for e in ws.images if e.get("mask"))
+    source = ws.read_label(entry)
+    out = run_generation(ws, str(best), {"mode": "defect", "count": 1, "bases": [entry["path"]], "per_image": 1,
+                                         "steps": 2, "seed": 5, "device": "cpu"}, log=lambda _m: None)
+    folder = Path(out["batch"])
+    item = load_batch(folder)["items"][0]
+    label = cv2.imread(str(folder / item["mask"]), cv2.IMREAD_UNCHANGED)
+    assert np.array_equal(label[source > 0], source[source > 0])        # 원래 불량의 라벨이 그대로
+    new = (label > 0) & (source == 0)
+    assert new.any()                                                    # 새 불량도 라벨됨
+    near = cv2.dilate((source > 0).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    assert not (new & near).any()                                       # 기존 불량과 겹치거나 붙지 않음
+
+
+def test_drawn_region_next_to_an_existing_defect_does_not_repaint_it(trained):
+    """직접 그린 영역의 넓힌 테두리가 기존 불량에 닿아도 그 픽셀은 그대로 (불량은 지워지고 라벨만 남는 일 없음)."""
+    from gen.diffgen.generate import Generator
+    ws, best = trained
+    gen = Generator.load(best, "cpu")
+    entry = next(e for e in ws.images if e.get("mask"))
+    image = cv2.imread(entry["path"], cv2.IMREAD_UNCHANGED)
+    source = ws.read_label(entry)
+    ys, xs = np.nonzero(source == 1)
+    request = np.zeros_like(source)
+    request[ys.min():ys.max() + 1, xs.max() + 2:xs.max() + 6] = 1       # 기존 spot 바로 오른쪽 (테두리가 겹침)
+    result, label = gen.defects(image, [(request, "crack")], steps=2, seed=1, label=source)
+    keep = (source > 0) & (request == 0)
+    assert np.array_equal(result[keep], image[keep]) and np.array_equal(label[keep], source[keep])
+
+
+def test_refine_label_keeps_a_defect_that_fills_most_of_the_region():
+    """불량이 생성 영역의 절반을 넘어도 라벨이 줄어들지 않는다 (예전: 영역 중앙값 기준 → 거의 다 빠짐)."""
+    from gen.diffgen.generate import refine_label
+    before = np.full((60, 60), 50, np.uint8)
+    after = before.copy()
+    rng = np.random.default_rng(0)
+    after[10:50, 10:50] = 50 + rng.integers(-3, 4, (40, 40))                   # 다시 그린 정상 (잡음)
+    request = np.zeros_like(before)
+    cv2.circle(request, (30, 30), 15, 1, -1)
+    after[request > 0] = 90                                                    # 큰 불량의 흐린 가장자리 (+40)
+    cv2.circle(after, (30, 30), 7, 230, -1)                                    # 밝은 중심 (+180)
+    # 영역 중앙값 = 가장자리 밝기(40) → 예전 기준 100 → 중심만 라벨되고 가장자리가 빠졌다
+    region = cv2.dilate(request, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    label = refine_label(before, after, region, request)
+    assert (label & request).sum() >= 0.95 * request.sum()
+    assert not (label & (region > 0) & (cv2.dilate(request, np.ones((3, 3), np.uint8)) == 0)).any()
+
+
+def test_publish_writes_nothing_when_any_destination_exists(trained, tmp_path):
+    """중간 항목의 대상 파일이 이미 있으면 앞 항목도 쓰지 않는다 (다시 추가할 수 있게)."""
+    from core.project import ProjectManager
+    from gen.diffgen.generate import run_generation
+    from gen.diffgen.publish import load_batch, publish
+    ws, best = trained
+    bases = [e["path"] for e in ws.images if e["split"] == "val"]
+    out = run_generation(ws, str(best), {"mode": "defect", "count": 2, "bases": bases, "per_image": 1,
+                                         "steps": 2, "seed": 9, "device": "cpu"}, log=lambda _m: None)
+    folder = Path(out["batch"])
+    batch = load_batch(folder)
+    ids = [item["id"] for item in batch["items"]]
+    names = sorted({d["class_name"] for item in batch["items"] for d in item["defects"]})
+    det = ProjectManager.create_new("d2", "detect", str(tmp_path / "d2"), names)
+    blocker = Path(det.data.root) / "images" / "train" / f"dg_{batch['id']}_{ids[1]}.png"
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_bytes(b"x")
+    with pytest.raises(FileExistsError, match="아무것도 추가하지 않음"):
+        publish(folder, det, ids)
+    assert sorted(p.name for p in (Path(det.data.root) / "images" / "train").iterdir()) == [blocker.name]
+    assert not any(item.get("published") for item in load_batch(folder)["items"])
+    blocker.unlink()
+    assert len(publish(folder, det, ids)) == 4                          # 막던 파일을 치우면 정상 추가
+
+
+def test_reimport_keeps_labels_edited_in_data_gen(tmp_path):
+    """프로젝트를 다시 가져와도 Data Gen에서 고친 라벨은 덮어쓰지 않고, 깨진 이미지는 건너뛴다."""
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["background", "spot"])
+    root = Path(project.data.root)
+    masks = _images(root / "images" / "train", count=2)
+    for i, mask in enumerate(masks):
+        (root / "masks" / "train").mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(root / "masks" / "train" / f"{i}.png"), (mask == 1).astype(np.uint8))
+    (root / "images" / "train" / "broken.png").write_bytes(b"not an image")
+    ws = Workspace(tmp_path / "ws")
+    assert ws.import_project(project, splits=("train",)) == 3
+    first = next(e for e in ws.images if e["path"].endswith("0.png"))
+    edited = np.zeros((48, 72), np.uint8)
+    edited[5:9, 5:9] = 1
+    ws.save_label(first["id"], edited)
+    ws.import_project(project, splits=("train",))
+    assert np.array_equal(Workspace(ws.root).read_label(ws.find(first["id"])), edited)
