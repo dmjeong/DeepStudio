@@ -74,7 +74,7 @@ def archived_results(project, key):
 
 def review(root, project, data):
     records = [read_json(path) for path in root.glob("*.json") if path.stem.isdecimal()]
-    options = {key: data[key] for key in ("class_name", "decision", "search", "sort", "descending", "threshold") if key in data}
+    options = {key: data[key] for key in ("class_name", "decision", "search", "sort", "descending", "threshold", "segment_rules") if key in data}
     # The table needs only display fields. Load the defect/IoU arrays on row selection.
     page = review_page(records, project=project, offset=data.get("offset", 0), limit=data.get("limit", 100), **options)
     columns = ("index", "filename", "source_class", "task", "summary", "decision", "display_score", "inference_sec", "elapsed_sec", "error")

@@ -2,7 +2,11 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="190"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="프로젝트 클래스 생성" Style="{StaticResource Heading}"/>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Content="학습형 불량 생성" Click="OpenLearned" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
+            <Button DockPanel.Dock="Right" Content="정답 참조 합성" Click="OpenReference" IsEnabled="{Binding CanEdit}" Margin="4,0"/>
+            <TextBlock Text="프로젝트 클래스 생성" Style="{StaticResource Heading}"/>
+        </DockPanel>
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="250"/></Grid.ColumnDefinitions>
             <DataGrid x:Name="Rules" AutoGenerateColumns="False" CanUserAddRows="False" Margin="0,0,8,0">

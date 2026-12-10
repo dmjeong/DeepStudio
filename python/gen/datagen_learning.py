@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 from PIL import Image
-from .datagen_store import DataGenStore, checkpoint_decision, image8, mask_image, save_png, uid
+from .datagen_store import DataGenStore, checkpoint_decision, generation_checkpoint, image8, mask_image, save_png, uid
 from webapp.storage import digest, read_json, write_json
 
 
@@ -319,10 +319,10 @@ def generate(context, payload, project):
     store = DataGenStore(project)
     model = store.record("models", payload["model_id"])
     cfg = model["config"]
-    key = payload.get("checkpoint") or model.get("best_quality") or model.get("best_val_loss")
-    record = next((v for v in model["checkpoints"] if v["id"] == key), None)
+    record = generation_checkpoint(model, payload.get("checkpoint"))
     if record is None:
         raise ValueError("검증 손실이 측정된 모델 또는 명시적인 완료 체크포인트를 선택하세요")
+    key = record["id"]
     checkpoint = store.root / "models" / model["id"] / "checkpoints" / key / "adapter.safetensors"
     if digest(checkpoint) != record["adapter_sha256"] or base_fingerprint(cfg["base_model"]) != model["base_sha256"]:
         raise ValueError("모델 가중치 무결성 오류")

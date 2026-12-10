@@ -51,7 +51,7 @@ public partial class ApplicationHost : Application
         var settings = EngineEnvironment.Resolve();
         await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
         var workspace = new Workspace(session);
-        var window = new MainWindow(workspace);
+        var window = new MainWindow(workspace, smokeTest: true);
         window.Show();
         await workspace.ConnectAsync();
         Require(workspace.Connected && workspace.Models.Any(item => item.Id == "unet_lite"), workspace);
@@ -82,8 +82,9 @@ public partial class ApplicationHost : Application
             await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
             Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
 
-            await window.VerifyReviewAsync([Path.Combine(project, "data", "images", "val", "0.png"),
-                                            Path.Combine(project, "data", "images", "val", "1.png")]);
+            string[] reviewImages = [Path.Combine(project, "data", "images", "val", "0.png"),
+                                     Path.Combine(project, "data", "images", "val", "1.png")];
+            await window.VerifyReviewAsync(reviewImages);
             Require(Directory.EnumerateDirectories(Path.Combine(project, "inference-runs")).Any(), workspace);
             WriteSmokeLog("WPF batch inference: two images, original comparison, project-owned archive");
 
@@ -105,6 +106,15 @@ public partial class ApplicationHost : Application
             await workspace.ExportSegmentationAsync(encrypted, key);
             Require(workspace.ExportPath == encrypted && File.Exists(encrypted), workspace);
             WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model written");
+            Require(await window.VerifyAdditionalPagesAsync(reviewImages, encrypted, key), workspace);
+            var saved = await workspace.RequestAsync("inference_runs", new { project_path = workspace.ProjectPath });
+            var runIds = saved.GetProperty("runs").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
+            var comparison = await workspace.RequestAsync("inference_compare", new { project_path = workspace.ProjectPath, run_ids = runIds });
+            Require(comparison.GetProperty("ground_truth_count").GetInt32() == reviewImages.Length, workspace);
+            WriteSmokeLog("WPF model settings, VLM preview, encrypted ORT inference and archived model comparison passed");
+            var recent = await workspace.RequestAsync("project_recent");
+            Require(recent.GetProperty("paths")[0].GetString() == workspace.ProjectPath, workspace);
+            await workspace.SaveProjectAsync();
             var tracking = await workspace.RequestAsync("training_history", new { project_path = workspace.ProjectPath });
             Require(tracking.GetProperty("runs").EnumerateArray().Any(row => row.GetProperty("best_epoch").GetInt32() == 1), workspace);
             var catalog = await workspace.RequestAsync("model_settings");

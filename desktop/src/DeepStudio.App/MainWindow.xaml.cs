@@ -10,11 +10,13 @@ namespace DeepStudio.App;
 public partial class MainWindow : Window
 {
     private readonly Workspace workspace;
+    private readonly bool smokeTest;
     private ExportOptions exportOptions = new();
 
-    internal MainWindow(Workspace workspace)
+    internal MainWindow(Workspace workspace, bool smokeTest = false)
     {
         this.workspace = workspace;
+        this.smokeTest = smokeTest;
         InitializeComponent();
         DataContext = workspace;
         Dataset.Attach(workspace);
@@ -46,6 +48,14 @@ public partial class MainWindow : Window
             await RefreshTrainingFormAsync();
     }
 
+    internal async Task<bool> VerifyAdditionalPagesAsync(string[] images, string model, string key)
+    {
+        await ModelSettings.ActivateAsync();
+        await VlmReview.ActivateAsync();
+        return ModelSettings.CatalogCount >= 44 && VlmReview.ModelCount >= 2 &&
+            await VlmReview.VerifyPreviewAsync(images[0]) && await Review.VerifyEncryptedAsync(model, key, images);
+    }
+
     internal Task VerifyDatasetBoxesAsync() => Dataset.VerifyBoxesAsync();
 
     internal Task VerifyDatasetEditorAsync()
@@ -61,6 +71,44 @@ public partial class MainWindow : Window
             Dataset.ResetDocument();
             await workspace.OpenProjectAsync(dialog.FileName);
         }
+    }
+
+    private async void SaveProject(object sender, RoutedEventArgs e)
+    {
+        if (Dataset.IsDirty)
+            await Dataset.SaveAnnotationAsync();
+        if (!Dataset.IsDirty)
+            await workspace.SaveProjectAsync();
+    }
+
+    private async void OpenRecent(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var recent = await workspace.RequestAsync("project_recent");
+            var paths = recent.GetProperty("paths").EnumerateArray().Select(row => row.GetString()).ToArray();
+            if (paths.Length == 0)
+            {
+                MessageBox.Show(this, "열 수 있는 최근 프로젝트가 없습니다.", "최근 프로젝트");
+                return;
+            }
+            var list = new ListBox { ItemsSource = paths, SelectedIndex = 0 };
+            var open = new Button { Content = "열기", IsDefault = true, Margin = new Thickness(0, 8, 0, 0) };
+            var content = new DockPanel { Margin = new Thickness(12) };
+            DockPanel.SetDock(open, Dock.Bottom);
+            content.Children.Add(open);
+            content.Children.Add(list);
+            var dialog = new Window { Title = "최근 프로젝트", Owner = this, Content = content,
+                Width = 620, Height = 330, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            open.Click += (_, _) => { if (list.SelectedItem is string) dialog.DialogResult = true; };
+            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is string) dialog.DialogResult = true; };
+            if (dialog.ShowDialog() == true && list.SelectedItem is string path && Dataset.CanLeaveImage())
+            {
+                Dataset.ResetDocument();
+                await workspace.OpenProjectAsync(path);
+            }
+        }
+        catch (Exception error) { MessageBox.Show(this, error.Message, "최근 프로젝트"); }
     }
 
     private async void CreateProject(object sender, RoutedEventArgs e)
@@ -189,6 +237,11 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (smokeTest)
+        {
+            base.OnClosing(e);
+            return;
+        }
         if (!Dataset.CanLeaveImage())
         {
             e.Cancel = true;

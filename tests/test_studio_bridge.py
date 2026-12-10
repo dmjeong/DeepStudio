@@ -236,6 +236,11 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert saved["project_digest"] == trained["project_digest"] != opened["project_digest"]
         assert len(saved["project"]["runs"]) == 1
         assert saved["project"]["runs"][0]["config_snapshot"]["job_id"] == training["id"]
+        assert call("project_recent")["paths"][0] == str(path)
+        with pytest.raises(RemoteError) as stale:
+            call("project_save", {"project_path": str(path), "project_digest": opened["project_digest"]})
+        assert stale.value.code == "project_conflict"
+        assert call("project_save", {"project_path": str(path), "project_digest": saved["project_digest"]})["project_digest"] == saved["project_digest"]
 
     with connection(state) as call:
         assert call("start", request, request_id="first-training")["id"] == training["id"]
@@ -244,7 +249,8 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert call("read", {"job_id": training["id"]})["project_digest"] == saved["project_digest"]
         image = str(Path(project["data"]["val_dir"]) / "원본 0.png")
         inference = call("start", {"kind": "infer", "weights": checkpoint, "project_path": str(path),
-                                   "images": [image], "device": "cpu", "gradcam": False, "threads": 1})
+                                   "images": [image], "device": "cpu", "gradcam": False, "threads": 1,
+                                   "capture_masks": True, "segment_review": {"capture_masks": True}})
         inferred, events = wait_for_job(call, inference["id"])
         assert inferred["job"]["status"] == "completed", inferred["console"]
         detail = next(e["args"][0] for e in events if e["event"] == "inference_result")
@@ -290,6 +296,11 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
             assert view["job"]["status"] == "completed", (view["job"], view["console"])
             shown = call("inference_image", {"project_path": str(path), "run_id": deployed["id"], "index": 0})
             assert shown["original_png"] and shown["result_png"]
+            if target == encrypted:
+                archive = call("start", {"kind": "inference_archive", "project_path": str(path), "job_id": deployed["id"]})
+                assert wait_for_job(call, archive["id"])[0]["job"]["status"] == "completed"
+                compare = call("inference_compare", {"project_path": str(path), "run_ids": [inference["id"], deployed["id"]]})
+                assert compare["ground_truth_count"] == 1 and len(compare["rows"]) == 2
         monkeypatch.syspath_prepend(str(ROOT / "python"))
         from export.model_crypto import load_package
         config, graphs = load_package(encrypted, secret)

@@ -12,6 +12,7 @@
                 <Button Content="중지" Click="Stop" Margin="4,0" IsEnabled="{Binding CanCancel}"/>
                 <Button Content="결과 보관" Click="Archive" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="보관 열기" Click="OpenRuns" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="모델 비교" Click="CompareRuns" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
             </WrapPanel>
         </DockPanel>
         <StackPanel Grid.Row="1">
@@ -26,6 +27,10 @@
                 <CheckBox x:Name="Full" Content="원본 전체" Margin="4,0" VerticalAlignment="Center"/>
                 <Button Content="암호 키" Click="ChooseKey" Margin="6,0"/>
                 <Button Content="크롭 JSON" Click="SelectCrop" Margin="6,0"/>
+                <ComboBox x:Name="Device" SelectedValuePath="Tag" SelectedIndex="0" Width="98" Margin="6,0" AutomationProperties.Name="체크포인트 추론 장치">
+                    <ComboBoxItem Content="CPU" Tag="cpu"/><ComboBoxItem Content="NVIDIA" Tag="cuda"/>
+                </ComboBox>
+                <Button Content="판정 기준" Click="OpenRules" Margin="4,0"/>
             </WrapPanel>
         </StackPanel>
         <Grid Grid.Row="2">
@@ -38,6 +43,11 @@
                 <ComboBox x:Name="Classes" Width="128" SelectionChanged="ApplyFilters" AutomationProperties.Name="정답 클래스 필터"/>
                 <ComboBox x:Name="Decisions" Width="128" Margin="6,0" SelectionChanged="ApplyFilters" AutomationProperties.Name="판정 필터"/>
                 <TextBox x:Name="Search" Width="130" AutomationProperties.Name="파일 이름 검색"/>
+                <ComboBox x:Name="Order" Width="100" Margin="6,0" SelectedValuePath="Tag" SelectedIndex="0" AutomationProperties.Name="결과 정렬">
+                    <ComboBoxItem Content="입력순" Tag="index"/><ComboBoxItem Content="점수" Tag="score"/>
+                    <ComboBoxItem Content="파일명" Tag="filename"/><ComboBoxItem Content="추론 시간" Tag="inference_sec"/>
+                </ComboBox>
+                <CheckBox x:Name="Descending" Content="내림차순" VerticalAlignment="Center"/>
                 <Button Content="필터 적용" Click="SearchRows" Margin="6,0"/>
                 <Button Content="이전" Click="Previous"/><Button Content="다음" Click="Next" Margin="4,0"/>
             </WrapPanel>

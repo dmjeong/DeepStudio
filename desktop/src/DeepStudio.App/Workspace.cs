@@ -61,6 +61,15 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
             : "프로젝트를 열었습니다.";
     });
 
+    internal Task SaveProjectAsync() => RunAsync(async () =>
+    {
+        if (ProjectPath.Length == 0)
+            return;
+        var result = await RequestAsync("project_save", new { project_path = ProjectPath, project_digest = projectDigest });
+        AcceptDatasetRevision(result);
+        Status = "프로젝트를 저장했습니다.";
+    });
+
     private void DisplayProject(JsonElement response)
     {
         var project = response.GetProperty("project");

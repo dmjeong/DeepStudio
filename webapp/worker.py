@@ -900,6 +900,11 @@ def dataset_edit(context, payload):
     return {"status": "completed", "output": result}
 
 
+def datagen_manage(context, payload):
+    from studio_bridge.synthesis_page import datagen_manage as manage
+    return manage(context, payload)
+
+
 def datagen_train(context, payload):
     from gen.datagen_learning import train
     from gen.datagen_store import DataGenStore
@@ -977,7 +982,7 @@ def vlm_job(context, payload):
     return run_vlm(context, payload)
 
 
-OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate,
+OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,

@@ -89,6 +89,7 @@ public partial class DatasetPage : UserControl
         edited.BeginStroke(column, row, 0, 0);
         RenderChanges();
         edited.EndStroke();
+        UpdateControls();
         Undo(this, new RoutedEventArgs());
         if (edited.Pixels.Span[where] != 1)
             throw new InvalidDataException("지우개 되돌리기 결과가 다릅니다.");
@@ -300,7 +301,7 @@ public partial class DatasetPage : UserControl
 
     private async void Save(object sender, RoutedEventArgs e) => await SaveAnnotationAsync();
 
-    private Task SaveAnnotationAsync() => IsBoxTask ? SaveBoxesAsync() : SaveMaskAsync();
+    internal Task SaveAnnotationAsync() => IsBoxTask ? SaveBoxesAsync() : SaveMaskAsync();
 
     private void BeginStroke(object sender, MouseButtonEventArgs e)
     {

@@ -20,6 +20,9 @@ public partial class ReviewPage : UserControl
     private Workspace? workspace;
     private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
     private bool archived, populating;
+    private int minArea = 1;
+    private double minScore;
+    private double? anomalyThreshold;
     private int offset, count, pageRevision, imageRevision;
     private const int PerPage = 60;
 
@@ -97,16 +100,74 @@ public partial class ReviewPage : UserControl
             var job = await workspace.RunWorkspaceJobAsync(new
             {
                 kind = "infer", project_path = attachedProject, weights = Model.Text, images,
-                runtime = Runtime.SelectedValue, threads, device = "cpu", gradcam = Cam.IsChecked == true,
+                runtime = Runtime.SelectedValue, threads,
+                device = Model.Text.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ? Device.SelectedValue : "cpu",
+                gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
-                segment_review = new { min_area = 1, min_score = 0, capture_masks = true },
+                segment_review = new { min_area = minArea, min_score = minScore, capture_masks = true },
             }, "이미지 추론 중");
             archived = false;
             runId = job.Id;
             await ResetReviewAsync();
         }
         catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void OpenRules(object sender, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        var area = Add("분할 최소 면적 (px)", minArea.ToString(CultureInfo.InvariantCulture));
+        var score = Add("분할 최소 점수 (0–1)", minScore.ToString(CultureInfo.InvariantCulture));
+        var threshold = Add("이상검출 임계값 (비워두면 모델 설정)", anomalyThreshold?.ToString(CultureInfo.InvariantCulture) ?? "");
+        var notice = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
+        var ok = new Button { Content = "적용", IsDefault = true };
+        panel.Children.Add(notice);
+        panel.Children.Add(ok);
+        var dialog = new Window { Title = "판정 기준", Owner = Window.GetWindow(this), Content = panel, Width = 400,
+            SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        ok.Click += (_, _) =>
+        {
+            if (!int.TryParse(area.Text, out int pixels) || pixels < 0 ||
+                !double.TryParse(score.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence) ||
+                !double.IsFinite(confidence) || confidence is < 0 or > 1)
+            {
+                notice.Text = "면적은 음이 아닌 정수, 점수는 0–1 사이로 입력하세요.";
+                return;
+            }
+            double parsed = 0;
+            if (threshold.Text.Length != 0 &&
+                (!double.TryParse(threshold.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || !double.IsFinite(parsed)))
+            {
+                notice.Text = "이상검출 임계값을 숫자로 입력하세요.";
+                return;
+            }
+            minArea = pixels; minScore = confidence; anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
+            dialog.DialogResult = true;
+        };
+        if (dialog.ShowDialog() == true && runId.Length > 0)
+            await ResetReviewAsync();
+
+        TextBox Add(string label, string value)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 0) });
+            var box = new TextBox { Text = value };
+            panel.Children.Add(box);
+            return box;
+        }
+    }
+
+    internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
+    {
+        Activate();
+        modelPath = model;
+        keyPath = key;
+        Runtime.SelectedValue = "onnxruntime";
+        await RunAsync(images);
+        if (VisibleResults != images.Length || !HasComparison || archived)
+            return false;
+        await ArchiveAsync();
+        return archived;
     }
 
     private async void Stop(object sender, RoutedEventArgs e)
@@ -156,6 +217,12 @@ public partial class ReviewPage : UserControl
         catch (Exception error) { Note.Text = error.Message; }
     }
 
+    private void CompareRuns(object sender, RoutedEventArgs e)
+    {
+        if (workspace is not null && attachedProject.Length > 0)
+            new InferenceCompareWindow(workspace, attachedProject) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private async Task ResetReviewAsync()
     {
         populating = true;
@@ -184,6 +251,8 @@ public partial class ReviewPage : UserControl
             {
                 project_path = attachedProject, run_id = runId, saved = archived, offset, limit = PerPage, search = Search.Text,
                 class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
+                threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
+                segment_rules = new { min_area = minArea, min_score = minScore },
             });
             if (revision != pageRevision)
                 return;

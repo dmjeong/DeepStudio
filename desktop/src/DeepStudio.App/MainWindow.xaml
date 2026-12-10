@@ -47,8 +47,11 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel MaxWidth="690" HorizontalAlignment="Left">
                             <TextBlock Text="프로젝트" Style="{StaticResource Heading}" />
-                            <Button Content="프로젝트 열기" Click="OpenProject" HorizontalAlignment="Left"
-                                    IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="OpenProject" />
+                            <WrapPanel>
+                                <Button Content="프로젝트 열기" Click="OpenProject" IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="OpenProject" />
+                                <Button Content="최근 프로젝트" Click="OpenRecent" Margin="6,0" IsEnabled="{Binding CanEdit}" />
+                                <Button Content="프로젝트 저장" Click="SaveProject" IsEnabled="{Binding CanEdit}" />
+                            </WrapPanel>
                             <TextBlock Margin="0,8,0,14" Text="{Binding ProjectPath}" Foreground="{StaticResource TextSecondary}" />
                             <Separator />
                             <TextBlock Text="새 프로젝트" FontSize="17" FontWeight="SemiBold" Margin="0,12,0,4" />

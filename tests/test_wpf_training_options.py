@@ -109,3 +109,20 @@ def test_classification_options_drive_actual_scratch_worker(tmp_path):
         assert any(event["event"] == "epoch_finished" for event in result["events"])
     finally:
         jobs.close()
+
+
+def test_every_built_in_model_has_a_native_training_profile(tmp_path):
+    from core.model_registry import ModelRegistry
+
+    models = ModelRegistry.builtin().list(surface="desktop")
+    assert len(models) == 44
+    projects = {task: project(tmp_path, task) for task in {spec.task for spec in models}}
+    for spec in models:
+        current = projects[spec.task]
+        profile = training_options(current, spec.model_id)
+        assert profile["runnable"] and profile["modes"], spec.model_id
+        assert profile["defaults"]["model_id"] == spec.model_id
+        assert profile["defaults"]["in_channels"] in spec.input_channels
+        assert profile["defaults"]["training_mode"] in {mode["id"] for mode in profile["modes"]}
+        assert set(profile["input_channels"]) == set(spec.input_channels)
+        assert {"infer", "export_onnx", "cpp", "csharp"} <= set(spec.capabilities), spec.model_id

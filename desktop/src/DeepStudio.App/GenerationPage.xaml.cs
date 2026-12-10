@@ -149,6 +149,26 @@ public partial class GenerationPage : UserControl
         catch (Exception error) { Note.Text = error.Message; }
     }
 
+    private void OpenReference(object sender, RoutedEventArgs e)
+    {
+        if (workspace?.DatasetTask != "segment")
+        {
+            Note.Text = "정답 참조 합성은 Segmentation 프로젝트에서 사용할 수 있습니다.";
+            return;
+        }
+        new SegSynthesisWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
+    private void OpenLearned(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || workspace.ProjectPath.Length == 0)
+        {
+            Note.Text = "먼저 프로젝트를 여세요.";
+            return;
+        }
+        new LearnedGenerationWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
     private async void Cancel(object sender, RoutedEventArgs e) { if (workspace is not null) await workspace.CancelAsync(); }
 
     private static BitmapImage ImageAt(string path)

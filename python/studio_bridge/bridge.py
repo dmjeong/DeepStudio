@@ -71,11 +71,13 @@ class StudioBridge:
     def __init__(self, state_dir):
         self.manager = JobManager(state_dir)
         self.receipts = Path(state_dir) / "bridge-requests"
+        self.recent_file = Path(state_dir) / "recent-wpf.json"
         self.closed = False
         self.cancel_timer = None
         from .tracking import TrackingViewer
         from .model_settings import model_settings
         from .vlm_settings import vlm_settings, vlm_preview, vlm_save_sample
+        from .synthesis_page import synthesis_page, learned_generation
 
         self.tracking = TrackingViewer()
         self.commands = {
@@ -83,11 +85,16 @@ class StudioBridge:
             "catalog": self.catalog,
             "project_create": self.project_create,
             "project_open": self.project_open,
+            "project_save": self.project_save,
+            "project_recent": self.project_recent,
             "training_options": self.training_options,
             "inference_runs": self.inference_runs,
             "inference_results": self.inference_results,
             "inference_image": self.inference_image,
+            "inference_compare": self.inference_compare,
             "generation_info": self.generation_info,
+            "synthesis_page": lambda data: synthesis_page(self, data),
+            "learned_generation": lambda data: learned_generation(self, data),
             "training_history": self.training_history,
             "mlflow_start": self.mlflow_start,
             "mlflow_status": lambda _: self.tracking.status(),
@@ -201,7 +208,7 @@ class StudioBridge:
         if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             raise ValueError("클래스 이름 목록을 지정하세요.")
         project = ProjectManager.create_new(data["name"], data["task"], path, names)
-        ProjectManager.save(project)
+        self._remember_project(ProjectManager.save(project))
         return _project(project)
 
     def project_open(self, data):
@@ -228,7 +235,31 @@ class StudioBridge:
             reconciled |= "project_digest" in view
         if reconciled:
             project = ProjectManager.load(path)
+        self._remember_project(path)
         return {**_project(project), "recovery_warnings": warnings}
+
+    def project_recent(self, _):
+        with suppress(OSError, ValueError):
+            rows = read_json(self.recent_file)
+            if isinstance(rows, list):
+                return {"paths": [path for path in rows[:12] if isinstance(path, str) and Path(path).is_file()]}
+        return {"paths": []}
+
+    def _remember_project(self, path):
+        # Optional navigation history should never prevent opening a project.
+        with suppress(OSError, RuntimeError):
+            with exclusive_file(self.recent_file.with_suffix(".lock")):
+                previous = self.project_recent({})["paths"]
+                paths = [path, *(item for item in previous if os.path.normcase(path) != os.path.normcase(item))]
+                write_json(self.recent_file, paths[:12])
+
+    def project_save(self, data):
+        expected = data.get("project_digest")
+        if not isinstance(expected, str) or len(expected) != 64:
+            raise ValueError("열어 둔 프로젝트 버전이 필요합니다.")
+        project = self._load_project(data.get("project_path"), expected)
+        ProjectManager.save(project)
+        return _project(project)
 
     def _load_project(self, path, expected_digest=None):
         project = ProjectManager.load(_path(path, "프로젝트", ".dvproj"))
@@ -325,6 +356,12 @@ class StudioBridge:
 
         _, source = self._inference_source(data)
         return review_image(source, data.get("index"), cam=bool(data.get("cam")), region_id=data.get("region_id"))
+
+    def inference_compare(self, data):
+        from .inference_compare import compare_archived
+
+        project = self._load_project(data.get("project_path"))
+        return compare_archived(project, data.get("run_ids"))
 
     def generation_info(self, data):
         from gen.project_generation import ProjectGenerationStore, class_options

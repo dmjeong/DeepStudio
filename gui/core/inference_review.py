@@ -183,11 +183,11 @@ def restored_result(row):
 
 def review_page(records, *, threshold=None, class_name="", decision="", search="",
                 selected=None, selected_only=False, sort="index", descending=False, offset=0, limit=60,
-                project=None):
+                project=None, segment_rules=None):
     """Filter/sort the complete job before pagination. Index always identifies the raw file."""
     if sort not in {"index", "source_class", "filename", "decision", "score", "inference_sec"}:
         raise ValueError("지원하지 않는 정렬 열입니다")
-    rows = [review_record(row, threshold) for row in records]
+    rows = [review_record(row, threshold, segment_rules) for row in records]
     options = review_filter_options(rows, project=project)
     scores = [float(row["score"]) for row in rows if row.get("task") == "anomaly" and finite(row.get("score"))]
     thresholds = sorted({float(row["saved_threshold"]) for row in rows if row.get("task") == "anomaly" and finite(row.get("saved_threshold"))})

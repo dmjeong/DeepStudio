@@ -1,0 +1,158 @@
+from contextlib import closing
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+import pytest
+
+from core.project import ProjectManager
+from model_runtime.worker_protocol import request_frame
+from studio_bridge.bridge import StudioBridge
+from studio_bridge.inference import archive_inference
+from studio_bridge.inference_compare import compare_archived
+from webapp.storage import digest, read_json, write_json
+
+
+FIRST, SECOND = "a" * 32, "b" * 32
+
+
+def project(root, task, names):
+    value = ProjectManager.create_new("모델 비교", task, str(root / "프로젝트"), names)
+    ProjectManager.save(value)
+    return value
+
+
+def image(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 6), "gray").save(path)
+    return path
+
+
+def archive(project, key, inputs, rows, *, crop=None, captured=None, model_size=224):
+    work = Path(project.project_dir).parent / key
+    results = work / "results"
+    results.mkdir(parents=True)
+    job = {"kind": "infer", "status": "completed", "id": key, "finished_at": "2026-12-08T09:30:00",
+           "output": {"completed": len(rows), "total": len(inputs)}}
+    write_json(work / "request.json", {"payload": {"project": {"filepath": project._active_filepath}}})
+    write_json(work / "input_manifest.json", {
+        "weights": str(work / "테스트 모델.onnx"), "weights_sha256": key + key,
+        "project_path": project._active_filepath,
+        "input_region": {"mode": "model", "center_crop": crop, "model_input_size": [model_size, model_size]},
+        "images": [{"path": str(path), "sha256": digest(path)} for path in inputs],
+    })
+    for index, (path, row) in enumerate(zip(inputs, rows)):
+        write_json(results / f"{index}.json", {"index": index, "status": "ok", "task": project.task,
+                    "image_path": str(path), "inference_sec": .010 * (index + 1), "elapsed_sec": .020 * (index + 1), **row})
+        if captured and index in captured:
+            np.savez(results / f"{index}.npz", labels=captured[index])
+    return Path(archive_inference(project, job, work)["path"])
+
+
+def test_classification_requires_same_images_and_counts_only_shared_success_and_gt(tmp_path):
+    value = project(tmp_path, "classify", ["양품", "흠집"])
+    root = Path(value.data.test_dir)
+    inputs = [image(root / "양품" / "normal.png"), image(root / "흠집" / "nick.png"), image(tmp_path / "external.png")]
+    first = [{"source_class": label, "details": {"class_names": ["양품", "흠집"], "probabilities": probabilities}}
+             for label, probabilities in [("양품", [1., 0.]), ("흠집", [0., 1.]), ("", [.5, .5])]]
+    second = [{"source_class": label, "details": {"class_names": ["흠집", "양품"], "probabilities": probabilities}}
+              for label, probabilities in [("양품", [0., 1.]), ("흠집", [1., 0.]), ("", [.5, .5])]]
+    second[1]["status"] = "error"
+    second[2]["inference_sec"] = None
+
+    archive(value, FIRST, inputs, first)
+    saved = archive(value, SECOND, inputs, second, model_size=384)
+    result = compare_archived(value, [FIRST, SECOND])
+    assert (result["total"], result["paired"], result["ground_truth_count"]) == (3, 2, 1)
+    assert [row["successful"] for row in result["rows"]] == [3, 2]
+    assert [row["metrics"]["accuracy"] for row in result["rows"]] == [1., 1.]
+    assert [row["timed"] for row in result["rows"]] == [1, 1]
+    with closing(StudioBridge(tmp_path / "jobs")) as bridge:
+        frame = request_frame("archived-comparison", "inference_compare", payload=json.dumps({
+            "project_path": value._active_filepath, "run_ids": [FIRST, SECOND],
+        }).encode())
+        rendered = bridge.dispatch(frame)
+        assert rendered.header["status"] == "ok", rendered.header
+        assert json.loads(rendered.payload)["rows"][0]["metrics"]["confusion_matrix"] == [[1, 0], [0, 0]]
+    for row in result["rows"]:
+        assert row["metrics"]["per_class"][1]["recall"] is None
+    for update, detail in [
+        (lambda manifest: manifest["images"].reverse(), "순서"),
+        (lambda manifest: manifest["images"][0].update(sha256="c" * 64), "SHA-256"),
+        (lambda manifest: manifest["input_region"].update(center_crop={"width": 6, "height": 4}), "판정 영역"),
+    ]:
+        path = saved / "input_manifest.json"
+        original = read_json(path)
+        altered = read_json(path)
+        update(altered)
+        write_json(path, altered)
+        with pytest.raises(ValueError, match=detail):
+            compare_archived(value, [FIRST, SECOND])
+        write_json(path, original)
+
+
+def test_segmentation_recalculates_with_current_gt_on_common_captured_original_pixels(tmp_path):
+    value = project(tmp_path, "segment", ["흠집"])
+    inputs = [image(Path(value.data.test_dir) / name) for name in ["annotated.png", "unlabeled.png"]]
+    masks = Path(value.data.root) / "masks" / "test"
+    truth = np.zeros((6, 8), np.uint8)
+    truth[2:4, 3:5] = 1
+    truth[2, 2] = 255
+    Image.fromarray(truth).save(masks / inputs[0].name)
+    a = np.where(truth == 255, 1, truth).astype(np.uint8)
+    b = np.zeros_like(a)
+    rows = [{"details": {"class_names": value.data.class_names,
+                          "segmentation_evaluation": {"status": "ok", "mIoU": .01}}} for _ in inputs]
+    crop = {"width": 6, "height": 4}
+    archive(value, FIRST, inputs, rows, crop=crop, captured={0: a, 1: a})
+    saved = archive(value, SECOND, inputs, rows, crop=crop, captured={0: b, 1: b})
+    output = compare_archived(value, [FIRST, SECOND])
+    assert output["ground_truth_count"] == 1 and output["roi"] == crop
+    assert output["rows"][0]["metrics"]["mIoU"] == 1.
+    assert output["rows"][1]["metrics"]["mIoU"] < .5
+    assert output["rows"][0]["metrics"]["total_pixels"] == 23
+    (saved / "results" / "0.npz").unlink()
+    output = compare_archived(value, [FIRST, SECOND])
+    assert output["ground_truth_count"] == 0
+    assert all(row["status"] == "unavailable" and row["metrics"] == {} for row in output["rows"])
+
+
+def test_detection_treats_explicit_empty_label_as_background_but_excludes_unlabeled(tmp_path):
+    value = project(tmp_path, "detect", ["흠집"])
+    inputs = [image(Path(value.data.test_dir) / name) for name in ["positive.png", "negative.png", "unlabeled.png"]]
+    root = Path(value.data.root) / "labels" / "test"
+    (root / "positive.txt").write_text("0 0.5 0.5 0.5 0.5\n")
+    (root / "negative.txt").write_text("")
+    detection = {"class_id": 0, "confidence": .8, "bbox": [.25, .25, .75, .75]}
+    first = [{"details": {"class_names": ["흠집"], "detections": boxes}} for boxes in [[detection], [], [detection]]]
+    second = [{"details": {"class_names": ["흠집"], "detections": boxes}} for boxes in [[], [detection], []]]
+    archive(value, FIRST, inputs, first)
+    archive(value, SECOND, inputs, second)
+    output = compare_archived(value, [FIRST, SECOND])
+    assert output["ground_truth_count"] == 2
+    assert output["rows"][0]["metrics"]["mAP_50"] > .98
+    assert output["rows"][0]["metrics"]["precision"] == output["rows"][0]["metrics"]["recall"] == 1.
+    assert output["rows"][1]["metrics"]["recall"] == 0.
+    (root / "positive.txt").unlink()
+    no_positives = compare_archived(value, [FIRST, SECOND])
+    assert no_positives["ground_truth_count"] == 1
+    assert [row["metrics"] for row in no_positives["rows"]] == [{"false_alarms": 0}, {"false_alarms": 1}]
+
+
+def test_anomaly_uses_saved_operating_threshold_not_test_fitted_threshold(tmp_path):
+    value = project(tmp_path, "anomaly", [])
+    split = Path(value.data.test_dir)
+    inputs = [image(split / "good" / "one.png"), image(split / "defect" / "two.png"), image(tmp_path / "unknown.png")]
+    groups = ["good", "defect", ""]
+    first = [{"source_class": label, "score": score, "threshold": 9.}
+             for label, score in zip(groups, [1., 8., 4.])]
+    second = [{"source_class": label, "score": score, "threshold": 3.}
+              for label, score in zip(groups, [8., 5., 4.])]
+    archive(value, FIRST, inputs, first)
+    archive(value, SECOND, inputs, second)
+    output = compare_archived(value, [FIRST, SECOND])
+    assert output["ground_truth_count"] == 2
+    assert [row["metrics"]["auroc"] for row in output["rows"]] == [1., 0.]
+    assert [row["metrics"]["recall"] for row in output["rows"]] == [0., 1.]
+    assert [row["metrics"]["false_alarms"] for row in output["rows"]] == [0, 1]
