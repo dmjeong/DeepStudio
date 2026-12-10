@@ -36,7 +36,7 @@ MINIMUM_PAYLOAD = (
     "DeepStudio.App.exe", "runtime/python/python.exe", "runtime/python/python311.dll",
     "runtime/python/msvcp140.dll", "python/studio_bridge/__main__.py",
     "Examples/cpp/CMakeLists.txt", "Examples/csharp/OnnxExample.csproj", "THIRD_PARTY_NOTICES.md",
-    "model-assets.json", "runtime/python/installed-packages.json",
+    "model-assets.json", "runtime/python/installed-packages.json", "licenses/.NET/LICENSE.txt",
 )
 MAX_SETUP = 2_000_000_000
 PLACEMENTS = {
@@ -119,7 +119,7 @@ def extract_python(archive, runtime):
         entries = package.getmembers()
         for item in entries:
             path = PurePosixPath(item.name)
-            if (path.is_absolute() or path.parts[:1] != ("python",) or ".." in path.parts or chr(92) in item.name
+            if (path.is_absolute() or path.parts[:1] != ("python",) or ".." in path.parts or "\\" in item.name
                     or ":" in item.name or not (item.isfile() or item.isdir())):
                 raise ValueError(f"Unsafe portable CPython entry: {item.name}")
         package.extractall(runtime, members=entries, filter="data")
@@ -190,11 +190,41 @@ def install_python(payload, archive):
     run(exe, "-B", "-c", import_check, cwd=payload, env=env)
 
 
+def stage_dotnet_notices(payload):
+    dependency_file = payload / "DeepStudio.App.deps.json"
+    dependencies = json.loads(dependency_file.read_text(encoding="utf-8"))["libraries"]
+    packages = [key.removeprefix("runtimepack.") for key in dependencies if key.startswith("runtimepack.")]
+    cache = json.loads((APP.parent / "obj/project.assets.json").read_text(encoding="utf-8"))["packageFolders"]
+    destination = payload / "licenses" / ".NET"
+    destination.mkdir(parents=True, exist_ok=True)
+    found = []
+    for reference in packages:
+        name, version = reference.split("/")
+        for folder in cache:
+            candidate = Path(folder) / name.lower() / version
+            if not candidate.is_dir():
+                continue
+            for notice in candidate.iterdir():
+                if notice.is_file() and notice.name.lower().startswith(("license", "thirdpartynotice", "third-party-notice")):
+                    shutil.copy2(notice, destination / f"{name}.{notice.name}")
+                    found.append((name, version, notice.name))
+    # Publish retains the SDK in the build environment. This supplies the
+    # platform license even when individual package notices appear under docs.
+    dotnet = shutil.which("dotnet")
+    if not dotnet:
+        raise RuntimeError(".NET SDK is required to stage its runtime licenses.")
+    dotnet_root = Path(os.environ.get("DOTNET_ROOT") or Path(dotnet).resolve().parent)
+    shutil.copy2(dotnet_root / "LICENSE.txt", destination / "LICENSE.txt")
+    shutil.copy2(dotnet_root / "ThirdPartyNotices.txt", destination / "ThirdPartyNotices.txt")
+    write_json(destination / "packages.json", {"packages": packages, "package_notices": found})
+
+
 def stage(output, archive, assets, approved):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     run("dotnet", "publish", APP, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", output, cwd=DESKTOP)
     stage_source(output)
+    stage_dotnet_notices(output)
     stage_assets(output, assets, approved)
     install_python(output, archive)
     print(f"Staged offline Windows x64 payload: {output}", flush=True)
@@ -218,11 +248,10 @@ def build(payload, output, version, *, wix):
     identities = new_ids(version)
     package = output / f"DeepStudio-WPF-{version}-x64.msi"
     bundle = output / f"DeepStudio-WPF-Setup-{version}-x64.exe"
-    # The WiX Files harvest uses file key paths, which ICE38/64 disallow for
-    # traditional roaming profiles. This product is explicitly local-only.
-    run(wix, "build", "-arch", "x64", "-sice:ICE38", "-sice:ICE64",
+    run(wix, "build", "-arch", "x64",
         "-d", f"Version={version}", "-d", f"MsiFamily={identities['msi']}", "-d", f"PayloadRoot={payload}",
         "-d", f"PayloadManifest={manifest}", "-o", package, INSTALLER / "DeepStudio.Wpf.msi.wxs")
+    run(wix, "msi", "validate", "-sice", "ICE38", "-sice", "ICE64", "-sice", "ICE91", package)
     run(wix, "build", "-arch", "x64", "-ext", BAL_EXTENSION,
         "-d", f"Version={version}", "-d", f"BundleFamily={identities['bundle']}", "-d", f"MsiPath={package}",
         "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs")
@@ -254,6 +283,16 @@ def smoke_installed(root, work, log, *, train):
     env["DEEPSTUDIO_SMOKE_LOG"] = str(log)
     command = ["--smoke-test"]
     if train:
+        private_python = root / "runtime/python/python.exe"
+        assets = json.loads((root / "model-assets.json").read_text(encoding="utf-8"))["assets"]
+        if assets["dinov2_vits14"]["status"] == "bundled_verified":
+            run(private_python, "-B", "-c",
+                "import torch; from models.builtin_models import build_builtin_model; "
+                "torch.set_num_threads(1); model = build_builtin_model('dinov2_vits14_cls', 2, 3, pretrained=True).eval(); "
+                "with_inference = torch.inference_mode()(model); outputs = with_inference(torch.zeros(1, 3, 224, 224)); "
+                "assert outputs.shape == (1, 2) and torch.isfinite(outputs).all(), outputs.shape; "
+                "print('PASS: installed DINOv2 ViT-S/14 pretrained checkpoint inference')", cwd=work, env=env, timeout=90)
+
         make_fixture(work / "fixture")
         command = ["--smoke-test-e2e", work]
     # The application discovers its own root and portable Python with an
