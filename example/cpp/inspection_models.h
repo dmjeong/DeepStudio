@@ -71,7 +71,8 @@ class Models {
             const Path file = directory / std::filesystem::u8path(spec.name);
             set.model_names[spec.index] = spec.name;
             if (spec.task == "segment") {
-                auto model = std::make_shared<seg>(file, key.value, spec.device, spec.threads, spec.requests);
+                auto model = std::make_shared<seg>(file, key.value, spec.device, spec.threads, spec.requests,
+                                                    spec.runtime);
                 model->Warmup();
                 set.device_names[spec.index] = model->DeviceName();
                 set.segmenters[spec.index] = std::move(model);

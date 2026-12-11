@@ -1,4 +1,4 @@
-"""Simultaneously run ONNX Runtime classification and OpenVINO segmentation on BW8 ROIs."""
+"""Run classification and both segmentation runtimes in parallel on BW8 ROIs."""
 import json
 import os
 from pathlib import Path
@@ -37,10 +37,11 @@ def write_segmenter(manifest, *, tiled=False, invert=False):
 
 @pytest.mark.skipif(not BINARY, reason="Set DEEPSTUDIO_PARALLEL_EXAMPLE to the native OpenMP test")
 @pytest.mark.parametrize("tiled,workers", [(False, 2), (True, 8)])
-def test_shared_models_parallel(tiled, workers, tmp_path):
+@pytest.mark.parametrize("runtime", ["openvino", "onnxruntime"])
+def test_shared_models_parallel(runtime, tiled, workers, tmp_path):
     manifest = tmp_path / "seg.json"
     write_segmenter(manifest, tiled=tiled)
-    subprocess.run([BINARY, ROOT / "example/assets/test.json", manifest], check=True, timeout=90,
+    subprocess.run([BINARY, ROOT / "example/assets/test.json", manifest, runtime], check=True, timeout=90,
                    env={**os.environ, "OMP_NUM_THREADS": str(workers), "OMP_DYNAMIC": "FALSE"})
 
 

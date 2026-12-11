@@ -6,10 +6,11 @@ namespace filename_csv_detail {
 struct Spec {
     int index = 0;
     std::string camtype, task, name, family, version;
-    std::string device = "CPU", key;
+    std::string device = "CPU", key, runtime = "openvino";
     int threads = 4, requests = 2;
     bool SameOptions(const Spec& other) const {
-        return device == other.device && key == other.key && threads == other.threads && requests == other.requests;
+        return device == other.device && key == other.key && runtime == other.runtime &&
+            threads == other.threads && requests == other.requests;
     }
     bool operator==(const Spec& other) const {
         return index == other.index && camtype == other.camtype && task == other.task && name == other.name && SameOptions(other);
@@ -66,7 +67,7 @@ inline Specs Read(const std::filesystem::path& csv, bool inspection = false) {
     for (size_t i = 0; i < rows[0].size(); ++i)
         if (rows[0][i].empty() || !columns.emplace(rows[0][i], i).second)
             throw std::invalid_argument("Empty or duplicate CSV header");
-    const std::set<std::string> optional{"device", "threads", "requests", "key"};
+    const std::set<std::string> optional{"device", "threads", "requests", "key", "runtime"};
     for (const auto& column : columns) {
         if (column.first == "index" || column.first == "camtype" || column.first == "task" || column.first == "name") continue;
         if (!inspection || !optional.count(column.first))
@@ -111,6 +112,11 @@ inline Specs Read(const std::filesystem::path& csv, bool inspection = false) {
         if (spec.task != "classify" && !(inspection && (spec.task == "segment" || spec.task == "detect" || spec.task == "anomaly")))
             throw std::invalid_argument(inspection ? "Expected classify, segment, detect, or anomaly"
                                                            : "This BW8 manager supports task=classify only");
+        spec.runtime = field("runtime", "openvino");
+        if (spec.runtime != "openvino" && spec.runtime != "onnxruntime")
+            throw std::invalid_argument("runtime must be openvino or onnxruntime");
+        if (spec.runtime == "onnxruntime" && (spec.task != "segment" || spec.device != "CPU"))
+            throw std::invalid_argument("onnxruntime requires task=segment and device=CPU");
         ParseFilename(spec);
         if (!result.emplace(spec.index, spec).second) throw std::invalid_argument("Duplicate CSV index");
     }

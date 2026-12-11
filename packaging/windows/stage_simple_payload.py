@@ -32,7 +32,7 @@ _TOP_LEVEL = frozenset({"app", "Examples", "THIRD_PARTY_NOTICES.md"})
 _SEG_EXAMPLE = "cpp/segmentation"
 _SEG_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
                "device.txt", "main.cpp", "segmenter.h", "deepstudio.h", "evision_inspection.h",
-               "seg_openvino.h", "seg_pixels.h", "prompt_segmenter.h", "demo_png.h")
+               "seg_openvino.h", "seg_onnxruntime.h", "seg_pixels.h", "prompt_segmenter.h", "demo_png.h")
 _SEG_EVAL_EXAMPLE = "cpp/segmentation_eval"
 _SEG_EVAL_FILES = ("README.ko.md", "CMakeLists.txt", "build.bat", "run.bat", "paths.example.bat",
                    "main.cpp", "metrics.h", "metrics_test.cpp", "evaluation.json")

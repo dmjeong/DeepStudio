@@ -1,3 +1,7 @@
+# 37.16 — C++ 분할에서 ONNX Runtime CPU 선택 (+0.1)
+
+- 기존 암호화 분할 모델과 eVision BW8 입력을 `InferSeg(roi)`로 사용합니다. CSV의 세그 행에 `runtime=onnxruntime`을 지정하면 분류에서 사용 중인 ONNX Runtime SDK로 실행할 수 있습니다. [적용할 파일과 전체 예제](sample_data/SEG_CPP.md)
+
 # 37.06 — C++ 한 장 분할의 기본 OpenVINO 스트림을 1로 수정 (+0.01)
 
 - 암호화 분할 모델을 직접 열거나 CSV에서 요청 수를 생략하면 스트림 하나로 엽니다. 샘플 CSV를 `CPU,4,1`로 수정했고, 모델 교체 시 CSV 값을 전달하는 [LoadShadow 예제](sample_data/SEG_CPP.md#직접-작성한-loadshadow에서-분할-모델-열기)를 추가했습니다.

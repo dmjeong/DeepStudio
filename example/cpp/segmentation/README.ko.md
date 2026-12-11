@@ -1,16 +1,16 @@
 # C++ 검사 프로그램 배포
 
-암호화한 모델을 CSV로 교체하고 태스크별로 OpenVINO CPU 또는 GPU를 선택하는 [검사 프로그램 사용법](https://github.com/dmjeong/DeepStudio/blob/main/sample_data/SEG_CPP.md)을 참고하세요. 배포 키트에는 같은 설명이 `검사-사용법.md`에도 들어 있습니다.
+암호화한 모델을 CSV로 교체하고 OpenVINO 또는 분할의 ONNX Runtime CPU를 선택하는 [검사 프로그램 사용법](https://github.com/dmjeong/DeepStudio/blob/main/sample_data/SEG_CPP.md)을 참고하세요. 배포 키트에는 같은 설명이 `검사-사용법.md`에도 들어 있습니다.
 
 ## 기존 개별 생성자 사용법
 
-`#include "deepstudio.h"` 하나로 두 모델을 사용합니다. `Deepstudio::cls`는 기존 BW8 분류기(ONNX Runtime), `Deepstudio::seg`는 OpenVINO 분할기입니다. 두 모델 모두 eVision의 `EROIBW8`에 대해 `InferEvision(roi)`를 제공합니다.
+`#include "deepstudio.h"` 하나로 두 모델을 사용합니다. 두 모델 모두 eVision의 `EROIBW8`에 대해 `InferEvision(roi)`를 제공합니다. 의미 분할의 생성자에 마지막 인자로 `"onnxruntime"`을 넘기거나 CSV에서 같은 실행기를 선택하면 기존 ONNX Runtime SDK로 실행합니다.
 
 ## 기존 VS2017 검사 프로젝트에 넣기
 
 1. Windows 예제 ZIP의 `include` 폴더를 **C/C++ → 일반 → 추가 포함 디렉터리**, `lib` 폴더를 **링커 → 일반 → 추가 라이브러리 디렉터리**에 추가하세요. 이미 분류를 쓰고 있다면 이 ZIP의 ONNX Runtime 1.29.0 헤더·LIB·DLL 버전을 맞추세요.
 2. **x64, C++17, VS2017 15.9(v141)**에서 `/Zc:noexceptTypes`, `/utf-8`을 켜세요. 아래 여러 ROI 예제에는 **C/C++ → 언어 → OpenMP 지원 → 예 (/openmp)**도 켭니다.
-3. `bin`의 DLL을 검사 EXE 옆에 복사하세요. 분류는 `onnxruntime.dll`, 분할은 Intel OpenVINO C 런타임, CPU/GPU 플러그인, ONNX 프런트엔드 및 TBB를 사용합니다. 분할은 Intel DLL을 직접 로드합니다. 사용자 프로젝트에 필요한 eVision SDK는 기존 설정을 사용하세요.
+3. 필요한 런타임 DLL을 검사 EXE 옆에 복사하세요. ONNX Runtime은 `onnxruntime.dll`을, OpenVINO는 Intel C 런타임, CPU/GPU 플러그인, ONNX 프런트엔드 및 TBB를 사용합니다. eVision SDK는 기존 설정을 사용하세요.
 4. 분류와 분할을 암호화해서 내보낼 때 각각 **기존 키 선택**에서 같은 키를 지정합니다. 분류는 `Deepstudio::cls(cls_path, key)`, 한 장씩 실행하는 분할은 `Deepstudio::seg(seg_path, key, Deepstudio::seg::Device::CPU, 4, 1)`로 엽니다. CSV 교체와 파일별 배치 경로는 [CSeVision 예제](../../../sample_data/SEG_CPP.md)에 있습니다. 아래 JSON 생성자는 평문으로 내보낸 모델에 사용합니다.
 
 ## 여러 ROI를 동시에 분할하는 예제
