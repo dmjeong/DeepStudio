@@ -1,3 +1,6 @@
+#include "ex.h"
+#include <stdexcept>
+
 namespace {
 	namespace csv_model = dvs_bw8::filename_csv_detail;
 
@@ -6,18 +9,17 @@ namespace {
 		std::shared_ptr<Deepstudio::seg> segmenter;
 	};
 
-	Shadow LoadShadow(const csv_model::Spec& spec, const std::filesystem::path& directory, const std::filesystem::path& key_file) {
+	Shadow LoadShadow(const csv_model::Spec& spec, const std::filesystem::path& directory,
+		const std::filesystem::path& default_key, const std::filesystem::path& csv_directory) {
 		const std::filesystem::path file = directory / std::filesystem::u8path(spec.name);
-		if (file.extension() == ".json") {  // CSV parser permits plain JSON for segmentation only.
-			auto model = std::make_shared<Deepstudio::seg>(file.u8string().c_str(), Deepstudio::seg::Device::CPU, 4, 1);
-			model->Warmup();
-			return { nullptr, std::move(model) };
-		}
-
+		if (spec.task != "classify" && spec.task != "segment")
+			throw std::invalid_argument("CSeVision requires task=classify or task=segment");
+		const auto key_file = spec.key.empty() ? default_key : csv_directory / std::filesystem::u8path(spec.key);
 		if (key_file.empty()) throw std::invalid_argument("A key file is required for an encrypted model");
 		const dvs_crypto::ScopedKey key(key_file);
 		if (spec.task == "segment") {
-			auto model = std::make_shared<Deepstudio::seg>(file, key.value, Deepstudio::seg::Device::CPU, 4, 1);
+			auto model = std::make_shared<Deepstudio::seg>(
+				file, key.value, spec.device, spec.threads, spec.requests, spec.runtime);
 			model->Warmup();
 			return { nullptr, std::move(model) };
 		}
@@ -38,7 +40,7 @@ bool CSeVision::InitializeModel(const std::filesystem::path& csv, const std::fil
 		decltype(thd_segmenters) segmenters;
 		for (const auto& row : desired) {
 			try {
-				auto shadow = LoadShadow(row.second, directory, key_path);
+				auto shadow = LoadShadow(row.second, directory, key_path, csv_path.parent_path());
 				if (shadow.segmenter) segmenters.emplace(row.first, std::move(shadow.segmenter));
 				else classifiers.emplace(row.first, std::move(shadow.classifier));
 			}
@@ -85,9 +87,11 @@ bool CSeVision::ChangeModel(std::string& error) {
 			const int index = row.first;
 			const auto& next = row.second;
 			auto& previous = applied_.at(index);
-			if (next.version <= previous.version || retired_.count(index)) continue;
+			if (next.version < previous.version || retired_.count(index)) continue;
+			if (next.version == previous.version &&
+				(next.name != previous.name || next.SameOptions(previous))) continue;
 			try {
-				auto shadow = LoadShadow(next, directory_, key_);
+				auto shadow = LoadShadow(next, directory_, key_, csv_.parent_path());
 				if (csv_model::Read(csv_, true) != desired)
 					throw std::runtime_error("CSV changed during load; retry next call");
 				auto replacement = next;

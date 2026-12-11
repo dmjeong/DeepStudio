@@ -1,6 +1,6 @@
 # 검사 프로그램에 C++ 모델 연결하기
 
-검사 솔루션의 모델 담당 객체를 하나 두고 `deepstudio.h`를 포함합니다. CSV 한 행이 카메라의 검사 슬롯 하나입니다. 분류, 분할, 탐지, 이상검출 모두 같은 방식으로 암호화한 모델을 열고 워밍업합니다. 프로그램이 실행 중이어도 CSV를 바꾸면 다음 트레이부터 새 모델을 쓸 수 있습니다.
+이 문서의 `CSeVision`은 CSV로 분류와 분할의 암호화 모델을 읽습니다. CSV 한 행이 검사 슬롯 하나입니다. 탐지와 이상검출까지 함께 쓰는 코드는 `deepstudio.h`의 `Deepstudio::Models`를 사용합니다.
 
 ## 솔루션에 넣을 파일
 
@@ -15,22 +15,20 @@
 | 검사 EXE 옆 | `onnxruntime.dll`, Intel의 `openvino.dll`, `openvino_c.dll`, `openvino_onnx_frontend.dll`, `openvino_intel_cpu_plugin.dll`, `tbb*.dll`. GPU 사용 시 `openvino_intel_gpu_plugin.dll`과 PC에 맞는 Intel 그래픽 드라이버도 필요 |
 | 검사 설정 | [models.csv](models.csv), 암호화한 `.dvsenc`, 내보내기에 사용한 `.key` |
 
-VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌드합니다. OpenVINO는 Intel C DLL을 직접 엽니다. 구형 분류 호출과 함께 쓸 수 있도록 기존 ONNX Runtime 링크 설정도 유지합니다. [CSeVision 선언](ex.h) · [EROIBW8 트레이 검사 구현](ex.cpp)
+VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌드합니다. OpenVINO로 여는 슬롯에는 Intel C DLL을 사용합니다. [CSeVision 선언](ex.h) · [모델 로드와 교체 구현](ex.cpp)
 
 ## CSV에 모델과 장치 지정하기
 
-아래는 분할에 ONNX Runtime CPU를 지정하고 다른 태스크에 OpenVINO 기본값을 사용한 예입니다. 프로그램에 필요한 행만 넣으세요.
+아래는 `CSeVision`에서 분류와 분할을 모두 ONNX Runtime으로 실행하는 예입니다.
 
 ```csv
 index,camtype,task,name,device,threads,requests,key,runtime
 0,TOP,classify,inspect_cls_261204_10H.dvsenc,CPU,4,2,inspection.key,
 1,TOP,segment,inspect_seg_261204_10H.dvsenc,CPU,4,1,inspection.key,onnxruntime
-2,TOP,detect,inspect_det_261204_10H.dvsenc,CPU,4,2,inspection.key,
-3,TOP,anomaly,inspect_ad_261204_10H.dvsenc,CPU,4,2,inspection.key,
 ```
 
-- `runtime`을 생략하거나 비우면 `openvino`입니다. `onnxruntime`은 U-Net·DINOv2 같은 의미 분할의 `segment` 행과 `CPU`에서 쓸 수 있습니다. 기존 암호화 모델과 키, `InferSeg(roi, 1)`을 그대로 씁니다. 이 추론 경로는 OpenCV가 필요 없습니다.
-- `device`는 `CPU`, `GPU`, `GPU.0` 등입니다. 실제로 열린 장치 이름은 `vision.Snapshot()->DeviceName(1)`에서 읽습니다. UHD 630은 현장 드라이버가 해당 GPU를 노출하고 그 모델이 컴파일돼야 합니다. 장치나 연산이 맞지 않으면 슬롯과 장치명을 포함한 오류를 반환합니다. [Intel GPU 설정](https://docs.openvino.ai/2024/get-started/configurations/configurations-intel-gpu.html)
+- 분할의 `runtime`을 생략하거나 비우면 `openvino`입니다. `onnxruntime`은 U-Net·DINOv2 같은 의미 분할의 `segment` 행과 `CPU`에서 쓸 수 있습니다. 분류는 `Classifier`의 기존 ONNX Runtime 설정을 사용합니다. 이 경로는 OpenCV가 필요 없습니다.
+- 분할의 `device`는 `CPU`, `GPU`, `GPU.0` 등입니다. 실제 실행기는 `vision.SegmenterSnapshot(1)->DeviceName()`에서 읽습니다. UHD 630은 현장 드라이버가 해당 GPU를 노출하고 그 모델이 컴파일돼야 합니다. [Intel GPU 설정](https://docs.openvino.ai/2024/get-started/configurations/configurations-intel-gpu.html)
 - `threads`는 해당 모델의 CPU 계산 스레드 수입니다. 0은 런타임 기본값입니다. `requests`는 동시에 처리할 ROI 수입니다. OpenVINO에서는 요청하는 스트림 수도 이 값으로 정합니다. 분할을 한 장씩 실행하면 `CPU,4,1`을 사용합니다. 요청 수가 2이면 세 번째 호출은 앞선 요청 하나가 끝날 때까지 기다립니다.
 - `name`은 모델 폴더 안의 파일명입니다. 접미사는 연월일과 시각(예: `261204_10H`) 또는 초까지 있는 `261204_101530`을 씁니다. 더 최신 파일로 교체하거나 같은 파일의 장치·요청 수·런타임을 바꿀 수 있습니다. 파일 내용을 교체할 때는 새 버전 이름을 사용하세요.
 - `key`는 CSV 옆의 키 파일명입니다. 공통 키도, 모델별 키도 가능합니다. 비우면 초기화 때 지정한 키를 사용합니다. `requests`를 생략하면 분할은 1, 다른 태스크는 2를 사용합니다. 장치와 스레드 수를 생략한 기본값은 `CPU,4`입니다.
@@ -43,69 +41,34 @@ index,camtype,task,name,device,threads,requests,key,runtime
 #include "ex.h"
 
 CSeVision vision;                              // 검사 프로그램에서 한 번 생성
-vision.StartFromDirectory(exeDir);              // 시작 시 한 번 호출
+std::string error;
+if (!vision.InitializeModel(exeDir / "models.csv", "models", "inspection.key", error))
+    throw std::runtime_error(error);            // 시작 시 한 번 호출
 const auto seg = vision.InferSeg(fullFrame, 1);  // 이미지 한 장을 검사할 때 호출
 ```
 
-`exeDir`에는 검사 EXE가 들어 있는 폴더를 전달합니다. `StartFromDirectory`는 모델을 로드하고 워밍업한 뒤 CSV를 1초 간격으로 감시합니다. 기존 CSV 감시 스레드를 사용하는 앱은 시작할 때 `InitializeModel`을 호출하고 그 스레드에서 `vision.ChangeModel(error)`를 주기적으로 호출하세요. 내장 감시의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
+`exeDir`에는 검사 EXE가 들어 있는 폴더를 전달합니다. 기존 CSV 감시 스레드에서 `vision.ChangeModel(error)`를 주기적으로 호출합니다. [ex.cpp](ex.cpp)의 `LoadShadow`는 CSV의 장치, 스레드, 요청 수, 실행기를 분할 생성자에 전달합니다.
 
-모델을 읽는 동안 검사는 계속됩니다. 변경한 행들이 모두 복호화·장치 로드·워밍업을 마치면 모델 묶음을 한 번에 교체합니다. 실패한 경우 직전 모델 묶음으로 계속 검사하고 다음 주기에 재시도합니다. 실행 중에는 시작할 때 등록한 슬롯 번호·카메라·태스크 구성을 유지합니다.
-
-### 직접 작성한 LoadShadow에서 분할 모델 열기
-
-`Deepstudio::Models`는 시작할 때와 교체할 때 모두 CSV의 장치, 스레드, 요청 수, 런타임을 전달합니다. 자체 `LoadShadow`에서 분할 생성자를 직접 호출한다면 읽어 둔 CSV 값을 생성자에 넘겨야 합니다.
-
-```cpp
-#include "deepstudio.h"
-
-std::shared_ptr<Deepstudio::seg> LoadSegShadow(
-    const std::filesystem::path& model_file,
-    const std::filesystem::path& key_file,
-    const std::string& device,
-    int threads,
-    int requests,
-    const std::string& runtime) {
-    const dvs_crypto::ScopedKey key(key_file);
-    auto shadow = std::make_shared<Deepstudio::seg>(model_file, key.value, device, threads, requests, runtime);
-    shadow->Warmup();
-    return shadow;
-}
-```
-
-ONNX Runtime CPU는 함수의 마지막 인자 네 개에 `"CPU", 4, 1, "onnxruntime"`을 넘깁니다. 반환된 포인터를 기존 `std::atomic_store`에 전달해 모델을 교체하세요.
-
-### 트레이 검사 호출
-
-```cpp
-#include "ex.h"
-#include <iostream>
-
-void InspectAndReport(CSeVision& vision, const std::vector<Euresys::Open_eVision::EROIBW8*>& rois) {
-    const auto results = vision.InspectTray(rois);
-    vision.PrintDefects(results, std::cout);
-}
-```
-
-검사 중 CSV가 바뀌어도 이 트레이의 모든 ROI에 같은 모델 버전 묶음이 적용됩니다. 검사 이력에는 같은 `tray`에서 `ModelName(1)`과 `DeviceName(1)`을 읽어 실제 사용한 파일과 장치를 남길 수 있습니다. 각 호출이 사용할 버퍼와 추론 요청은 내부에서 빌립니다. ROI와 그 부모 영상은 루프가 끝날 때까지 유지하세요. 기존 트레이가 옛 버전을 계속 참조하면 세 번째 버전의 적용은 그 참조를 놓은 다음 주기로 미룹니다.
+새 모델을 복호화하고 워밍업한 슬롯부터 교체합니다. 실패한 슬롯은 직전 모델로 계속 검사하고 다음 주기에 다시 시도합니다. 같은 파일에서 실행기나 요청 수만 바꿔도 다시 로드할 수 있습니다.
 
 ### 분할은 한 장, 분류는 여러 칩인 경우
 
-원본 한 장의 `InferSeg`는 바깥쪽 `#pragma omp parallel` 블록까지 끝난 다음 호출하세요. 분류 칩 루프에는 기존 OpenMP를 사용합니다. 분류와 분할에서 같은 모델 버전 묶음을 유지하려면 이 예시처럼 루프 전에 `Snapshot()`을 한 번 잡습니다.
+원본 한 장의 분할은 OpenMP 분류 루프가 끝난 뒤 호출하세요. 분류에서 트레이의 모든 칩에 같은 모델을 적용하려면 루프 전에 `ClassifierSnapshot()`을 한 번 호출합니다.
 
 ```cpp
-const auto active = vision.Snapshot();
+const auto classifier = vision.ClassifierSnapshot(0);
 #pragma omp parallel for if(chip_count > 1)
 for (int i = 0; i < chip_count; ++i) {
-    classification[i] = active->Infer(*chip_rois[i], 0);
+    classification[i] = classifier->InferEvision(*chip_rois[i]);
 }
-const auto segmentation = active->InferSeg(full_frame, 1);
+const auto segmentation = vision.InferSeg(full_frame, 1);
 ```
 
-분할 런타임은 `InferSeg` 한 번 안에서 CSV의 CPU 스레드를 사용합니다. OpenMP 작업자가 대기하며 CPU 시간을 쓰면 이 호출이 느려질 수 있습니다. `InspectTray` 예제도 ROI가 한 개일 때 OpenMP 작업자 생성을 건너뜁니다.
+분할 런타임은 `InferSeg` 한 번 안에서 CSV의 CPU 스레드를 사용합니다. ROI와 그 부모 영상은 추론 호출이 끝날 때까지 유지하세요.
 
 ## 분할 판정 읽기
 
-[ex.cpp의 PrintDefects](ex.cpp)에서 바깥 루프는 칩을 순회하고, 안쪽 루프는 같은 칩에서 검출된 모든 결함을 순회합니다. 양품은 출력 줄이 없고 한 칩에 결함이 세 개면 같은 칩 번호로 세 줄이 출력됩니다. 칩 번호는 1부터 시작합니다. 좌표는 해당 ROI의 왼쪽 위가 원점입니다.
+`seg->defects`를 순회하면 ROI에서 검출된 모든 결함을 읽을 수 있습니다. 좌표는 해당 ROI의 왼쪽 위가 원점입니다.
 
 ```cpp
 const auto seg = vision.InferSeg(roi);
@@ -114,6 +77,8 @@ for (const auto& defect : seg->defects) {
               << " " << defect.area << " (" << defect.x << ", " << defect.y << ")\n";
 }
 ```
+
+아래는 `Deepstudio::Models::Snapshot()`으로 얻은 `tray`의 전체 태스크 호출입니다.
 
 | 태스크 | 호출 | 바로 읽는 결과 |
 | --- | --- | --- |
@@ -145,10 +110,9 @@ HVision과 별도로 미리 빌드된 C++ 예제까지 비교하려면, [Windows
 다음 예시는 하나의 스냅샷으로 실행 정보와 실제 결과를 함께 읽습니다. `RuntimeDetails()`는 진단할 때 호출합니다. OpenVINO로 열었다면 컴파일된 모델에서 스레드와 스트림을 읽습니다.
 
 ```cpp
-const auto active = vision.Snapshot();
-const int slot = 1;
-const auto seg = active->InferSeg(roi, slot);
-std::cout << active->segmenters.at(slot)->RuntimeDetails()
+const auto active = vision.SegmenterSnapshot(1);
+const auto seg = active->InferEvision(roi);
+std::cout << active->RuntimeDetails()
           << " roi=" << seg->roi_size.w << 'x' << seg->roi_size.h
           << " input=" << seg->model_input_size.w << 'x' << seg->model_input_size.h
           << " model_calls=" << seg->model_calls

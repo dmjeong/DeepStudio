@@ -1,3 +1,16 @@
+#pragma once
+#include "deepstudio.h"
+#include <Open_eVision.h>
+#include <atomic>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+class CSeVision {
+	using EROIBW8 = Euresys::Open_eVision::EROIBW8;
 
 public:
 	bool InitializeModel(const std::filesystem::path& csv, const std::filesystem::path& modelDirectory, const std::filesystem::path& keyFile, std::string& error);
@@ -20,7 +33,7 @@ public:
 
 private:
 	//std::map<int, std::shared_ptr<dvs_bw8::Classifier>> thd_classifiers;
-	std::vector<unique_ptr<dvs_bw8::Classifier::Context>> contexts;
+	std::vector<std::unique_ptr<dvs_bw8::Classifier::Context>> contexts;
 
 	struct EraseKey {
 		dvs_crypto::Key& key;
