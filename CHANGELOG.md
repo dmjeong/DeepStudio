@@ -1,3 +1,7 @@
+# 37.17 — C++에서 직사각형 분할 모델 로드 수정 (+0.01)
+
+- 분할 내보내기 파일의 전체 판정 영역 입력 크기를 높이·너비 순으로 읽습니다. 기존 OpenVINO와 새 ONNX Runtime 경로에 함께 적용됩니다.
+
 # 37.16 — C++ 분할에서 ONNX Runtime CPU 선택 (+0.1)
 
 - 기존 암호화 분할 모델과 eVision BW8 입력을 `InferSeg(roi)`로 사용합니다. CSV의 세그 행에 `runtime=onnxruntime`을 지정하면 분류에서 사용 중인 ONNX Runtime SDK로 실행할 수 있습니다. [적용할 파일과 전체 예제](sample_data/SEG_CPP.md)

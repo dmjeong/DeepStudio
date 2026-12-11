@@ -193,7 +193,10 @@ class Segmenter {
             whole_ = Pair(options.at("region"));
             scaled_ = Pair(options.at("scaled"));
             area_ = Area(options);
-            if (!(Pair(options.at("input")) == input_) || scaled_.w > input_.w || scaled_.h > input_.h ||
+            // Export writes [height, width]; keep accepting older hand-authored [width, height].
+            const auto declared = Pair(options.at("input"));
+            const bool matches_input = Size{declared.h, declared.w} == input_ || declared == input_;
+            if (!matches_input || scaled_.w > input_.w || scaled_.h > input_.h ||
                 (crop_.w && !(crop_ == whole_)) || options.at("pad") != "zero_after_normalize")
                 throw std::invalid_argument("Inconsistent whole-image segmentation dimensions");
         } else if (prep.contains("tiling") && !prep.at("tiling").is_null()) {

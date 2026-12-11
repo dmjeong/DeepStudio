@@ -11,12 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = os.environ.get("DEEPSTUDIO_PARALLEL_EXAMPLE")
 
 
-def write_segmenter(manifest, *, tiled=False, invert=False):
+def write_segmenter(manifest, *, tiled=False, invert=False, whole=False):
     import onnx
     from onnx import TensorProto, helper
 
-    x = helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 1, 32, 32])
-    y = helper.make_tensor_value_info("scores", TensorProto.FLOAT, [1, 2, 32, 32])
+    width = 64 if whole else 32
+    x = helper.make_tensor_value_info("image", TensorProto.FLOAT, [1, 1, 32, width])
+    y = helper.make_tensor_value_info("scores", TensorProto.FLOAT, [1, 2, 32, width])
     nodes = [helper.make_node("Neg", ["image"], ["negative"]),
              helper.make_node("Concat", ["image", "negative"] if invert else ["negative", "image"],
                               ["scores"], axis=1)]
@@ -27,8 +28,11 @@ def write_segmenter(manifest, *, tiled=False, invert=False):
                 interpolation="INTER_LINEAR_EXACT", color_order="GRAY")
     if tiled:
         prep["tiling"] = dict(tile=32, overlap=8, scale=1., blend="center_weighted_softmax")
+    if whole:
+        prep["whole_image"] = dict(region=[64, 48], scaled=[32, 24], input=[32, width],
+                                   interpolation="INTER_AREA", pad="zero_after_normalize")
     config = dict(schema_version=8 if tiled else 5, cpp_supported=True, backend="builtin", task="segment",
-                  num_classes=2, input_width=32, input_height=32, input_channels=1,
+                  num_classes=2, input_width=width, input_height=32, input_channels=1,
                   model_path=manifest.with_suffix(".onnx").name, input_name="image", output_name="scores",
                   normalize_mean=[.5], normalize_std=[1],
                   preprocessing=prep)
@@ -36,11 +40,11 @@ def write_segmenter(manifest, *, tiled=False, invert=False):
 
 
 @pytest.mark.skipif(not BINARY, reason="Set DEEPSTUDIO_PARALLEL_EXAMPLE to the native OpenMP test")
-@pytest.mark.parametrize("tiled,workers", [(False, 2), (True, 8)])
+@pytest.mark.parametrize("tiled,whole,workers", [(False, False, 2), (True, False, 8), (False, True, 2)])
 @pytest.mark.parametrize("runtime", ["openvino", "onnxruntime"])
-def test_shared_models_parallel(runtime, tiled, workers, tmp_path):
+def test_shared_models_parallel(runtime, tiled, whole, workers, tmp_path):
     manifest = tmp_path / "seg.json"
-    write_segmenter(manifest, tiled=tiled)
+    write_segmenter(manifest, tiled=tiled, whole=whole)
     subprocess.run([BINARY, ROOT / "example/assets/test.json", manifest, runtime], check=True, timeout=90,
                    env={**os.environ, "OMP_NUM_THREADS": str(workers), "OMP_DYNAMIC": "FALSE"})
 
