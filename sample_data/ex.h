@@ -5,6 +5,8 @@
 // The inspection program owns one CSeVision for the lifetime of its cameras.
 class CSeVision : public Deepstudio::Models {
 public:
+    void StartFromDirectory(const std::filesystem::path& exeDir);
+
     struct ChipResult {
         dvs_bw8::Result classification;
         Deepstudio::seg::Result segmentation;

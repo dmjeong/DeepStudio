@@ -79,10 +79,13 @@ void TestMixedModels() {
             "Startup accepted a corrupt segmentation graph");
     Require(vision.thd_classifiers.empty() && vision.thd_segmenters.empty(), "Startup published partial models");
 
-    if (!vision.InitializeModel(csv, directory, key, error)) throw std::runtime_error(error);
+    fs::copy_file(key, "inspection.key");
+    vision.StartFromDirectory(fs::current_path());
+    vision.StopWatching(); // The remaining checks trigger reloads explicitly.
     CameraRoi frame;
     auto old_cls = vision.ClassifierSnapshot(0);
     auto old_seg = vision.SegmenterSnapshot(1);
+    Require(old_seg->DeviceName() == "ONNX Runtime CPU", "The shipped example did not start segmentation in ONNX Runtime");
     std::weak_ptr<Deepstudio::seg> retired_seg = old_seg;
     auto old_context = old_cls->CreateContext();
     Require(vision.Infer(frame).class_name == "white_v1" && MaskId(vision.InferSeg(frame)) == 1,

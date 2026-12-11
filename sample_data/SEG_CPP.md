@@ -37,20 +37,17 @@ index,camtype,task,name,device,threads,requests,key,runtime
 
 ## 기존 코드에서 호출할 위치
 
-검사 클래스에 `Deepstudio::Models vision;`을 멤버로 선언합니다. 기존 `CSeVision` 자체에 이 인터페이스를 붙이려면 [ex.h](ex.h)처럼 상속해도 됩니다. 먼저 모델 파일의 복사를 끝내고, 완성한 새 CSV를 기존 CSV에 교체하세요.
+솔루션에 [ex.h](ex.h)와 [ex.cpp](ex.cpp)를 추가하고, EXE 옆에 [models.csv](models.csv)와 `inspection.key`를 둡니다. `.dvsenc` 파일은 EXE 옆의 `models` 폴더에 둡니다. 샘플 CSV는 분할 슬롯 1을 ONNX Runtime CPU로 엽니다.
 
 ```cpp
-#include "deepstudio.h"
+#include "ex.h"
 
-void StartInspection(Deepstudio::Models& vision, const std::filesystem::path& bin) {
-    std::string error;
-    if (!vision.InitializeModel(bin / L"models.csv", L"models", L"inspection.key", error))
-        throw std::runtime_error(error);
-    vision.StartWatching();
-}
+CSeVision vision;                              // 검사 프로그램에서 한 번 생성
+vision.StartFromDirectory(exeDir);              // 시작 시 한 번 호출
+const auto seg = vision.InferSeg(fullFrame, 1);  // 이미지 한 장을 검사할 때 호출
 ```
 
-위 배치에서는 모델은 `bin/models/`, 키는 `bin/`에 둡니다. 기본 감시 간격은 1초입니다. 기존 CSV 감시 스레드를 유지하는 앱은 그 스레드에서 `vision.ChangeModel(error)`만 주기적으로 호출하세요. 내장 감시 스레드의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
+`exeDir`에는 검사 EXE가 들어 있는 폴더를 전달합니다. `StartFromDirectory`는 모델을 로드하고 워밍업한 뒤 CSV를 1초 간격으로 감시합니다. 기존 CSV 감시 스레드를 사용하는 앱은 시작할 때 `InitializeModel`을 호출하고 그 스레드에서 `vision.ChangeModel(error)`를 주기적으로 호출하세요. 내장 감시의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
 
 모델을 읽는 동안 검사는 계속됩니다. 변경한 행들이 모두 복호화·장치 로드·워밍업을 마치면 모델 묶음을 한 번에 교체합니다. 실패한 경우 직전 모델 묶음으로 계속 검사하고 다음 주기에 재시도합니다. 실행 중에는 시작할 때 등록한 슬롯 번호·카메라·태스크 구성을 유지합니다.
 
