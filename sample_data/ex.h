@@ -1,20 +1,38 @@
-#pragma once
-#include "deepstudio.h"
-#include <iosfwd>
 
-// The inspection program owns one CSeVision for the lifetime of its cameras.
-class CSeVision : public Deepstudio::Models {
 public:
-    void StartFromDirectory(const std::filesystem::path& exeDir);
+	bool InitializeModel(const std::filesystem::path& csv, const std::filesystem::path& modelDirectory, const std::filesystem::path& keyFile, std::string& error);
+	bool ChangeModel(std::string& error);
+	//dvs_bw8::Result Infer(dvs_bw8::Classifier::Context& context, EROIBW8& roi);
 
-    struct ChipResult {
-        dvs_bw8::Result classification;
-        Deepstudio::seg::Result segmentation;
-    };
+	std::shared_ptr<Deepstudio::cls> ClassifierSnapshot(int index = 0) const;
+	std::shared_ptr<Deepstudio::seg> SegmenterSnapshot(int index = 1) const;
+	dvs_bw8::Result Infer(EROIBW8& roi, int index = 0) const {
+		return ClassifierSnapshot(index)->InferEvision(roi);
+	}
+	dvs_bw8::Result Infer(Deepstudio::cls::Context&, EROIBW8& roi) const {
+		return Infer(roi);
+	}
+	Deepstudio::seg::Result InferSeg(EROIBW8& roi, int index = 1) const {
+		return SegmenterSnapshot(index)->InferEvision(roi);
+	}
+	std::map<int, std::shared_ptr<Deepstudio::cls>> thd_classifiers;
+	std::map<int, std::shared_ptr<Deepstudio::seg>> thd_segmenters;
 
-    static void PrintDefects(const std::vector<ChipResult>& results, std::ostream& output);
+private:
+	//std::map<int, std::shared_ptr<dvs_bw8::Classifier>> thd_classifiers;
+	std::vector<unique_ptr<dvs_bw8::Classifier::Context>> contexts;
 
-#if __has_include(<Open_eVision.h>)
-    std::vector<ChipResult> InspectTray(const std::vector<Euresys::Open_eVision::EROIBW8*>& rois) const;
-#endif
+	struct EraseKey {
+		dvs_crypto::Key& key;
+		~EraseKey() { dvs_crypto::Wipe(key.data(), key.size()); }
+	};
+
+	std::atomic<bool> initialized_{ false };
+	//bool initialized_ = false;
+	std::filesystem::path csv_, directory_, key_;
+	dvs_bw8::filename_csv_detail::Specs applied_;
+	//std::map<int, std::shared_ptr<dvs_bw8::Classifier>> retired_;
+	std::map<int, std::shared_ptr<void>> retired_;
+	std::mutex change_mutex_;
+
 };
