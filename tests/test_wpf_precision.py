@@ -142,7 +142,10 @@ def test_int8_and_generated_ramp_share_calibration_and_report_segmentation_iou(t
         "run_int8": True, "run_ramp": True, "thread_counts": [1], "image_count": 2,
         "warmup": 0, "repeats": 1, "stage_timeout": 45,
     })
-    assert output["passed_count"] == 3 and output["failed_count"] == 0, output["rows"]
+    errors = [f"{row['precision']} {row['status']} {row.get('detail')}" for row in output["rows"]
+              if row["status"] != "완료"]
+    assert not errors, "\n".join(errors)
+    assert output["passed_count"] == 3 and output["failed_count"] == 0
     fp32, int8, ramp = output["rows"]
     assert [row["precision"] for row in (fp32, int8, ramp)] == ["FP32", "INT8", "RAMP"]
     assert all(row["gt_images"] == 2 and "crack" in row["class_iou"] for row in (fp32, int8, ramp))
@@ -156,11 +159,15 @@ def test_int8_and_generated_ramp_share_calibration_and_report_segmentation_iou(t
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_failed_or_cancelled_comparison_still_keeps_evidence(tmp_path, monkeypatch, cancelled):
     request = _request(tmp_path)
-    context = Context(tmp_path)
+    state = tmp_path / "한글 작업 기록"
+    state.mkdir()
+    context = Context(state)
+    workspaces = []
 
     def stop_after_first(options, workspace, *, log, on_row, cancelled):
         assert options["thread_counts"] == (4,)
         assert Path(workspace).is_dir()
+        workspaces.append(Path(workspace))
         log("워밍업")
         on_row({"backend": "onnxruntime", "precision": "FP32", "threads": 4,
                 "status": "시간 초과", "detail": "워밍업 1/2 · 시험.png"})
@@ -170,6 +177,8 @@ def test_failed_or_cancelled_comparison_still_keeps_evidence(tmp_path, monkeypat
     context.stopped = cancelled
     monkeypatch.setattr(precision_job, "run_desktop_benchmark", stop_after_first)
     result = precision_job.precision_benchmark(context, request)
+    assert len(workspaces) == 1 and state not in workspaces[0].parents
+    assert not workspaces[0].exists()
     assert result["status"] == ("cancelled" if cancelled else "failed")
     assert result["output"]["failed_count"] == 1
     path = Path(result["output"]["report_path"])

@@ -1,7 +1,7 @@
 """Run the desktop CPU comparison as a cancellable local worker job."""
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 from export.precision_benchmark import DEFAULT_STAGE_TIMEOUT, parse_thread_counts, run_desktop_benchmark
 from export.precision_report import save_report
@@ -71,6 +71,26 @@ def _options(payload):
     return options
 
 
+def _workspace_parent(job_directory):
+    """Each comparison child uses this directory as TEMP, including ORT's native shape inference."""
+    import os
+
+    job = str(Path(job_directory).absolute())
+    # Leave room for nested calibration, graph and profiler filenames.
+    if job.isascii() and len(job) <= 120:
+        return job
+    root = gettempdir()
+    if os.name == "nt" and (not root.isascii() or len(root) > 120):
+        # User profiles can contain non-ASCII characters. Prefer the short
+        # alias of the same private TEMP when the filesystem provides one.
+        import ctypes
+        short = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(root, short, len(short))
+        if 0 < length < len(short) and short.value.isascii():
+            return short.value
+    return root
+
+
 def precision_benchmark(context, payload):
     options = _options(payload)
     rows = []
@@ -81,10 +101,12 @@ def precision_benchmark(context, payload):
     def record(row):
         rows.append(row)
         context.emit("precision_row", [row])
+        if row["status"] != "완료":
+            log(f"{row['backend']} · {row['precision']} · {row['status']} · {row.get('detail', '')}")
 
     failure = ""
     try:
-        with TemporaryDirectory(prefix="precision-", dir=context.directory) as workspace:
+        with TemporaryDirectory(prefix="precision-", dir=_workspace_parent(context.directory)) as workspace:
             run_desktop_benchmark(options, workspace, log=log, on_row=record, cancelled=context.cancelled)
     except Exception as error:
         failure = str(error) or type(error).__name__

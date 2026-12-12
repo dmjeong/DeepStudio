@@ -59,6 +59,9 @@ def test_existing_manifest_hash_mismatch_is_not_bypassed(tmp_path, monkeypatch):
 
 
 def test_non_official_filename_cannot_bypass_manifest(tmp_path, monkeypatch):
+    # A legitimate copy in the user cache is an allowed fallback. Isolate
+    # this invalid-only case even on an installed workstation with SAM2.
+    monkeypatch.setenv('DVS_USER_WEIGHTS_DIR', str(tmp_path / "empty-user-cache"))
     relative = assets.ASSET_FILES['sam2_hiera_tiny']
     path = tmp_path / relative
     path.parent.mkdir(parents=True)
