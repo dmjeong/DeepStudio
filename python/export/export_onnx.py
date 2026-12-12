@@ -236,9 +236,15 @@ def _check_export_task(expected, actual):
         raise ValueError(f"체크포인트 태스크({actual})와 열린 프로젝트 태스크({expected})가 다릅니다.")
 
 
+def _check_sam2_precision(precision):
+    if precision != "float32":
+        label = "FP16" if precision == "float16" else "INT8"
+        raise ValueError(f"SAM2 인코더·디코더 두 그래프의 {label} 내보내기는 지원하지 않습니다. FP32를 선택하세요.")
+
+
 def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_batch=False,
                       simplify=False, verify=True, overrides=None, log=print, *,
-                      validation_dir=None, allow_precision_fallback=False, fp16_reference=False,
+                      validation_dir=None, allow_precision_fallback=False, target_precision="float32",
                       expected_task=None):
     """검증 완료 후 ONNX와 동일 이름의 .json을 대상 폴더에 배치한다."""
     import torch
@@ -254,11 +260,10 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
         _check_export_task(expected_task, "anomaly")
     elif backend == "sam2":
         _check_export_task(expected_task, "segment")
+        _check_sam2_precision(target_precision)
     elif backend == "libreyolo":
         _check_export_task(expected_task, checkpoint["task"])
-    if fp16_reference and backend == "sam2":
-        raise ValueError("SAM2 인코더·디코더 두 그래프의 FP16 내보내기는 지원하지 않습니다.")
-    if fp16_reference and backend != "efficientnet":
+    if target_precision == "float16" and backend != "efficientnet":
         # The final FP16 comparison consumes the corpus using its deployment preprocessing.
         validation_dir = None
     if validation_dir and backend != "efficientnet":
@@ -667,13 +672,13 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             raise ValueError("실제 이미지 검증을 사용하려면 출력 검증을 켜세요")
         if precision not in {"float32", "float16", "int8"}:
             raise ValueError("내보내기 정밀도는 float32, float16 또는 int8이어야 합니다")
+        if sam2_model_id:
+            _check_sam2_precision(precision)
         if precision == "float16":
             if not verify:
                 raise ValueError("FP16 배포 내보내기에는 출력 검증이 필요합니다.")
             if allow_precision_fallback:
                 raise ValueError("FP16 변환에는 FP32 기준 그래프가 필요합니다. FP64 호환 옵션을 해제하세요.")
-            if sam2_model_id:
-                raise ValueError("SAM2 인코더·디코더 두 그래프의 FP16 내보내기는 지원하지 않습니다.")
             if not encryption_key_path:
                 model, config = Path(output_path), Path(output_path).with_suffix(".json")
                 if (model.is_symlink() or config.is_symlink() or _paths_alias(model, config)
@@ -694,15 +699,15 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             return _export_checkpoint(checkpoint_path, destination, opset_version, dynamic_batch,
                                       simplify, verify, overrides, report, validation_dir=validation_dir,
                                       allow_precision_fallback=allow_precision_fallback and precision == "float32",
-                                      fp16_reference=precision == "float16", expected_task=expected_task)
+                                      target_precision=precision, expected_task=expected_task)
         def run_export(destination):
             if precision == "float32":
                 return fp32_export(destination)
             if precision == "float16":
                 from export.export_fp16_onnx import export_fp16
                 return export_fp16(fp32_export, destination, validation_dir=validation_dir, log=report)
-            import tempfile
             from export.quantize_onnx import quantize_segment
+            Path(destination).parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix=".int8-export-", dir=Path(destination).parent) as directory:
                 fp32 = fp32_export(Path(directory) / "reference.onnx")
                 output_json = quantize_segment(fp32["config_path"], calibration_dir, count=calibration_count,

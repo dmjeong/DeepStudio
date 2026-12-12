@@ -77,6 +77,21 @@ class DatasetEditorTests(unittest.TestCase):
         self.assertEqual(pairs, [(str(Path(project.data.val_dir) / image.name), str(mask_root / mask.name))])
         self.assertEqual((mask_root / mask.name).read_bytes(), mask.read_bytes())
 
+    def test_ambiguous_segmentation_mask_rolls_back_entire_import(self):
+        project = self.project("segment")
+        source = self.root / "source"
+        images = [self.image(source / "images/train", name) for name in ("first.png", "second.png")]
+        masks = source / "masks/train"
+        masks.mkdir(parents=True)
+        for name in ("first.tif", "second.tiff", "second.png"):
+            Image.new("L", (20, 14), 1).save(masks / name)
+
+        with self.assertRaisesRegex(ValueError, "마스크가 여러 개"):
+            edit_dataset(project, "import", images)
+        self.assertFalse(list(Path(project.data.train_dir).iterdir()))
+        self.assertFalse(list((Path(project.data.root) / "masks/train").iterdir()))
+        self.assertEqual(len(list(masks.iterdir())), 3)
+
     def test_rename_removes_old_class_directory_and_does_not_change_class_index(self):
         p = self.project()
         image = self.image(Path(p.data.train_dir) / "scratch" / "nested")

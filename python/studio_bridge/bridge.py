@@ -93,6 +93,7 @@ class StudioBridge:
             "inference_runs": self.inference_runs,
             "inference_validation_images": self.inference_validation_images,
             "inference_results": self.inference_results,
+            "inference_zero_alarm": self.inference_zero_alarm,
             "inference_image": self.inference_image,
             "inference_compare": self.inference_compare,
             "generation_info": self.generation_info,
@@ -391,6 +392,12 @@ class StudioBridge:
         project, source = self._inference_source(data)
         return review(source, project_view(project), data)
 
+    def inference_zero_alarm(self, data):
+        from .inference import zero_alarm
+
+        project, source = self._inference_source(data)
+        return zero_alarm(source, project, data)
+
     def inference_validation_images(self, data):
         from core.inference_review import validation_images
 
@@ -400,7 +407,8 @@ class StudioBridge:
         from .inference import review_image
 
         _, source = self._inference_source(data)
-        return review_image(source, data.get("index"), cam=bool(data.get("cam")), region_id=data.get("region_id"))
+        return review_image(source, data.get("index"), cam=bool(data.get("cam")), region_id=data.get("region_id"),
+                            segment_rules=data.get("segment_rules"), raw_mask=bool(data.get("raw_mask")))
 
     def inference_compare(self, data):
         from .inference_compare import compare_archived
@@ -447,6 +455,11 @@ class StudioBridge:
                 payload.update(persist_project=False, class_report=True, bridge_merge=True, prepare_weights=True)
             if kind == "annotation_assist":
                 payload["prepare_weights"] = True
+            if kind == "infer" and project.task == "segment":
+                from core.segment_defects import segment_split_dirs
+
+                payload["segment_review"] = {**_object(payload.get("segment_review") or {}),
+                                             "split_dirs": segment_split_dirs(project)}
             payload["project"] = project_view(project)
             if kind == "defect_publish":
                 from .rule_generation import rule_generation_job
@@ -477,6 +490,12 @@ class StudioBridge:
             payload["job_dir"] = str(self.manager.directory(view["id"]))
         if kind in ("infer", "export"):
             payload["weights"] = _path(payload.get("weights"), "모델 또는 체크포인트")
+        if kind == "infer" and Path(payload["weights"]).suffix.lower() in {".pt", ".pth"}:
+            from core.segment_defects import load_model_rules
+
+            review = payload.get("segment_review")
+            if isinstance(review, dict) and not {"min_area", "min_score", "per_class"}.intersection(review):
+                payload["segment_review"] = {**(load_model_rules(payload["weights"]) or {}), **review}
         if kind == "export":
             suffix = ".dvsenc" if payload.get("encryption_key_path") else ".onnx"
             payload["output"] = _path(payload.get("output"), "내보내기 파일", suffix)

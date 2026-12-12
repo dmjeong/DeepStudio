@@ -11,6 +11,7 @@ namespace DeepStudio.App;
 public partial class ReviewPage : UserControl
 {
     private sealed record Region(int Index, string Name);
+    private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
     private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
                               double? Milliseconds, BitmapImage? Thumbnail);
     private sealed record Saved(string Id, string Time, int Count)
@@ -22,9 +23,10 @@ public partial class ReviewPage : UserControl
     private BitmapImage? originalImage, truthImage;
     private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
     private CenterCropManifest? authoredCrop;
-    private bool archived, populating, rulesEdited;
-    private int minArea = 1;
-    private double minScore;
+    private bool archived, populating, openedFromHistory;
+    private SegmentRules? overrides, savedRules;
+    private string[] segmentClasses = [];
+    private string resultModel = "";
     private double? anomalyThreshold;
     private int sam2Grid = 16;
     private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
@@ -40,34 +42,92 @@ public partial class ReviewPage : UserControl
         if (workspace is null)
             return;
         if (attachedProject != workspace.ProjectPath)
+            ResetProject();
+        else if (modelPath.Length == 0 && Model.Text != workspace.CheckpointPath)
+            SelectModel("");
+    }
+
+    internal void ResetProject()
+    {
+        attachedProject = workspace?.ProjectPath ?? "";
+        modelPath = keyPath = cropPath = "";
+        Model.Text = workspace?.CheckpointPath ?? "";
+        authoredCrop = null;
+        Full.IsChecked = Cam.IsChecked = TruthToggle.IsChecked = false;
+        RefreshCropDescription();
+        RulesButton.Visibility = workspace?.DatasetTask is "anomaly" or "segment" ? Visibility.Visible : Visibility.Collapsed;
+        Sam2Button.Visibility = workspace?.IsSegmentationProject == true ? Visibility.Visible : Visibility.Collapsed;
+        sam2Grid = 16;
+        sam2MinScore = 0.5;
+        sam2MaxArea = 10;
+        ClearReview();
+    }
+
+    private void ClearReview()
+    {
+        runId = "";
+        archived = openedFromHistory = false;
+        overrides = savedRules = null;
+        segmentClasses = [];
+        resultModel = "";
+        anomalyThreshold = null;
+        ClearPage();
+        Note.Text = "";
+    }
+
+    private void ClearPage()
+    {
+        pageRevision++;
+        offset = count = 0;
+        populating = true;
+        try
         {
-            attachedProject = workspace.ProjectPath;
-            modelPath = keyPath = cropPath = runId = "";
-            authoredCrop = null;
-            Full.IsChecked = false;
-            RefreshCropDescription();
-            archived = false;
-            rulesEdited = false;
-            minArea = 1;
-            minScore = 0;
-            anomalyThreshold = null;
-            pageRevision++;
-            imageRevision++;
-            Rows.ItemsSource = null;
-            TileImages.ItemsSource = null;
-            originalImage = truthImage = null;
-            Original.Source = Result.Source = null;
-            RefreshSource();
-            Note.Text = Metrics.Text = "";
+            Classes.ItemsSource = Decisions.ItemsSource = null;
+            Rows.ItemsSource = TileImages.ItemsSource = null;
+            Search.Text = "";
+            ClearImage();
         }
-        Model.Text = modelPath.Length == 0 ? workspace.CheckpointPath : modelPath;
+        finally { populating = false; }
+    }
+
+    private void ClearImage(bool keepRegions = false)
+    {
+        imageRevision++;
+        originalImage = truthImage = null;
+        RefreshSource();
+        Result.Source = null;
+        Metrics.Text = "";
+        if (!keepRegions)
+        {
+            Regions.ItemsSource = null;
+            Regions.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SelectModel(string path)
+    {
+        modelPath = path;
+        string next = path.Length > 0 ? path : workspace?.CheckpointPath ?? "";
+        if (Model.Text != next)
+            ClearReview();
+        Model.Text = next;
+    }
+
+    private void UseCheckpoint(object sender, RoutedEventArgs e)
+    {
+        if (!File.Exists(workspace?.CheckpointPath))
+        {
+            Note.Text = "이 프로젝트에 저장된 Best 체크포인트가 없습니다.";
+            return;
+        }
+        SelectModel("");
     }
 
     private void ChooseModel(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Filter = "모델|*.pt;*.onnx;*.json;*.dvsenc|모든 파일|*.*" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
-            Model.Text = modelPath = picker.FileName;
+            SelectModel(picker.FileName);
     }
 
     private void ChooseKey(object sender, RoutedEventArgs e)
@@ -181,9 +241,13 @@ public partial class ReviewPage : UserControl
                 gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
-                segment_review = new { min_area = minArea, min_score = minScore, capture_masks = true },
+                segment_review = overrides is null || openedFromHistory
+                    ? (object)new { capture_masks = true }
+                    : new { min_area = overrides.Area, min_score = overrides.Score, per_class = overrides.Classes, capture_masks = true },
                 sam2 = new { grid = sam2Grid, min_score = sam2MinScore, max_area_percent = sam2MaxArea },
             }, "이미지 추론 중");
+            if (openedFromHistory)
+                ClearReview();
             archived = false;
             runId = job.Id;
             await ResetReviewAsync();
@@ -193,9 +257,23 @@ public partial class ReviewPage : UserControl
 
     private async void OpenRules(object sender, RoutedEventArgs e)
     {
+        if (workspace is null) return;
+        if (workspace.IsSegmentationProject)
+        {
+            if (savedRules is null || runId.Length == 0)
+            {
+                Note.Text = "먼저 분할 모델로 추론하세요. 결과에 기록된 클래스별로 기준을 조정할 수 있습니다.";
+                return;
+            }
+            var editor = CreateRulesEditor(workspace, overrides ?? savedRules);
+            if (editor.ShowDialog() == true)
+            {
+                overrides = editor.Selected;
+                await ResetReviewAsync();
+            }
+            return;
+        }
         var panel = new StackPanel { Margin = new Thickness(14) };
-        var area = Add("분할 최소 면적 (px)", minArea.ToString(CultureInfo.InvariantCulture));
-        var score = Add("분할 최소 점수 (0–1)", minScore.ToString(CultureInfo.InvariantCulture));
         var threshold = Add("이상검출 임계값 (비워두면 모델 설정)", anomalyThreshold?.ToString(CultureInfo.InvariantCulture) ?? "");
         var notice = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
         var ok = new Button { Content = "적용", IsDefault = true };
@@ -205,13 +283,6 @@ public partial class ReviewPage : UserControl
             SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         ok.Click += (_, _) =>
         {
-            if (!int.TryParse(area.Text, out int pixels) || pixels < 0 ||
-                !double.TryParse(score.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double confidence) ||
-                !double.IsFinite(confidence) || confidence is < 0 or > 1)
-            {
-                notice.Text = "면적은 음이 아닌 정수, 점수는 0–1 사이로 입력하세요.";
-                return;
-            }
             double parsed = 0;
             if (threshold.Text.Length != 0 &&
                 (!double.TryParse(threshold.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || !double.IsFinite(parsed)))
@@ -219,8 +290,7 @@ public partial class ReviewPage : UserControl
                 notice.Text = "이상검출 임계값을 숫자로 입력하세요.";
                 return;
             }
-            minArea = pixels; minScore = confidence; anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
-            rulesEdited = true;
+            anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
             dialog.DialogResult = true;
         };
         if (dialog.ShowDialog() == true && runId.Length > 0)
@@ -234,6 +304,15 @@ public partial class ReviewPage : UserControl
             return box;
         }
     }
+
+    private SegmentRulesWindow CreateRulesEditor(Workspace active, SegmentRules current) =>
+        new(current, segmentClasses,
+            (rules, assumeNormal) => active.RequestAsync("inference_zero_alarm", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived,
+                segment_rules = rules, unlabeled_are_normal = assumeNormal,
+            }), !openedFromHistory && string.Equals(resultModel, Model.Text, StringComparison.OrdinalIgnoreCase)
+                  ? resultModel : null) { Owner = Window.GetWindow(this) };
 
     private void OpenSam2Settings(object sender, RoutedEventArgs e)
     {
@@ -278,7 +357,7 @@ public partial class ReviewPage : UserControl
     internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
     {
         Activate();
-        modelPath = model;
+        SelectModel(model);
         keyPath = key;
         Runtime.SelectedValue = "onnxruntime";
         await RunAsync(images);
@@ -327,7 +406,8 @@ public partial class ReviewPage : UserControl
             list.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && list.SelectedItem is Saved) dialog.DialogResult = true; };
             if (dialog.ShowDialog() == true && list.SelectedItem is Saved saved)
             {
-                archived = true;
+                ClearReview();
+                openedFromHistory = archived = true;
                 runId = saved.Id;
                 await ResetReviewAsync();
             }
@@ -349,31 +429,21 @@ public partial class ReviewPage : UserControl
         dialog.ShowDialog();
         if (dialog.InferenceId.Length > 0)
         {
-            archived = false;
+            ClearReview();
+            openedFromHistory = true;
             runId = dialog.InferenceId;
             await ResetReviewAsync();
         }
         else if (!archived && dialog.DeletedJobs.Contains(runId))
         {
-            runId = "";
-            pageRevision++;
-            imageRevision++;
-            Rows.ItemsSource = TileImages.ItemsSource = null;
-            originalImage = truthImage = null;
-            RefreshSource();
-            Result.Source = null;
+            ClearReview();
             Note.Text = "작업 기록과 미리보기를 삭제했습니다.";
-            Metrics.Text = "";
-            Regions.Visibility = Visibility.Collapsed;
         }
     }
 
     private async Task ResetReviewAsync()
     {
-        populating = true;
-        try { Classes.ItemsSource = Decisions.ItemsSource = null; Search.Text = ""; }
-        finally { populating = false; }
-        offset = 0;
+        ClearPage();
         await LoadPageAsync();
     }
 
@@ -393,9 +463,15 @@ public partial class ReviewPage : UserControl
         DetailImages.Visibility = tiles ? Visibility.Collapsed : Visibility.Visible;
         TileImages.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
         if (tiles)
+        {
+            ClearImage();
             await LoadPageAsync();
+        }
         else
+        {
+            pageRevision++;
             await LoadImageAsync();
+        }
     }
 
     private async void OpenTile(object sender, SelectionChangedEventArgs e)
@@ -422,11 +498,18 @@ public partial class ReviewPage : UserControl
                 project_path = attachedProject, run_id = runId, saved = archived, offset, limit = PerPage, search = Search.Text,
                 class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
                 threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
-                segment_rules = rulesEdited ? new { min_area = minArea, min_score = minScore } : null,
+                segment_rules = overrides,
                 thumbnails = GridMode.IsChecked == true,
             });
             if (revision != pageRevision)
                 return;
+            resultModel = Text(page, "result_model");
+            if (page.TryGetProperty("segment_rules", out var rules))
+            {
+                savedRules = rules.Deserialize<SegmentRules>();
+                segmentClasses = page.GetProperty("segment_classes").Deserialize<string[]>() ?? [];
+            }
+            else savedRules = null;
             populating = true;
             try
             {
@@ -445,12 +528,14 @@ public partial class ReviewPage : UserControl
                 TileImages.ItemsSource = rows;
                 Rows.SelectedIndex = 0;
                 Note.Text = $"{(count == 0 ? 0 : offset + 1)}–{Math.Min(offset + PerPage, count)} / {count}장";
+                if (openedFromHistory)
+                    Note.Text += $" · 기록의 모델 {resultModel}";
             }
             finally { populating = false; }
             if (GridMode.IsChecked != true)
                 await LoadImageAsync();
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { if (revision == pageRevision) Note.Text = error.Message; }
     }
 
     private async void ShowRow(object sender, SelectionChangedEventArgs e)
@@ -465,13 +550,10 @@ public partial class ReviewPage : UserControl
             await LoadImageAsync(region.Index);
     }
 
-    private async Task LoadImageAsync(int regionId = -2)
+    private async Task LoadImageAsync(int regionId = DefaultView)
     {
-        int revision = ++imageRevision;
-        originalImage = truthImage = null;
-        RefreshSource();
-        Result.Source = null;
-        Metrics.Text = "";
+        ClearImage(keepRegions: regionId != DefaultView);
+        int revision = imageRevision;
         if (workspace is null || runId.Length == 0 || Rows.SelectedItem is not Row row)
             return;
         try
@@ -480,6 +562,8 @@ public partial class ReviewPage : UserControl
             {
                 project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
                 region_id = regionId >= 0 ? regionId : (int?)null,
+                raw_mask = regionId == RawMask,
+                segment_rules = overrides,
             });
             if (revision != imageRevision)
                 return;
@@ -487,7 +571,8 @@ public partial class ReviewPage : UserControl
             truthImage = Decode(Text(image, "ground_truth_png"));
             RefreshSource();
             Result.Source = Decode(Text(image, "result_png"));
-            if (regionId == -2)
+            bool filtered = image.GetProperty("filtered").GetBoolean();
+            if (regionId == DefaultView)
             {
                 populating = true;
                 try
@@ -495,15 +580,20 @@ public partial class ReviewPage : UserControl
                     var regions = image.GetProperty("regions").EnumerateArray()
                         .Select((item, index) => new Region(index, $"{Text(item, "name")} · {item.GetProperty("area_px").GetInt32():N0} px")).ToArray();
                     Regions.DisplayMemberPath = "Name";
-                    Regions.ItemsSource = new[] { new Region(-1, "전체 분할 결과") }.Concat(regions).ToArray();
+                    var views = new List<Region>();
+                    if (filtered)
+                        views.Add(new Region(JudgedView, $"판정 기준 통과 · {image.GetProperty("defects").GetArrayLength()}개"));
+                    views.Add(new Region(RawMask, filtered ? "전체 분할 결과 · 기준 적용 전" : "전체 분할 결과"));
+                    Regions.ItemsSource = views.Concat(regions).ToArray();
                     Regions.SelectedIndex = 0;
-                    Regions.Visibility = regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    Regions.Visibility = filtered || regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 }
                 finally { populating = false; }
             }
             var evaluation = image.GetProperty("evaluation");
             Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
-                ? string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
+                ? (filtered ? "기준 적용 전 픽셀 IoU  ·  " : "") +
+                  string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
                 : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
         }
         catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
@@ -512,14 +602,49 @@ public partial class ReviewPage : UserControl
     internal int VisibleResults => Rows.Items.Count;
     internal bool HasComparison => originalImage is not null && Result.Source is not null;
 
+    internal bool HasCleanProject(string checkpoint) =>
+        Model.Text == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
+        VisibleResults == 0 && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
+        Regions.Items.Count == 0 && Original.Source is null && Result.Source is null;
+
+    internal async Task VerifyTruthNavigationAsync()
+    {
+        if (truthImage is null || Rows.Items.Count < 2)
+            throw new InvalidDataException("정답 비교에 필요한 검증 이미지와 마스크를 확인하세요.");
+        TruthToggle.IsChecked = true;
+        RefreshSource();
+        var first = Original.Source;
+        populating = true;
+        try { Rows.SelectedIndex = 1; }
+        finally { populating = false; }
+        await LoadImageAsync();
+        if (truthImage is null || Original.Source != truthImage || first == Original.Source)
+            throw new InvalidDataException("다른 행을 선택한 뒤 정답 보기가 유지되지 않았습니다.");
+        Search.Text = "missing-annotation-9bb7";
+        await LoadPageAsync();
+        if (VisibleResults != 0 || Original.Source is not null || Result.Source is not null || Regions.Items.Count != 0)
+            throw new InvalidDataException("검색 결과가 없는데 이전 이미지가 남아 있습니다.");
+        Search.Text = "";
+        TruthToggle.IsChecked = false;
+        if (workspace is null || savedRules is null || !segmentClasses.Contains("crack"))
+            throw new InvalidDataException("분할 결과에 클래스별 판정 기준이 없습니다.");
+        var editor = CreateRulesEditor(workspace, savedRules);
+        overrides = editor.VerifyClassEdit("crack");
+        editor.Close();
+        await LoadPageAsync();
+        if (Rows.Items.Count != 2 || Rows.Items.Cast<Row>().Any(row => row.Decision != "OK") ||
+            savedRules?.Classes.GetValueOrDefault("crack") != new SegmentLimit(6000, .35))
+            throw new InvalidDataException("분할 기준 변경 후 재판정 결과가 일치하지 않습니다.");
+        overrides = null;
+        await LoadPageAsync();
+    }
+
     private void ToggleTruth(object sender, RoutedEventArgs e) => RefreshSource();
 
     private void RefreshSource()
     {
         TruthToggle.IsEnabled = truthImage is not null;
-        if (truthImage is null)
-            TruthToggle.IsChecked = false;
-        bool truth = TruthToggle.IsChecked == true;
+        bool truth = truthImage is not null && TruthToggle.IsChecked == true;
         SourceCaption.Text = truth ? "정답" : "원본";
         Original.Source = truth ? truthImage : originalImage;
     }

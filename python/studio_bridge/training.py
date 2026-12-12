@@ -15,6 +15,8 @@ from models.builtin_assets import ASSET_FILES, builtin_asset_path, required_pret
 
 
 EFFICIENTNET_IDS = frozenset({"efficientnet_b0", "efficientnet_b1"})
+# Native workers use the catalog canvas (also for patches) unless training at original size.
+FIXED_INPUT_IDS = UPSTREAM_ADAPTER_IDS | SAM2_ADAPTER_IDS
 PATCHCORE_BACKBONES = {
     "patchcore_resnet18": "resnet18",
     "patchcore_wide_resnet50_2": "wide_resnet50_2",
@@ -96,8 +98,8 @@ def _configure_selection(project, model_id, spec):
         cfg.patch_training = False
         cfg.small_object_coverage = False
         cfg.detection_foreground_supervision = False
-        if spec:
-            cfg.input_size = spec.input_size[0]
+    if spec and (changed or model_id in FIXED_INPUT_IDS):
+        cfg.input_size = spec.input_size[0]
     model.model_id = model_id
     if spec and cfg.in_channels not in spec.input_channels:
         cfg.in_channels = spec.input_channels[0]
@@ -182,6 +184,7 @@ def training_options(project, model_id=None):
             "input_size": spec.input_size if spec else [cfg.input_size, cfg.input_size],
             "allowed_options": sorted(OPTION_DEFAULTS) if modes else [],
             "constraints": {"original_size_and_patch_exclusive": True,
+                            "fixed_input_size": spec.input_size[0] if model_id in FIXED_INPUT_IDS else None,
                             "mask2former_queries": [1, 100] if model_id == "mask2former_swin_small" else None}}
 
 
@@ -238,6 +241,16 @@ def apply_training_options(project, options):
         setattr(project.model if key in MODEL_OPTIONS else cfg, key, value)
     if model_id in EFFICIENTNET_IDS and cfg.efficientnet_model != model_id:
         raise ValueError("EfficientNet 모델 ID와 백본 선택이 다릅니다.")
+    if model_id in FIXED_INPUT_IDS and not cfg.original_size_training and cfg.input_size != spec.input_size[0]:
+        raise ValueError(f"이 모델의 입력 크기는 {spec.input_size[0]} px로 고정됩니다. 원본 크기 학습은 별도로 선택하세요.")
+    if project.task == "segment" and cfg.patchcore_crop_enabled:
+        from dataset.center_crop import configured_center_crop
+
+        if model_id in SAM2_ADAPTER_IDS:
+            raise ValueError("SAM2 학습에는 이미지 전체를 사용합니다. 중앙 판정 영역 사용(중앙 크롭)을 해제하세요.")
+        configured_center_crop(cfg)
+    if not cfg.patch_training and "small_object_coverage" not in checked:
+        cfg.small_object_coverage = False
     if cfg.training_mode.endswith(("_resume", "_transfer")) and not project.model.pretrained_weights:
         raise ValueError("선택한 학습 모드에 사용할 로컬 체크포인트를 지정하세요.")
     validate_training_options(project)

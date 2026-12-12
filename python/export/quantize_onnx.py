@@ -280,6 +280,10 @@ def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=Fal
 
     config_path = Path(config_path)
     config = json.loads(config_path.read_text(encoding="utf-8"))
+    if config.get("backend") == "sam2":
+        # model_path is only the encoder. A single-graph conversion loses the decoder.
+        from export.export_onnx import _check_sam2_precision
+        _check_sam2_precision("int8")
     whole = (config.get("preprocessing") or {}).get("whole_image")
     if not whole or whole.get("calibration") == "full_input":
         from export.quantize_dense import quantize_dense

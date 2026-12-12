@@ -625,7 +625,7 @@ def infer(context, payload):
             raise ValueError("이 데스크톱 ONNX 실행기는 CPU를 사용합니다.")
         engine = DeployedInference(payload["weights"], key_path=payload.get("key_path"),
                                    runtime=payload.get("runtime", "auto"), threads=payload.get("threads", 4),
-                                   input_region=payload.get("input_region"))
+                                   input_region=payload.get("input_region"), segment_review=payload.get("segment_review"))
     else:
         engine = load_inference_engine(payload["weights"], device=device, gradcam=payload.get("gradcam", True),
                                        input_region=payload.get("input_region"), runtime=payload.get("runtime", "auto"),

@@ -62,6 +62,8 @@ jobs:
           tests/test_wpf_synthesis.py tests/test_wpf_inference_comparison.py tests/test_wpf_annotation_assist.py
           tests/test_wpf_pretrained_delivery.py tests/test_datagen_studio.py tests/test_wpf_rule_generation.py
           tests/test_dataset_editor.py tests/test_sam2_automatic.py tests/test_sam2_export.py
+          tests/test_segmentation_inference_metrics.py::test_defect_review_skips_only_ambiguous_truth_in_the_same_folder
+          tests/test_version_policy.py
           tests/test_training_advisor.py tests/test_wpf_training_analysis.py
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build

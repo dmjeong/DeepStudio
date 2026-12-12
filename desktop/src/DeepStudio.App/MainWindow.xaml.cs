@@ -25,6 +25,14 @@ public partial class MainWindow : Window
         ModelSettings.Attach(workspace);
         VlmReview.Attach(workspace);
         ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
+        workspace.ProjectLoaded += () =>
+        {
+            // Reset only after the engine has accepted the new project (including a reopen).
+            Dataset.ResetDocument();
+            Review.ResetProject();
+            trainingProject = "";
+            SetExportOptions(new());
+        };
     }
 
     private async void Navigate(object sender, SelectionChangedEventArgs e)
@@ -68,7 +76,6 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog { Filter = "DeepStudio 프로젝트 (*.dvproj)|*.dvproj" };
         if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
         {
-            Dataset.ResetDocument();
             await workspace.OpenProjectAsync(dialog.FileName);
         }
     }
@@ -104,7 +111,6 @@ public partial class MainWindow : Window
             list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is string) dialog.DialogResult = true; };
             if (dialog.ShowDialog() == true && list.SelectedItem is string path && Dataset.CanLeaveImage())
             {
-                Dataset.ResetDocument();
                 await workspace.OpenProjectAsync(path);
             }
         }
@@ -122,14 +128,30 @@ public partial class MainWindow : Window
         var dialog = new OpenFolderDialog { Title = "프로젝트를 만들 상위 폴더 선택" };
         if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
         {
-            Dataset.ResetDocument();
             await workspace.CreateProjectAsync(Path.Combine(dialog.FolderName, name), name,
                 ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
                 (string)ProjectTaskInput.SelectedValue);
         }
     }
 
-    private async void Train(object sender, RoutedEventArgs e)
+    private async void Train(object sender, RoutedEventArgs e) => await SubmitTrainingAsync();
+
+    internal Task TrainFromFormForSmokeAsync()
+    {
+        TrainingMode.SelectedValue = "builtin_scratch";
+        DeviceInput.SelectedValue = "cpu";
+        EpochsInput.Text = "1";
+        BatchInput.Text = "2";
+        SizeInput.Text = "48";
+        ChannelInput.SelectedItem = 3;
+        OriginalSize.IsChecked = PatchTraining.IsChecked = false;
+        if (Dataset.IsDirty || TrainingMode.SelectedValue as string != "builtin_scratch" ||
+            ChannelInput.SelectedItem is not 3 || DeviceInput.SelectedValue as string != "cpu")
+            throw new InvalidOperationException("학습 폼에서 첫 학습을 시작할 수 없습니다.");
+        return SubmitTrainingAsync();
+    }
+
+    private async Task SubmitTrainingAsync()
     {
         if (!int.TryParse(EpochsInput.Text, CultureInfo.InvariantCulture, out var epochs)
             || !int.TryParse(BatchInput.Text, CultureInfo.InvariantCulture, out var batch)
@@ -161,6 +183,7 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        bool patches = PatchTraining.IsEnabled && PatchTraining.IsChecked == true;
         var options = new Dictionary<string, object?>(recipeOverrides)
         {
             ["model_id"] = model.Id, ["training_mode"] = mode.Id, ["epochs"] = epochs, ["batch_size"] = batch, ["input_size"] = size,
@@ -168,8 +191,12 @@ public partial class MainWindow : Window
             ["pretrained_weights"] = mode.RequiresCheckpoint ? CheckpointInput.Text.Trim() : "",
             ["teacher_checkpoint"] = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
             ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
-            ["patch_training"] = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
+            ["patch_training"] = patches,
         };
+        if (!patches)
+            options.Remove("small_object_coverage");
+        if (!TryAddTrainingCrop(options))
+            return;
         await workspace.TrainModelAsync(model.Name, options);
     }
 
@@ -179,18 +206,35 @@ public partial class MainWindow : Window
         await Review.RunAsync(images);
         if (Review.VisibleResults != images.Length || !Review.HasComparison)
             throw new InvalidOperationException("배치 추론과 원본 비교를 확인하지 못했습니다.");
+        await Review.VerifyTruthNavigationAsync();
         await Review.ArchiveAsync();
+    }
+
+    internal async Task VerifyProjectCopyAsync(string destination)
+    {
+        SetExportOptions(new(Precision: "int8", Validation: workspace.ProjectDirectory,
+            Calibration: workspace.ProjectDirectory, Region: [2, 3, 32, 32]));
+        if (ExportDialog("ONNX|*.onnx", ".onnx").FileName != "model_int8" || Review.VisibleResults == 0)
+            throw new InvalidOperationException("원본 프로젝트의 추론·내보내기 준비 상태가 다릅니다.");
+        if (!await workspace.CopyProjectAsync(destination))
+            throw new InvalidOperationException(workspace.Status);
+        if (exportOptions != new ExportOptions() || !ExportSummary.Text.Contains("FP32") ||
+            !Review.HasCleanProject(workspace.CheckpointPath))
+            throw new InvalidOperationException("복사본에 원본 프로젝트의 내보내기 설정 또는 추론 결과가 남았습니다.");
     }
 
     private void OpenExportOptions(object sender, RoutedEventArgs e)
     {
         var options = new ExportOptionsWindow(exportOptions) { Owner = this };
         if (options.ShowDialog() == true)
-        {
-            exportOptions = options.SelectedOptions;
-            string precision = exportOptions.Precision switch { "float16" => "FP16", "int8" => "INT8", _ => "FP32" };
-            ExportSummary.Text = $"ONNX · {precision} · opset {exportOptions.Opset} · 출력 검증";
-        }
+            SetExportOptions(options.SelectedOptions);
+    }
+
+    private void SetExportOptions(ExportOptions options)
+    {
+        exportOptions = options;
+        string precision = options.Precision switch { "float16" => "FP16", "int8" => "INT8", _ => "FP32" };
+        ExportSummary.Text = $"ONNX · {precision} · opset {options.Opset} · 출력 검증";
     }
 
     private async void ExportPlain(object sender, RoutedEventArgs e)
@@ -218,7 +262,8 @@ public partial class MainWindow : Window
     }
 
     private SaveFileDialog ExportDialog(string filter, string suffix) =>
-        new() { Filter = filter, DefaultExt = suffix, FileName = "model",
+        new() { Filter = filter, DefaultExt = suffix, FileName = exportOptions.Precision switch
+            { "float16" => "model_fp16", "int8" => "model_int8", _ => "model" },
             InitialDirectory = Path.Combine(workspace.ProjectDirectory, "exports") };
 
     private void OpenTrainingHistory(object sender, RoutedEventArgs e) =>

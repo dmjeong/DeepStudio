@@ -64,6 +64,30 @@ class NamedSamDecoder(MultiFeatureSamDecoder):
 
 
 class Sam2ExportTests(unittest.TestCase):
+    def test_int8_cannot_publish_only_the_encoder_of_a_sam2_pair(self):
+        from PIL import Image
+        from export.export_onnx import export_checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "sam2.pt"
+            # A quantizable encoder alone can pass the ordinary dense INT8 comparison.
+            torch.save({"type": "sam2", "backend": "sam2", "task": "segment", "variant": "Hiera Tiny",
+                        "input_size": [32, 32], "mask_size": [2, 2],
+                        "encoder": torch.nn.Conv2d(3, 1, 1).eval(), "decoder": TinySamDecoder().eval()}, source)
+            Image.new("RGB", (32, 32)).save(root / "image.png")
+            output = root / "model.onnx"
+            manifest = output.with_suffix(".json")
+            output.write_bytes(b"previous model")
+            manifest.write_bytes(b"previous manifest")
+            for model_id in ("", "sam2_hiera_tiny"):
+                with self.subTest(model_id=model_id), self.assertRaisesRegex(ValueError, "SAM2.*INT8"):
+                    export_checkpoint(source, output, precision="int8", calibration_dir=root,
+                                      sam2_model_id=model_id, log=lambda _: None)
+                self.assertEqual(output.read_bytes(), b"previous model")
+                self.assertEqual(manifest.read_bytes(), b"previous manifest")
+                self.assertFalse(output.with_suffix(".report.json").exists())
+
     def test_official_checkpoint_path_uses_the_actual_sam2_adapter_contract(self):
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -136,8 +160,11 @@ class Sam2ExportTests(unittest.TestCase):
             import importlib.util
             from PIL import Image
             from export.precision_benchmark import benchmark_precisions
+            from export.quantize_onnx import quantize_segment
 
             Image.new("RGB", (3, 2)).save(Path(directory) / "이미지.png")
+            with self.assertRaisesRegex(ValueError, "SAM2.*INT8"):
+                quantize_segment(result["config_path"], directory)
             backends = ("onnxruntime", "openvino") if importlib.util.find_spec("openvino") else ("onnxruntime",)
             rows = benchmark_precisions(result["config_path"], directory, thread_counts=(1,), backends=backends,
                                         run_fp16=False, run_int8=False, repeats=1, warmup=0, profile_operators=True)

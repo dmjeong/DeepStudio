@@ -2,6 +2,7 @@
 
 import copy
 import io
+import os
 import shutil
 import uuid
 from collections import Counter
@@ -30,6 +31,23 @@ def split_root(project, split):
     if split not in SPLITS:
         raise ValueError("데이터 분할 오류")
     return _plain_path(getattr(project.data, f"{split}_dir"))
+
+
+def matching_mask(candidate):
+    """Look up one lossless mask in the corresponding image's relative folder."""
+    if not candidate.parent.is_dir():
+        return None
+    if os.name == "nt":
+        # Avoid scanning a large Windows dataset directory for every inference.
+        paths = (candidate.with_suffix(ext) for ext in LOSSLESS_MASK_EXTENSIONS)
+    else:
+        # Case-sensitive volumes may contain mixed-case extensions, even duplicates.
+        paths = (path for path in candidate.parent.iterdir()
+                 if path.stem == candidate.stem and path.suffix.lower() in LOSSLESS_MASK_EXTENSIONS)
+    matches = [path for path in paths if path.is_file()]
+    if len(matches) > 1:
+        raise ValueError(f"대응하는 정답 마스크가 여러 개입니다: {candidate.stem}")
+    return matches[0] if matches else None
 
 
 def sidecars(project, image, split):
@@ -515,14 +533,10 @@ def edit_dataset(
                                     candidate = (
                                         parent.parent / kind / path.relative_to(parent)
                                     )
-                                    candidates += (
-                                        [candidate.with_suffix(".txt")]
-                                        if kind == "labels"
-                                        else [
-                                            candidate.with_suffix(s)
-                                            for s in sorted(LOSSLESS_MASK_EXTENSIONS)
-                                        ]
-                                    )
+                                    if kind == "labels":
+                                        candidates.append(candidate.with_suffix(".txt"))
+                                    elif (mask := matching_mask(candidate)) is not None:
+                                        candidates.append(mask)
                                     break
                             related.extend(
                                 (kind, p)

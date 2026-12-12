@@ -7,7 +7,8 @@
         <DockPanel>
             <TextBlock DockPanel.Dock="Left" Text="추론" Style="{StaticResource Heading}"/>
             <WrapPanel HorizontalAlignment="Right">
-                <Button Content="모델 선택" Click="ChooseModel" Margin="4,0"/>
+                <Button Content="모델 선택" Click="ChooseModel" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button Content="최근 Best" Click="UseCheckpoint" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="이미지 선택 및 추론" Click="Start" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="폴더 추론" Click="StartFolder" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
                 <Button Content="검증 데이터 평가" Click="StartValidation" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
@@ -37,8 +38,8 @@
                 <ComboBox x:Name="Device" SelectedValuePath="Tag" SelectedIndex="0" Width="98" Margin="6,0" AutomationProperties.Name="체크포인트 추론 장치">
                     <ComboBoxItem Content="CPU" Tag="cpu"/><ComboBoxItem Content="NVIDIA" Tag="cuda"/>
                 </ComboBox>
-                <Button Content="판정 기준" Click="OpenRules" Margin="4,0"/>
-                <Button Content="SAM2 격자 설정" Click="OpenSam2Settings" Margin="4,0"/>
+                <Button x:Name="RulesButton" Content="판정 기준" Click="OpenRules" Visibility="Collapsed" Margin="4,0" IsEnabled="{Binding CanEdit}"/>
+                <Button x:Name="Sam2Button" Content="SAM2 격자 설정" Click="OpenSam2Settings" Visibility="Collapsed" Margin="4,0"/>
                 <CheckBox x:Name="GridMode" Content="격자 보기" VerticalAlignment="Center" Margin="6,0" Click="ChangeView"/>
             </WrapPanel>
             <TextBlock x:Name="CropDescription" Text="판정 영역 · 모델 설정" TextTrimming="CharacterEllipsis"
@@ -89,7 +90,7 @@
             </DataGrid>
         </DockPanel>
         <StackPanel Grid.Row="4" Margin="0,4,0,0">
-            <TextBlock x:Name="Note" MaxHeight="48" Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="ReviewStatus"/>
+            <TextBlock x:Name="Note" MaxHeight="48" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="ReviewStatus"/>
             <ComboBox x:Name="Regions" Width="235" HorizontalAlignment="Left" SelectionChanged="SelectRegion"
                       Visibility="Collapsed" AutomationProperties.Name="검출된 개별 분할 영역"/>
             <TextBlock x:Name="Metrics" MaxHeight="40" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}"/>

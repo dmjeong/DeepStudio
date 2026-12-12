@@ -1,0 +1,33 @@
+<Window x:Class="DeepStudio.App.SegmentRulesWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="DeepStudio · 분할 판정 기준" Width="660" Height="625" MinWidth="525" MinHeight="440" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="18">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="분할 판정 기준" Style="{StaticResource Heading}"/>
+            <TextBlock Margin="0,6,0,12" TextWrapping="Wrap"
+                       Text="면적과 점수 기준을 모두 통과한 결함이 하나라도 있으면 NG입니다. 빈칸에는 기본값을 적용합니다. 점수가 없는 결과는 면적만 사용합니다."/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+            <CheckBox x:Name="AssumeNormal" Margin="0,12,0,6" Content="정답이 없는 이미지는 직접 확인한 정상 이미지입니다"/>
+            <WrapPanel x:Name="Actions">
+                <Button x:Name="Suggest" Content="오검출 0 기준 찾기" Click="Propose" Margin="0,0,10,0"/>
+                <Button Content="처음 값으로" Click="Reset"/>
+            </WrapPanel>
+            <TextBox x:Name="Report" IsReadOnly="True" TextWrapping="Wrap" MinHeight="50" MaxHeight="106"
+                     VerticalScrollBarVisibility="Auto" Margin="0,10" AutomationProperties.Name="기준 검토 결과"/>
+            <CheckBox x:Name="Save" Margin="0,4" Content="체크포인트 옆에 판정 기준 저장 (.rules.json)"/>
+            <WrapPanel HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button Content="취소" IsCancel="True" Margin="0,0,8,0"/>
+                <Button x:Name="Accept" Content="결과에 적용" Click="Apply" IsDefault="True"/>
+            </WrapPanel>
+        </StackPanel>
+        <DataGrid x:Name="Table" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                  CanUserSortColumns="False" IsReadOnly="False" HeadersVisibility="Column">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="클래스" Binding="{Binding Name, Mode=OneWay}" IsReadOnly="True" Width="*"/>
+                <DataGridTextColumn Header="최소 면적 (px)" Binding="{Binding Area, UpdateSourceTrigger=PropertyChanged}" Width="145"/>
+                <DataGridTextColumn Header="최소 점수 (0–1)" Binding="{Binding Score, UpdateSourceTrigger=PropertyChanged}" Width="145"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

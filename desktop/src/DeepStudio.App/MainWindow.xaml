@@ -100,6 +100,15 @@
                                 <CheckBox x:Name="OriginalSize" Content="원본 크기 학습" Click="OriginalSizeChanged" Margin="0,0,12,0" />
                                 <CheckBox x:Name="PatchTraining" Content="패치 학습" Click="PatchTrainingChanged" />
                             </WrapPanel>
+                            <WrapPanel x:Name="TrainingCropPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                <CheckBox x:Name="TrainingCrop" Content="중앙 판정 영역 사용" VerticalAlignment="Center"
+                                          Click="TrainingCropChanged" Margin="0,0,12,0" />
+                                <TextBlock Text="가로" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox x:Name="TrainingCropWidth" Width="82" AutomationProperties.Name="학습 중앙 판정 영역 가로" />
+                                <TextBlock Text="× 세로" VerticalAlignment="Center" Margin="6,0" />
+                                <TextBox x:Name="TrainingCropHeight" Width="82" AutomationProperties.Name="학습 중앙 판정 영역 세로" />
+                                <TextBlock Text="px" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            </WrapPanel>
                             <DockPanel x:Name="TeacherPanel" Visibility="Collapsed" Margin="0,8,0,0">
                                 <Button DockPanel.Dock="Right" Content="교사 체크포인트" Click="ChooseTeacher" Margin="6,0,0,0" />
                                 <TextBox x:Name="TeacherInput" AutomationProperties.Name="교사 체크포인트" />

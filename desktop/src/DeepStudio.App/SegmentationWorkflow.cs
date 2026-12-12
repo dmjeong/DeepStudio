@@ -6,6 +6,10 @@ namespace DeepStudio.App;
 
 internal sealed record SegmentationTraining(int Epochs, int BatchSize, int InputSize, string Device, bool UseAmp);
 
+internal sealed record ExportOptions(string Precision = "float32", int Opset = 17, bool DynamicBatch = false,
+    bool Simplify = false, bool Fallback = false, bool ValidateImages = false, string? Validation = null,
+    string? Calibration = null, int CalibrationCount = 16, int[]? Region = null, string? Merge = null);
+
 internal sealed record StudioJobResult(string Id, string Status, JsonElement Output, string? ResultDirectory);
 
 internal sealed class SegmentationWorkflow(EngineConnection engine, Action<bool>? activeChanged = null)
@@ -41,12 +45,23 @@ internal sealed class SegmentationWorkflow(EngineConnection engine, Action<bool>
         }, onEvent);
 
     internal Task<StudioJobResult> ExportAsync(
-        string projectPath, string checkpoint, string output, string? keyPath, Action<JsonElement> onEvent) =>
-        RunJobAsync(new
+        string projectPath, string checkpoint, string output, string? keyPath, Action<JsonElement> onEvent,
+        ExportOptions? options = null, bool selectedCheckpoint = false)
+    {
+        options ??= new();
+        return RunJobAsync(new
         {
             kind = "export", project_path = projectPath, weights = checkpoint, output,
-            encryption_key_path = keyPath, precision = "float32", opset = 17, threads = 4,
+            encryption_key_path = keyPath, selected_checkpoint = selectedCheckpoint,
+            precision = options.Precision, opset = options.Opset, threads = 4, dynamic_batch = options.DynamicBatch,
+            simplify = options.Simplify, dataset_validation = options.ValidateImages,
+            validation_dir = options.ValidateImages ? options.Validation : null,
+            calibration_dir = options.Precision == "int8" ? options.Calibration : null,
+            calibration_count = options.Precision == "int8" ? options.CalibrationCount : 16,
+            allow_precision_fallback = options.Precision == "float32" && options.Fallback, merge_with = options.Merge,
+            overrides = options.Region is int[] region ? new { region_size = region } : null,
         }, onEvent);
+    }
 
     internal Task<JsonElement> CreateKeyAsync(string path) => SendAsync("key_create", new { path });
 

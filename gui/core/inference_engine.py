@@ -511,14 +511,15 @@ class InferenceOperations:
                                           truth_mask_path)
         num_classes = num_classes or self.model.num_classes
         names = list(self.class_names) or [f"Class {i}" for i in range(num_classes)]
-        truth, truth_path, note = None, truth_mask_path(image_path, review.get("split_dirs") or ()), ""
-        if truth_path:
-            try:
+        truth, truth_path, note = None, None, ""
+        try:
+            truth_path = truth_mask_path(image_path, review.get("split_dirs") or ())
+            if truth_path:
                 truth = load_truth(truth_path, size, box)
                 if truth is None:
                     note = "정답 마스크 크기·형식이 이미지와 달라 비교하지 않았습니다"
-            except OSError as exc:
-                note = f"정답 마스크를 읽지 못했습니다: {exc}"
+        except (OSError, ValueError) as exc:
+            note = f"정답 마스크를 읽지 못했습니다: {exc}"
         offset = (box[0], box[1]) if box else (0, 0)
         try:
             analysis = analyze_segmentation(mask, probabilities, size=labels.shape[::-1], labels=labels,

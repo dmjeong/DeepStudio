@@ -1,5 +1,6 @@
 """Check the WPF training form against real registry and worker paths."""
 
+from copy import deepcopy
 from pathlib import Path
 
 from PIL import Image
@@ -61,6 +62,89 @@ def test_model_mode_and_input_constraints(tmp_path):
         apply_training_options(current, {"model_id": "resnet18", "training_mode": "builtin_scratch"})
     disabled = training_options(project(tmp_path, "obb"))
     assert not disabled["runnable"] and not disabled["modes"]
+
+
+def test_fixed_input_sizes_match_native_workers(tmp_path):
+    from core.model_registry import ModelRegistry
+    from core.training_modes import SAM2_ADAPTER_IDS
+    from models.upstream_models import UPSTREAM_MODELS
+
+    sizes = {key: spec.input_size for key, spec in UPSTREAM_MODELS.items()}
+    sizes.update(dict.fromkeys(SAM2_ADAPTER_IDS, 1024))
+    projects = {task: project(tmp_path, task) for task in ("segment", "classify", "detect", "anomaly")}
+    for spec in ModelRegistry.builtin().list(surface="desktop"):
+        current = deepcopy(projects[spec.task])
+        profile = training_options(current, spec.model_id)
+        expected = sizes.get(spec.model_id)
+        assert profile["constraints"]["fixed_input_size"] == expected, spec.model_id
+        if expected is None:
+            continue
+        assert profile["defaults"]["input_size"] == expected
+        options = {"model_id": spec.model_id, "training_mode": profile["defaults"]["training_mode"],
+                   "input_size": 64}
+        with pytest.raises(ValueError, match=f"{expected}"):
+            apply_training_options(deepcopy(current), options)
+        if spec.model_id in UPSTREAM_MODELS:
+            with pytest.raises(ValueError, match=f"{expected}"):
+                apply_training_options(deepcopy(current), {**options, "patch_training": True})
+        apply_training_options(current, {**options, "original_size_training": True})
+        assert current.training.original_size_training and current.training.input_size == 64
+
+
+def test_old_detector_size_and_patch_settings_do_not_block_full_frame_training(tmp_path):
+    current = project(tmp_path, "detect")
+    current.training.input_size = 416
+    current.training.patch_training = True
+    current.training.patches_per_image = 4
+    current.training.small_object_coverage = True
+
+    profile = training_options(current)
+    assert profile["defaults"]["input_size"] == 640
+    assert current.training.input_size == 416
+    apply_training_options(current, {"patch_training": False})
+    assert current.training.input_size == 640
+    assert not current.training.small_object_coverage
+    assert current.training.patches_per_image == 4
+    with pytest.raises(ValueError, match="패치"):
+        apply_training_options(current, {"small_object_coverage": True})
+
+
+@pytest.mark.parametrize("original", [False, True])
+def test_sam2_requires_explicitly_disabling_a_saved_segment_crop(tmp_path, original):
+    from core.training_modes import SAM2_ADAPTER_IDS
+    from dataset.center_crop import configured_center_crop
+
+    current = project(tmp_path, "segment")
+    current.training.patchcore_crop_enabled = True
+    current.training.patchcore_crop_width = 70
+    current.training.patchcore_crop_height = 45
+    current.training.original_size_training = original
+    saved = ProjectManager.save(current)
+    for model_id in SAM2_ADAPTER_IDS:
+        defaults = training_options(current, model_id)["defaults"]
+        assert defaults["patchcore_crop_enabled"]
+        assert (defaults["patchcore_crop_width"], defaults["patchcore_crop_height"]) == (70, 45)
+        options = {"model_id": model_id, "training_mode": "sam2_finetune"}
+        with pytest.raises(ValueError, match="중앙 크롭"):
+            apply_training_options(deepcopy(current), options)
+        updated = ProjectManager.load(saved)
+        apply_training_options(updated, {**options, "patchcore_crop_enabled": False})
+        assert configured_center_crop(updated.training) is None
+        assert updated.training.original_size_training is original
+        assert (updated.training.patchcore_crop_width, updated.training.patchcore_crop_height) == (70, 45)
+    assert configured_center_crop(ProjectManager.load(saved).training) == {"width": 70, "height": 45}
+
+
+def test_segmentation_crop_matches_worker_dimensions(tmp_path):
+    from dataset.center_crop import configured_center_crop
+
+    current = project(tmp_path, "segment")
+    options = {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+               "patchcore_crop_enabled": True, "patchcore_crop_width": 70, "patchcore_crop_height": 45}
+    apply_training_options(current, options)
+    assert configured_center_crop(current.training) == {"width": 70, "height": 45}
+    with pytest.raises(ValueError, match="중앙 크롭"):
+        apply_training_options(deepcopy(current), {**options, "patchcore_crop_width": 65537})
 
 
 def test_existing_project_training_choices_preserved(tmp_path):

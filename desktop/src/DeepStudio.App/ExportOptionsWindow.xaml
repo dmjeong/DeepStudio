@@ -8,14 +8,17 @@
                 <TextBlock Text="ONNX 내보내기 설정" Style="{StaticResource Heading}"/>
                 <TextBlock Text="출력 정밀도" Style="{StaticResource FieldLabel}"/>
                 <ComboBox x:Name="Precision" SelectedIndex="0" SelectedValuePath="Tag">
-                    <ComboBoxItem Content="FP32" Tag="float32"/><ComboBoxItem Content="FP16" Tag="float16"/><ComboBoxItem Content="INT8" Tag="int8"/>
+                    <ComboBoxItem x:Name="Fp32Option" Content="FP32" Tag="float32"/>
+                    <ComboBoxItem Content="FP16" Tag="float16"/>
+                    <ComboBoxItem x:Name="Int8Option" Content="INT8" Tag="int8"/>
                 </ComboBox>
                 <TextBlock Text="ONNX opset" Style="{StaticResource FieldLabel}"/>
                 <TextBox x:Name="Opset" Text="17"/>
                 <WrapPanel Margin="0,12,0,4">
                     <CheckBox x:Name="Dynamic" Content="동적 배치" Margin="0,0,12,0"/>
                     <CheckBox x:Name="Simplify" Content="ONNX 단순화" Margin="0,0,12,0"/>
-                    <CheckBox x:Name="Fallback" Content="FP64 호환 경로 허용 (FP32 선택 시)"/>
+                    <CheckBox x:Name="Fallback" Content="FP64 호환 경로 허용 (FP32 선택 시)"
+                              IsEnabled="{Binding ElementName=Fp32Option, Path=IsSelected}"/>
                 </WrapPanel>
                 <TextBlock Text="판정 영역 (선택, 가로·세로 px)" Style="{StaticResource FieldLabel}"/>
                 <WrapPanel>
@@ -23,18 +26,18 @@
                     <TextBlock Text="×" Margin="8,0" VerticalAlignment="Center"/>
                     <TextBox x:Name="RegionH" Width="110" AutomationProperties.Name="판정 영역 세로"/>
                 </WrapPanel>
-                <CheckBox x:Name="ValidateImages" Content="실제 비교 이미지로 분류 출력 검증" Margin="0,12,0,4"/>
-                <DockPanel>
+                <CheckBox x:Name="ValidateImages" Content="실제 이미지로 출력 검증 (EfficientNet 또는 FP16 분류·분할)" Margin="0,12,0,4"/>
+                <DockPanel IsEnabled="{Binding ElementName=ValidateImages, Path=IsChecked}">
                     <Button Content="검증 폴더" DockPanel.Dock="Right" Tag="Validation" Click="PickFolder" Margin="6,0,0,0"/>
                     <TextBox x:Name="Validation" AutomationProperties.Name="실제 검증 폴더"/>
                 </DockPanel>
                 <TextBlock Text="INT8 보정 데이터" Style="{StaticResource FieldLabel}"/>
-                <DockPanel>
+                <DockPanel IsEnabled="{Binding ElementName=Int8Option, Path=IsSelected}">
                     <Button Content="보정 폴더" DockPanel.Dock="Right" Tag="Calibration" Click="PickFolder" Margin="6,0,0,0"/>
                     <TextBox x:Name="Calibration" AutomationProperties.Name="보정 데이터 폴더"/>
                 </DockPanel>
                 <TextBlock Text="최대 보정 이미지 수" Style="{StaticResource FieldLabel}"/>
-                <TextBox x:Name="Count" Text="16"/>
+                <TextBox x:Name="Count" Text="16" IsEnabled="{Binding ElementName=Int8Option, Path=IsSelected}"/>
                 <TextBlock Text="병합할 두 번째 분할 체크포인트 (선택)" Style="{StaticResource FieldLabel}"/>
                 <DockPanel>
                     <Button Content="파일 선택" DockPanel.Dock="Right" Click="PickMerge" Margin="6,0,0,0"/>

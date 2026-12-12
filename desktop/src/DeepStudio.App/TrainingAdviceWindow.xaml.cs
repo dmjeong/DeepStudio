@@ -6,6 +6,7 @@ namespace DeepStudio.App;
 
 public partial class TrainingAdviceWindow : Window
 {
+    private readonly bool sam2;
     private sealed record Row(string Key, string Name, string Current, string Proposed, string Reason, JsonElement Value)
     {
         public bool Apply { get; set; }
@@ -40,11 +41,19 @@ public partial class TrainingAdviceWindow : Window
         Notes.Text = string.Join(Environment.NewLine, advice.GetProperty("notes").EnumerateArray().Select(item => item.GetString()));
         var proposals = advice.GetProperty("settings");
         var current = advice.GetProperty("current");
+        sam2 = current.GetProperty("training_mode").GetString()?.StartsWith("sam2_", StringComparison.Ordinal) == true;
+        if (sam2)
+            Notes.Text = "SAM2의 입력 크기, 패치, 손실, 클래스 가중치는 개별 변경할 수 없습니다. 추천 모델을 함께 선택하세요.\n" + Notes.Text;
         var reasons = advice.GetProperty("reasons");
         Groups.ItemsSource = Fields.Where(item => proposals.TryGetProperty(item.Key, out _)).Select(item =>
         {
             var value = proposals.GetProperty(item.Key);
-            var before = Format(item.Key, current.GetProperty(item.Key), models);
+            var before = item.Key switch
+            {
+                "segmentation_loss" when sam2 => "BCE + Dice",
+                "class_weights" or "patch_scale" when sam2 => "미적용",
+                _ => Format(item.Key, current.GetProperty(item.Key), models)
+            };
             var after = Format(item.Key, value, models);
             string reason = reasons.TryGetProperty(item.Key, out var description) ? description.GetString() ?? "" : "";
             return new Row(item.Key, item.Name, before, after, reason, value) { Apply = before != after };
@@ -68,6 +77,11 @@ public partial class TrainingAdviceWindow : Window
         Groups.CommitEdit(DataGridEditingUnit.Cell, true);
         Groups.CommitEdit(DataGridEditingUnit.Row, true);
         Selection = Groups.Items.Cast<Row>().Where(item => item.Apply).ToDictionary(item => item.Key, item => item.Value);
+        if (sam2 && Selection.Count > 0 && !Selection.ContainsKey("model_id"))
+        {
+            MessageBox.Show(this, "추천 설정을 적용하려면 모델 항목도 선택하세요. SAM2를 유지하려면 취소를 누르세요.", Title);
+            return;
+        }
         DialogResult = true;
     }
 }

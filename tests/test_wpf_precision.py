@@ -175,3 +175,86 @@ def test_deployed_segmentation_keeps_saved_rules_and_absolute_defect_scores():
         "crack", 19, 12, 2, 2, 4)
     assert defect["score"] == pytest.approx(.9820)
     assert judge(details, {"min_area": 4})["decision"] == "NG"
+
+
+def test_ignore_only_blobs_do_not_tune_away_real_defects():
+    from core.segment_defects import analyze_segmentation, judge, zero_alarm_rules
+
+    mask = np.array([[1, 0, 0, 1]], dtype=np.uint8)
+    scores = np.array([[[.01, 1, 1, .5]], [[.99, 0, 0, .5]]], dtype=np.float32)
+    truth = np.array([[255, 255, 0, 0, 0, 0, 255, 0]], dtype=np.uint8)
+    details = analyze_segmentation(mask, scores, size=(8, 1), truth=truth, class_names=["background", "crack"])
+    verdict = judge(details)
+    assert len(verdict["kept"]) == 2 and verdict["false_positives"] == 1
+    proposal = zero_alarm_rules([details], unlabeled_are_normal=False)
+    assert proposal["classes"][0]["negatives"] == 1
+    assert proposal["rules"]["per_class"]["crack"]["min_score"] == .52
+
+
+def test_deployed_review_matches_native_crop_and_respects_rule_overrides(tmp_path):
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+    from core.deployed_inference import DeployedInference
+    from core.segment_defects import judge, zero_alarm_rules
+
+    model = tmp_path / "crop.onnx"
+    graph = helper.make_graph(
+        [helper.make_node("Conv", ["pixels", "w", "b"], ["mask"])], "crop",
+        [helper.make_tensor_value_info("pixels", TensorProto.FLOAT, [1, 1, 4, 4])],
+        [helper.make_tensor_value_info("mask", TensorProto.FLOAT, [1, 2, 4, 4])],
+        [numpy_helper.from_array(np.array([0, 10], np.float32).reshape(2, 1, 1, 1), "w"),
+         numpy_helper.from_array(np.array([0, -5], np.float32), "b")])
+    onnx.save(helper.make_model(graph, ir_version=9, opset_imports=[helper.make_opsetid("", 17)]), model)
+    names = ["background", "crack"]
+    model.with_suffix(".json").write_text(json.dumps({
+        "task": "segment", "backend": "custom", "cpp_supported": True, "model_path": model.name,
+        "input_name": "pixels", "output_name": "mask", "input_width": 4, "input_height": 4, "input_channels": 1,
+        "num_classes": 2, "class_names": names, "normalize_mean": [0], "normalize_std": [1],
+        "preprocessing": {"center_crop": {"width": 8, "height": 8}},
+        "postprocessing": {"defect_rules": {"min_area": 9, "min_score": .15,
+            "classes": [{"class_name": "crack", "min_area": 5, "min_score": .95}]}}
+    }), encoding="utf-8")
+    image = tmp_path / "images" / "val" / "part.png"
+    mask = tmp_path / "masks" / "val" / "part.tiff"
+    image.parent.mkdir(parents=True)
+    mask.parent.mkdir(parents=True)
+    pixels = np.zeros((10, 12), np.uint8)
+    pixels[1:3, 2:6] = pixels[7:9, 8:10] = 255
+    Image.fromarray(pixels).save(image)
+    truth = np.zeros_like(pixels)
+    truth[1:3, 2:6] = truth[6, 4] = truth[0, 0] = 1  # Matched, missed, outside the crop.
+    truth[3, 7] = 255
+    Image.fromarray(truth).save(mask)
+    project = {"task": "segment", "data": {"root": str(tmp_path), "val_dir": str(image.parent), "class_names": names}}
+    engine = DeployedInference(model, threads=1, segment_review={"capture_masks": True})
+    engine._evaluation_project = project
+    captured = []
+    engine._capture_ground_truth = captured.append
+    result = engine.infer(str(image))
+    assert result.status == "ok", result.error
+    assert len(captured) == 1
+    np.testing.assert_array_equal(captured[0], truth[1:9, 2:10])
+    details = result.details
+    assert details["segmentation_evaluation"]["total_pixels"] == 63
+    assert details["ground_truth"]["confusion"] == [[50, 4], [1, 8]]
+    assert details["ground_truth"]["ignored_pixels"] == 1
+    assert details["ground_truth"]["defects"][0]["predicted"] == [0]
+    assert [(d["x"], d["y"], d["area"], d["truth"]) for d in details["defects"]] == [
+        (2, 1, 8, [0]), (8, 7, 4, [])]
+    assert details["defects"][0]["score"] == pytest.approx(.9933)
+    verdict = judge(details)
+    assert result.summary == "NG 1" and (verdict["found"], verdict["missed"], verdict["false_positives"]) == (1, 1, 0)
+    # A review can also supply split paths without the full project snapshot.
+    rules = {"min_area": 1, "min_score": 0., "per_class": {}}
+    engine = DeployedInference(model, threads=1, segment_review={
+        **rules, "split_dirs": [[str(image.parent), str(mask.parent)]]})
+    adjusted = engine.infer(str(image))
+    assert adjusted.summary == "NG 2" and judge(adjusted.details)["false_positives"] == 1
+    suggested = zero_alarm_rules([adjusted.details], rules, unlabeled_are_normal=False)
+    assert suggested["labeled_images"] == 1
+    after = judge(adjusted.details, suggested["rules"])
+    assert after["false_positives"] == 0 and after["found"] == 1
+    engine._evaluation_project = {**project, "data": {**project["data"], "class_names": names[::-1]}}
+    mismatch = engine.infer(str(image))
+    assert mismatch.status == "ok" and mismatch.details["segmentation_evaluation"]["status"] == "error"
+    assert "ground_truth" not in mismatch.details

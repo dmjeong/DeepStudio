@@ -33,7 +33,7 @@ public partial class MainWindow
             else
                 MessageBox.Show(dialog, "새 폴더의 이름을 입력하세요.", "프로젝트 복사");
         };
-        if (dialog.ShowDialog() == true && await workspace.CopyProjectAsync(Path.Combine(parent.FolderName, folder.Text.Trim())))
-            Dataset.ResetDocument();
+        if (dialog.ShowDialog() == true)
+            await workspace.CopyProjectAsync(Path.Combine(parent.FolderName, folder.Text.Trim()));
     }
 }

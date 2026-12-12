@@ -19,6 +19,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
     private IReadOnlyList<CatalogRow> models = [];
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    internal event Action? ProjectLoaded;
 
     public bool Connected => connected;
     public bool CanEdit => connected && !busy;
@@ -103,6 +104,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         JobProgress = 0;
         LogText = "";
         NotifyWorkflowOptions();
+        ProjectLoaded?.Invoke();
     }
 
     private async Task RunAsync(Func<Task> action)

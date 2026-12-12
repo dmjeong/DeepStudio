@@ -131,16 +131,8 @@ internal sealed partial class Workspace
         BeginJob($"{options.Precision.ToUpperInvariant()} ONNX 검증과 내보내기 중");
         ExportPath = "";
         LatestExport = null;
-        var result = await Workflow.RunJobAsync(new
-        {
-            kind = "export", project_path = ProjectPath, weights, output, encryption_key_path = keyPath,
-            selected_checkpoint = exportCheckpointOverride is not null,
-            precision = options.Precision, opset = options.Opset, threads = 4, dynamic_batch = options.DynamicBatch,
-            simplify = options.Simplify, dataset_validation = options.ValidateImages, validation_dir = options.Validation,
-            calibration_dir = options.Calibration, calibration_count = options.CalibrationCount,
-            allow_precision_fallback = options.Fallback, merge_with = options.Merge,
-            overrides = options.Region is int[] region ? new { region_size = region } : null,
-        }, ReadEvent);
+        var result = await Workflow.ExportAsync(ProjectPath, weights, output, keyPath, ReadEvent, options,
+            selectedCheckpoint: exportCheckpointOverride is not null);
         LatestExport = ExportArtifacts.Read(result.Output, keyPath is not null);
         ExportPath = LatestExport.OutputPath;
         JobProgress = 100;

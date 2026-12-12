@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
+from PIL import Image
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +102,91 @@ def test_import_project_of_any_task(tmp_path, task):
         assert added == 2 and sorted(ws.image_classes) == ["ng", "ok"]
     else:
         assert added == 2 and sorted(ws.image_classes) == ["defect", "good"]
+
+
+def test_import_nested_masks_preserves_class_indices_and_ignore_pixels(tmp_path):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot", "crack"])
+    root = Path(project.data.root)
+    workspace = Workspace.for_project(project)
+    workspace.set_classes(["crack", "spot"])  # Class IDs differ between the two workspaces.
+    expected = {}
+    for i, extension in enumerate(("tif", "TIFF", "bmp", "png")):
+        relative = Path(f"lot-{i}") / "same.name.png"
+        path = root / "images/val" / relative
+        mask_path = root / "masks/val" / relative.with_suffix("." + extension)
+        path.parent.mkdir()
+        mask_path.parent.mkdir()
+        Image.new("L", (12, 8), 120).save(path)
+        pixels = np.zeros((8, 12), np.uint8)
+        pixels[1 + i, :3] = [1, 2, 255]
+        mask = Image.fromarray(pixels.astype(np.uint16) if i == 0 else pixels)
+        if extension == "png":
+            mask.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0] + [0] * (768 - 9))
+        mask.save(mask_path)
+        pixels[1 + i, :3] = [2, 1, 255]
+        expected[str(path.resolve())] = pixels
+
+    assert workspace.import_project(project) == 4
+    assert workspace.summary()["labeled"] == 4
+    for entry in workspace.images:
+        assert entry["split"] == "val"
+        np.testing.assert_array_equal(workspace.read_label(entry), expected[entry["path"]])
+
+
+@pytest.mark.parametrize(("fault", "message"), [
+    ("duplicate", "이름 중복"), ("size", "크기 불일치"), ("class", "클래스 범위"),
+    ("orphan", "대응하는 이미지 누락"), ("polygon", "폴리곤 라벨만"),
+])
+def test_invalid_project_masks_cannot_be_imported_as_background(tmp_path, fault, message):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot"])
+    root = Path(project.data.root)
+    Image.new("L", (12, 8)).save(root / "images/train/a.png")
+    mask = root / "masks/train/a.tiff"
+    if fault == "polygon":
+        (root / "labels/train/a.txt").write_text("1 0 0 1 0 1 1\n")
+    else:
+        if fault == "duplicate":
+            Image.new("L", (12, 8), 1).save(mask.with_suffix(".png"))
+        if fault == "orphan":
+            mask = mask.with_stem("old")
+        Image.new("L", (6, 8) if fault == "size" else (12, 8), 2 if fault == "class" else 1).save(mask)
+    workspace = Workspace.for_project(project)
+    with pytest.raises(ValueError, match=message):
+        workspace.import_project(project)
+    assert not Workspace.for_project(project).images
+
+
+def test_failed_mask_import_can_be_retried_without_overwriting_existing_labels(tmp_path):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot", "crack"])
+    root = Path(project.data.root)
+    workspace = Workspace.for_project(project)
+    Image.new("L", (12, 8)).save(root / "images/train/old.png")
+    Image.new("L", (12, 8), 1).save(root / "masks/train/old.png")
+    assert workspace.import_project(project) == 1
+    original = workspace.label_path(workspace.images[0])
+    before = original.read_bytes()
+    for split, index in (("train", 2), ("val", 3)):
+        Image.new("L", (12, 8)).save(root / f"images/{split}/new.png")
+        Image.new("L", (12, 8), index).save(root / f"masks/{split}/new.tiff")
+    with pytest.raises(ValueError, match="클래스 범위"):
+        workspace.import_project(project)
+    assert list(original.parent.iterdir()) == [original] and original.read_bytes() == before
+    assert workspace.classes == ["spot"] and workspace.images == Workspace.for_project(project).images
+    Image.new("L", (12, 8), 2).save(root / "masks/val/new.tiff")
+    assert workspace.import_project(project) == 2
+    assert workspace.summary()["labeled"] == 3
+    original.unlink()
+    with pytest.raises(ValueError, match="등록된 라벨 파일"):
+        workspace.read_label(workspace.images[0], (8, 12))
 
 
 # ── 샘플러 ─────────────────────────────────────────────────
@@ -266,12 +352,18 @@ def test_worker_operations_run_training_and_generation(trained, tmp_path, monkey
 def test_native_bridge_runs_data_gen_from_import_through_publish(tmp_path):
     import base64
     from core.project import ProjectManager
+    from dataset.loaders import SegmentationDataset
     from tests.test_studio_bridge import connection, wait_for_job
 
     project = ProjectManager.create_new("ui", "segment", str(tmp_path / "ui"), ["background", "spot", "crack"])
     project_path = ProjectManager.save(project)
-    base = Path(project.data.root) / "images" / "train"
+    base = tmp_path / "source" / "images" / "train"
     masks = _images(base, count=2)
+    source_masks = tmp_path / "source" / "masks" / "train"
+    source_masks.mkdir(parents=True)
+    for i, mask in enumerate(masks):
+        mask[0, 0] = 255
+        Image.fromarray(mask).save(source_masks / f"{i}.tiff")
     target = np.zeros_like(masks[0])
     target[9:14, 8:14] = 1
 
@@ -290,10 +382,31 @@ def test_native_bridge_runs_data_gen_from_import_through_publish(tmp_path):
         def manage(operation, **fields):
             return job("gen_studio_manage", operation=operation, **fields)
 
-        assert manage("import")["count"] == 2
+        job("dataset_edit", edit={"action": "import", "paths": [str(p) for p in sorted(base.glob("*.png"))],
+                                  "target_split": "train"})
+        # Edit one TIFF in the WPF mask editor. The other must work without a PNG conversion.
+        request = {"project_path": project_path, "split": "train", "path": str(Path(project.data.train_dir) / "1.png")}
+        opened = call("mask_open", request)
+        assert opened["indices_b64"] == base64.b64encode(masks[1].tobytes()).decode("ascii")
+        masks[1][2:5, 3:6] = 2
+        edited = base64.b64encode(masks[1].tobytes()).decode("ascii")
+        saved = call("mask_save", {**request, "revision": opened["revision"], "indices_b64": edited})
+        assert Path(saved["mask_path"]).suffix == ".png" and not Path(opened["mask_path"]).exists()
+        assert call("mask_open", request)["indices_b64"] == edited
+        training = SegmentationDataset(project.data.train_dir, str(Path(project.data.root) / "masks/train"),
+                                       input_size=masks[0].shape, is_train=False, num_classes=3)
+        assert [Path(mask).suffix for _, mask in training.pairs] == [".tiff", ".png"]
+        for i, expected in enumerate(masks):
+            np.testing.assert_array_equal(training[i][1].numpy(), expected)
+
         assert manage("add_class", name="spot")["id"] == 1
         assert manage("add_class", name="crack")["id"] == 2
-        entry = state("state")["images"][0]
+        assert manage("import")["count"] == 2
+        entry, other = state("state")["images"]
+        encoded = base64.b64encode(masks[0].tobytes()).decode("ascii")
+        assert state("label", image_id=entry["id"])["indices_b64"] == encoded
+        assert state("label", image_id=other["id"])["indices_b64"] == edited
+        masks[0][25:28, 1:4] = 2
         encoded = base64.b64encode(masks[0].tobytes()).decode("ascii")
         manage("save_label", image_id=entry["id"], indices_b64=encoded)
         assert state("label", image_id=entry["id"])["indices_b64"] == encoded
@@ -312,6 +425,7 @@ def test_native_bridge_runs_data_gen_from_import_through_publish(tmp_path):
         manage("review", batch=batch, ids=[sample["id"]], status="approved")
         written = manage("publish", batch=batch, ids=[sample["id"]], split="val")["paths"]
         assert len(written) == 2 and all(Path(path).is_file() for path in written)
+        np.testing.assert_array_equal(cv2.imread(written[1], cv2.IMREAD_UNCHANGED), mask)
 
 
 # ── 결과를 직접 보고 찾은 문제의 회귀 테스트 ───────────────────

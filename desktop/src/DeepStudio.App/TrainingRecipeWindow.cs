@@ -17,6 +17,7 @@ internal sealed class TrainingRecipeWindow : Window
     private readonly JsonElement capabilities;
     private readonly IReadOnlyDictionary<string, object?> changes;
     internal Dictionary<string, object?> Values { get; private set; } = [];
+    internal IEnumerable<string> EditableKeys => fields.Select(entry => entry.Key);
 
     internal TrainingRecipeWindow(JsonElement defaults, JsonElement capabilities, IReadOnlyDictionary<string, object?> changes,
                                   string task, string model, bool patches)
@@ -39,22 +40,38 @@ internal sealed class TrainingRecipeWindow : Window
         root.Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
 
-        Header("학습 레시피");
-        Choices("optimizer", "옵티마이저", "adamw", "adam", "sgd");
-        Choices("scheduler", "스케줄러", "cosine", "step", "none");
-        Add("learning_rate", "기준 학습률"); Add("weight_decay", "Weight decay");
-        Add("warmup_epochs", "워밍업 에폭"); Add("early_stop_patience", "조기 종료 대기 에폭");
-        if (task == "classify")
+        bool sam2 = capabilities.TryGetProperty("engine", out var engine) && engine.GetString() == "sam2";
+        Header(sam2 ? "SAM2 학습 설정" : "학습 레시피");
+        if (sam2)
         {
-            Choices("selection_metric", "Best 기준", "engine_default", "accuracy", "f1_macro", "val_loss");
-            Add("label_smoothing", "라벨 스무딩");
+            form.Children.Add(new TextBlock
+            {
+                Text = "이미지 인코더를 고정하고 프롬프트 인코더와 마스크 디코더를 학습합니다. " +
+                       "옵티마이저는 AdamW, 손실은 BCE + Dice로 고정됩니다. 검증 Prompt Dice가 가장 높은 모델을 저장합니다.",
+                Margin = new Thickness(0, 0, 0, 8)
+            });
         }
-        if (task is "classify" or "segment")
-            Choices("class_weights", "클래스 가중치", "none", "balanced", "sqrt");
-        if (task == "segment")
-            Choices("segmentation_loss", "분할 손실", "ce_dice", "ce");
-        if (model == "mask2former_swin_small") Add("mask2former_num_queries", "Mask2Former 마스크 후보 수");
-        Add("freeze_backbone", "백본 고정"); Add("backbone_lr_mult", "백본 학습률 배수");
+        else
+        {
+            Choices("optimizer", "옵티마이저", "adamw", "adam", "sgd");
+            Choices("scheduler", "스케줄러", "cosine", "step", "none");
+        }
+        Add("learning_rate", "기준 학습률"); Add("weight_decay", "Weight decay");
+        if (!sam2)
+        {
+            Add("warmup_epochs", "워밍업 에폭"); Add("early_stop_patience", "조기 종료 대기 에폭");
+            if (task == "classify")
+            {
+                Choices("selection_metric", "Best 기준", "engine_default", "accuracy", "f1_macro", "val_loss");
+                Add("label_smoothing", "라벨 스무딩");
+            }
+            if (task is "classify" or "segment")
+                Choices("class_weights", "클래스 가중치", "none", "balanced", "sqrt");
+            if (task == "segment")
+                Choices("segmentation_loss", "분할 손실", "ce_dice", "ce");
+            if (model == "mask2former_swin_small") Add("mask2former_num_queries", "Mask2Former 마스크 후보 수");
+            Add("freeze_backbone", "백본 고정"); Add("backbone_lr_mult", "백본 학습률 배수");
+        }
 
         if (capabilities.TryGetProperty("augmentation", out var supported) && supported.GetArrayLength() > 0)
         {
@@ -72,8 +89,8 @@ internal sealed class TrainingRecipeWindow : Window
         {
             Header("패치 학습");
             Add("patches_per_image", "이미지당 패치 수 (0 = 자동)"); Add("patch_scale", "패치 해상도 배율");
+            if (Capable("small_object_coverage")) Add("small_object_coverage", "작은 객체 보강");
         }
-        if (Capable("small_object_coverage")) Add("small_object_coverage", "작은 객체 보강");
         if (Capable("detection_foreground_supervision")) Add("detection_foreground_supervision", "전경 학습 보강");
         if (Capable("distillation"))
         {
@@ -201,6 +218,12 @@ internal sealed class TrainingRecipeWindow : Window
                     values[field.Group] = list = new Dictionary<string, object?>();
                 ((Dictionary<string, object?>)list!)[field.Key] = value;
             }
+        }
+        if (values.GetValueOrDefault("small_object_coverage") is true &&
+            values.GetValueOrDefault("patches_per_image") is not (>= 1 and <= 256))
+        {
+            validation.Text = "작은 객체 보강을 사용하려면 이미지당 패치 수를 1~256으로 지정하세요.";
+            return;
         }
         Values = values;
         DialogResult = true;

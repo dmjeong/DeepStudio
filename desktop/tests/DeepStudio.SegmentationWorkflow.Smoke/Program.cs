@@ -68,13 +68,20 @@ try
             "verified FP32 export supplies the benchmark reference");
         foreach (var precision in new[] { "float16", "int8" })
         {
-            var candidate = JsonSerializer.SerializeToElement(new
-            {
-                output_path = exportPath, config_path = fp32.Fp32, precision,
-            });
-            var expected = precision == "float16" ? new ExportArtifacts(exportPath, Fp16: fp32.Fp32)
-                : new ExportArtifacts(exportPath, Int8: fp32.Fp32);
-            Require(ExportArtifacts.Read(candidate, encrypted: false) == expected,
+            string path = Path.Combine(Path.GetDirectoryName(modelPath)!, precision, "candidate.onnx");
+            // Inactive folders must not reach the bridge, which rejects relative paths.
+            var options = new ExportOptions(Precision: precision, Fallback: true, Validation: "inactive-validation",
+                Calibration: precision == "int8" ? Path.Combine(directory, "data", "images", "train") : "inactive-calibration",
+                CalibrationCount: precision == "int8" ? 1 : 0);
+            var candidate = await workflow.ExportAsync(projectPath, checkpoint, path, null, Collect, options,
+                selectedCheckpoint: true).WaitAsync(token);
+            string config = Path.ChangeExtension(path, ".json");
+            using var deployment = JsonDocument.Parse(File.ReadAllText(config));
+            Require(deployment.RootElement.GetProperty("export").GetProperty("precision").GetString() == precision,
+                $"{precision} precision recorded in the deployed configuration");
+            var expected = precision == "float16" ? new ExportArtifacts(path, Fp16: config)
+                : new ExportArtifacts(path, Int8: config);
+            Require(ExportArtifacts.Read(candidate.Output, encrypted: false) == expected,
                 $"{precision} export supplies the selected benchmark candidate");
         }
         await RunPythonAsync("make_sam2", directory, token);

@@ -482,6 +482,8 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         assert sum(detail["details"]["pixel_counts"].values()) == 48 * 64
         assert (Path(inferred["result_dir"]) / "0.thumb.png").is_file()
         query = {"project_path": str(path), "run_id": inference["id"]}
+        suggestion = call("inference_zero_alarm", query)
+        assert suggestion["class_names"] == ["crack"] and "라벨 이미지 1장" in suggestion["summary"]
         batch = call("inference_results", query)
         assert batch["total"] == 1 and batch["results"][0]["filename"] == "원본 0.png"
         assert "thumbnail_png" not in batch["results"][0]
@@ -522,14 +524,25 @@ def test_train_infer_export_and_reconnect(tmp_path, monkeypatch):
         secure_result, _ = wait_for_job(call, exported["id"])
         assert secure_result["job"]["status"] == "completed", secure_result["console"]
         assert secure_result["job"]["output"]["encrypted"] and not encrypted.with_suffix(".onnx").exists()
+        from core.segment_defects import judge
+
+        review = {"min_area": 25, "min_score": .8, "per_class": {"crack": {"min_area": 3200, "min_score": .9}}}
         for target, extras in ((clear, {}), (encrypted, {"key_path": str(key)})):
             deployed = call("start", {"kind": "infer", "weights": str(target), "project_path": str(path),
                                       "images": [image], "device": "cpu", "runtime": "onnxruntime",
-                                      "capture_masks": True, "threads": 1, **extras})
+                                      "segment_review": review, "capture_masks": True, "threads": 1, **extras})
             view, _ = wait_for_job(call, deployed["id"])
             assert view["job"]["status"] == "completed", (view["job"], view["console"])
-            shown = call("inference_image", {"project_path": str(path), "run_id": deployed["id"], "index": 0})
-            assert shown["original_png"] and shown["result_png"]
+            record = json.loads((Path(view["result_dir"]) / "0.json").read_text(encoding="utf-8"))
+            findings = record["details"]
+            assert findings["defect_rules"] == review
+            assert record["summary"] == "OK" and judge(findings)["missed"] == 1
+            assert findings["ground_truth"]["defects"][0]["area"] == 4 * 31
+            deployed_query = {"project_path": str(path), "run_id": deployed["id"]}
+            suggestion = call("inference_zero_alarm", deployed_query)
+            assert "라벨 이미지 1장" in suggestion["summary"] and suggestion["rules"] == review
+            shown = call("inference_image", {**deployed_query, "index": 0})
+            assert shown["original_png"] and shown["result_png"] and shown["ground_truth_png"]
             if target == encrypted:
                 archive = call("start", {"kind": "inference_archive", "project_path": str(path), "job_id": deployed["id"]})
                 assert wait_for_job(call, archive["id"])[0]["job"]["status"] == "completed"
