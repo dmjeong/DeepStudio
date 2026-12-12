@@ -61,7 +61,8 @@ jobs:
           tests/test_wpf_box_annotations.py tests/test_wpf_dataset_management.py tests/test_wpf_vlm_settings.py tests/test_wpf_migration_workflows.py
           tests/test_wpf_synthesis.py tests/test_wpf_inference_comparison.py tests/test_wpf_annotation_assist.py
           tests/test_wpf_pretrained_delivery.py tests/test_datagen_studio.py tests/test_wpf_rule_generation.py
-          tests/test_sam2_export.py tests/test_training_advisor.py tests/test_wpf_training_analysis.py
+          tests/test_dataset_editor.py tests/test_sam2_automatic.py tests/test_sam2_export.py
+          tests/test_training_advisor.py tests/test_wpf_training_analysis.py
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build
       - name: Verify mask editing pixel geometry and undo
@@ -75,6 +76,11 @@ jobs:
         env:
           DEEPSTUDIO_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
         run: dotnet run --project tests/DeepStudio.EngineClient.Smoke -c Release -- "$env:DEEPSTUDIO_TEST_PYTHON" "$env:GITHUB_WORKSPACE"
+      - name: Verify export artifacts and precision comparison through the C# workflow
+        working-directory: desktop
+        env:
+          DEEPSTUDIO_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: dotnet run --project tests/DeepStudio.SegmentationWorkflow.Smoke -c Release -- "$env:DEEPSTUDIO_TEST_PYTHON" "$env:GITHUB_WORKSPACE"
       - name: Publish self-contained Windows x64 application
         run: python desktop/scripts/wpf.py publish --output "$env:RUNNER_TEMP/wpf-publish"
       - name: Start published WPF application and connect to Python

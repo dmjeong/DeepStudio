@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
+    <Compile Include="../../src/DeepStudio.App/ExportArtifacts.cs" Link="ExportArtifacts.cs" />
     <Compile Include="../../src/DeepStudio.App/SegmentationWorkflow.cs" Link="SegmentationWorkflow.cs" />
   </ItemGroup>
 </Project>

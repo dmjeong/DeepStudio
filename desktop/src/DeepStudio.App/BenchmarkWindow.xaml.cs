@@ -24,13 +24,22 @@ public partial class BenchmarkWindow : Window
         this.workspace = workspace;
         InitializeComponent();
         Results.ItemsSource = rows;
-        Fp32.Text = workspace.ExportConfigPath;
+        if (workspace.LatestExport is { } export)
+        {
+            Fp32.Text = export.Fp32;
+            ExistingFp16.Text = export.Fp16;
+            Fp16.IsChecked = export.Fp16.Length > 0;
+            ExistingInt8.Text = export.Int8;
+            Int8.IsChecked = export.Int8.Length > 0;
+        }
     }
 
     private async void Compare(object sender, RoutedEventArgs e)
     {
         try
         {
+            if (string.IsNullOrWhiteSpace(Fp32.Text))
+                throw new ArgumentException("비교 기준으로 사용할 FP32 배포 JSON을 선택하세요.");
             if (!int.TryParse(ImageCount.Text, CultureInfo.InvariantCulture, out int images) ||
                 !int.TryParse(Repeats.Text, CultureInfo.InvariantCulture, out int repeats) ||
                 !int.TryParse(Timeout.Text, CultureInfo.InvariantCulture, out int timeout))
@@ -58,7 +67,7 @@ public partial class BenchmarkWindow : Window
     {
         await CompareAsync(new
         {
-            kind = "precision_benchmark", fp32_path = workspace.ExportConfigPath, image_dir = images, mask_dir = masks,
+            kind = "precision_benchmark", fp32_path = Fp32.Text, image_dir = images, mask_dir = masks,
             backends = new[] { "onnxruntime" }, thread_counts = "1", image_count = 2, repeats = 1, warmup = 1,
         });
         if (!File.Exists(reportPath) || rows.Count != 1 || rows[0].Status != "완료")

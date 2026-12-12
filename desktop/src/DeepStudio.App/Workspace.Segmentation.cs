@@ -25,7 +25,7 @@ internal sealed partial class Workspace
     public string ProjectDirectory { get => projectDirectory; private set => Set(ref projectDirectory, value); }
     public string PreviewPath { get => previewPath; private set => Set(ref previewPath, value); }
     public string InferenceSummary { get => inferenceSummary; private set => Set(ref inferenceSummary, value); }
-    internal string ExportConfigPath { get; private set; } = "";
+    internal ExportArtifacts? LatestExport { get; private set; }
     public string ExportPath { get => exportPath; private set => Set(ref exportPath, value); }
     public string Best { get => best; private set => Set(ref best, value); }
     public string LogText { get => logText; private set => Set(ref logText, value); }
@@ -130,7 +130,7 @@ internal sealed partial class Workspace
         var weights = GetExportCheckpoint();
         BeginJob($"{options.Precision.ToUpperInvariant()} ONNX 검증과 내보내기 중");
         ExportPath = "";
-        ExportConfigPath = "";
+        LatestExport = null;
         var result = await Workflow.RunJobAsync(new
         {
             kind = "export", project_path = ProjectPath, weights, output, encryption_key_path = keyPath,
@@ -141,15 +141,8 @@ internal sealed partial class Workspace
             allow_precision_fallback = options.Fallback, merge_with = options.Merge,
             overrides = options.Region is int[] region ? new { region_size = region } : null,
         }, ReadEvent);
-        var path = RequiredString(result.Output, "output_path");
-        if (!File.Exists(path))
-            throw new FileNotFoundException("내보낸 모델 파일을 찾을 수 없습니다.", path);
-        if (keyPath is not null && (!result.Output.TryGetProperty("encrypted", out var encrypted) ||
-                                   !encrypted.GetBoolean()))
-            throw new InvalidDataException("암호화 내보내기 완료 정보를 확인하지 못했습니다.");
-        ExportPath = path;
-        if (result.Output.TryGetProperty("config_path", out var config) && config.ValueKind == JsonValueKind.String)
-            ExportConfigPath = config.GetString() ?? "";
+        LatestExport = ExportArtifacts.Read(result.Output, keyPath is not null);
+        ExportPath = LatestExport.OutputPath;
         JobProgress = 100;
         Status = "내보내기를 완료했습니다.";
     });

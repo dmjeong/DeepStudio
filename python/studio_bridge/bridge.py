@@ -530,9 +530,12 @@ class StudioBridge:
             runs = output.get("runs", [])
             paths = [run["checkpoint_path"] for run in runs if run.get("checkpoint_path")]
         elif job["kind"] == "export":
-            paths = [output.get("output_path")]
-            if not output.get("encrypted"):
-                paths.append(output.get("config_path"))
+            if output.get("encrypted"):
+                paths = [output.get("output_path")]
+            elif output.get("backend") == "sam2":
+                paths = [output.get(key) for key in ("encoder_path", "decoder_path", "config_path")]
+            else:
+                paths = [output.get("output_path"), output.get("config_path")]
         elif job["kind"] == "annotation_assist":
             paths = [output.get("mask_path")]
         else:

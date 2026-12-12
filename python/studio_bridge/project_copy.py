@@ -76,9 +76,34 @@ def _historic_paths(stage, source, destination):
                 return str(destination / relative)
         return value
 
+    from gen.diffgen.workspace import FOLDER, Workspace
+
+    studio = stage / FOLDER
+    if (studio / "workspace.json").is_file():
+        workspace = Workspace(studio)
+        for entry in workspace.images:
+            new_path = rebase(entry["path"])
+            if new_path == entry["path"]:
+                continue
+            # Import deduplicates by the hash of the absolute image path.
+            # Keep its edited label paired with the new ID after relocation.
+            new_id = Workspace._id(new_path)
+            if entry.get("mask"):
+                old_mask = workspace.label_path(entry).resolve()
+                if old_mask.parent != (studio / "labels").resolve():
+                    raise ValueError("생성 작업 공간의 라벨 경로가 올바르지 않습니다.")
+                new_mask = studio / "labels" / (new_id + ".png")
+                if old_mask != new_mask:
+                    if new_mask.exists():
+                        raise FileExistsError(new_mask)
+                    old_mask.rename(new_mask)
+                entry["mask"] = "labels/" + new_mask.name
+            entry.update(id=new_id, path=new_path)
+        workspace.save()
+
     archived = stage / "inference-runs"
     journals = stage / "training_logs" / source.name
-    patterns = ((archived, "*/input_manifest.json"), (archived, "*/job.json"),
+    patterns = ((studio / "batches", "*/batch.json"), (archived, "*/input_manifest.json"), (archived, "*/job.json"),
                 (archived, "*/results/[0-9]*.json"), (journals, "*/run.json"), (journals, "*/results.json"))
     for directory, pattern in patterns:
         for path in directory.glob(pattern):

@@ -62,12 +62,54 @@ try
         string encryptedPath = Path.Combine(directory, "exports", "model.dvsenc");
         var plain = await workflow.ExportAsync(projectPath, checkpoint, exportPath, null, Collect).WaitAsync(token);
         Require(plain.Status == "completed" && File.Exists(exportPath), "verified ONNX export");
+        var fp32 = ExportArtifacts.Read(plain.Output, encrypted: false);
+        string modelPath = plain.Output.GetProperty("output_path").GetString()!;
+        Require(fp32 == new ExportArtifacts(modelPath, Fp32: Path.ChangeExtension(modelPath, ".json")),
+            "verified FP32 export supplies the benchmark reference");
+        foreach (var precision in new[] { "float16", "int8" })
+        {
+            var candidate = JsonSerializer.SerializeToElement(new
+            {
+                output_path = exportPath, config_path = fp32.Fp32, precision,
+            });
+            var expected = precision == "float16" ? new ExportArtifacts(exportPath, Fp16: fp32.Fp32)
+                : new ExportArtifacts(exportPath, Int8: fp32.Fp32);
+            Require(ExportArtifacts.Read(candidate, encrypted: false) == expected,
+                $"{precision} export supplies the selected benchmark candidate");
+        }
+        await RunPythonAsync("make_sam2", directory, token);
+        var sam2 = await workflow.ExportAsync(projectPath, Path.Combine(directory, "sam2.pt"),
+            Path.Combine(temp, "sam2.onnx"), null, Collect).WaitAsync(token);
+        var pair = ExportArtifacts.Read(sam2.Output, encrypted: false);
+        string manifest = sam2.Output.GetProperty("config_path").GetString()!;
+        Require(pair == new ExportArtifacts(manifest, Fp32: manifest),
+            "multi-file SAM2 export supplies its deployment manifest");
+        var comparison = await workflow.RunJobAsync(new
+        {
+            kind = "precision_benchmark", fp32_path = pair.Fp32, image_dir = Path.GetDirectoryName(image),
+            image_count = 1, repeats = 1, warmup = 0, thread_counts = "1",
+        }, Collect).WaitAsync(token);
+        Require(comparison.Output.GetProperty("passed_count").GetInt32() == 1 &&
+            File.Exists(comparison.Output.GetProperty("report_path").GetString()), "SAM2 FP32 comparison report");
+        string decoder = sam2.Output.GetProperty("decoder_path").GetString()!;
+        File.Delete(decoder);
+        var incomplete = (await engine.SendAsync("read", new { job_id = sam2.Id }, token)).Payload!.Value;
+        Require(incomplete.GetProperty("job").GetProperty("status").GetString() == "failed",
+            "bridge rejects the incomplete SAM2 export");
+        try
+        {
+            ExportArtifacts.Read(sam2.Output, encrypted: false);
+            throw new InvalidOperationException("A missing SAM2 decoder must fail the export check.");
+        }
+        catch (FileNotFoundException error) when (error.FileName == decoder) { }
         await workflow.CreateKeyAsync(keyPath).WaitAsync(token);
         var encrypted = await workflow.ExportAsync(projectPath, checkpoint, encryptedPath, keyPath, Collect).WaitAsync(token);
         Require(encrypted.Output.GetProperty("encrypted").GetBoolean() && File.Exists(encryptedPath),
             "encrypted ONNX export");
+        Require(ExportArtifacts.Read(encrypted.Output, encrypted: true) == new ExportArtifacts(encrypted.Output.GetProperty("output_path").GetString()!),
+            "encrypted exports do not supply a plaintext benchmark reference");
         await RunPythonAsync("check_encrypted_export", directory, token);
-        Console.WriteLine("Segmentation workflow passed: project, Best, original-size inference, FP32 and encrypted export.");
+        Console.WriteLine("Segmentation workflow passed: project, Best, inference, precision presets, SAM2 CPU comparison and encrypted export.");
     }
     catch
     {
@@ -95,7 +137,13 @@ async Task RunPythonAsync(string helper, string directory, CancellationToken can
         from pathlib import Path
         sys.path.insert(0, str(Path.cwd() / "desktop" / "scripts"))
         from wpf import check_encrypted_export, make_fixture
-        checks = {"make_fixture": make_fixture, "check_encrypted_export": check_encrypted_export}
+        def make_sam2(directory):
+            import torch
+            from tests.test_sam2_export import TinySamEncoder, TinySamDecoder
+            torch.save({"type": "sam2", "backend": "sam2", "task": "segment", "variant": "Hiera Tiny",
+                        "input_size": [2, 3], "mask_size": [2, 2],
+                        "encoder": TinySamEncoder().eval(), "decoder": TinySamDecoder().eval()}, directory / "sam2.pt")
+        checks = {"make_fixture": make_fixture, "check_encrypted_export": check_encrypted_export, "make_sam2": make_sam2}
         checks[sys.argv[1]](Path(sys.argv[2]))
         """);
     options.ArgumentList.Add(helper);

@@ -57,6 +57,26 @@ class DatasetEditorTests(unittest.TestCase):
         self.assertFalse(label.exists())
         self.assertEqual(scan_dataset(p)["splits"][2]["classes"]["dent"], 1)
 
+    def test_import_keeps_long_extension_tiff_segmentation_mask(self):
+        from dataset.spatial_data import semantic_training_pairs
+
+        project = self.project("segment")
+        dataset = self.root / "source"
+        image = self.image(dataset / "images/train/batch")
+        mask = dataset / "masks/train/batch/a.tiff"
+        mask.parent.mkdir(parents=True)
+        pixels = np.zeros((14, 20), dtype=np.uint8)
+        pixels[2:5, 4:9] = 1
+        pixels[0, 0] = 255
+        Image.fromarray(pixels).save(mask)
+
+        edit_dataset(project, "import", [image], target_split="val")
+        mask_root = Path(project.data.root) / "masks/val"
+        pairs, unlabeled = semantic_training_pairs(project.data.val_dir, mask_root)
+        self.assertEqual(unlabeled, [])
+        self.assertEqual(pairs, [(str(Path(project.data.val_dir) / image.name), str(mask_root / mask.name))])
+        self.assertEqual((mask_root / mask.name).read_bytes(), mask.read_bytes())
+
     def test_rename_removes_old_class_directory_and_does_not_change_class_index(self):
         p = self.project()
         image = self.image(Path(p.data.train_dir) / "scratch" / "nested")

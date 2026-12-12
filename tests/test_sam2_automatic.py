@@ -110,6 +110,49 @@ def test_sam2_checkpoints_are_recognised_for_inference():
         _sam2_model_id("best.pt", {"backend": "sam2", "model_id": "unknown"})
 
 
+@pytest.mark.parametrize("cropped", [True, False])
+def test_checkpoint_inspects_selected_pixels_and_reports_original_coordinates(tmp_path, cropped):
+    from PIL import Image
+    from core.inference_engine import InferenceEngine
+    from core.project import ProjectManager
+
+    project = ProjectManager.create_new("inspection", "segment", str(tmp_path / "project"), ["scratch"])
+    path = Path(project.data.val_dir) / "part.png"
+    height, width = (97, 129) if cropped else (64, 64)
+    y, x = np.indices((height, width), dtype=np.uint8)
+    pixels = np.stack((x, y, x + y), axis=2)
+    Image.fromarray(pixels).save(path)
+    left, top = (width - 64) // 2, (height - 64) // 2
+    target = np.zeros((height, width), dtype=np.uint8)
+    target[top:top + 16, left:left + 16] = 1
+    truth = target.copy()
+    if cropped:
+        truth[0, 0] = 1
+    Image.fromarray(truth).save(Path(project.data.root) / "masks" / "val" / path.name)
+
+    sam = FakeSam([((0, 0, 16, 16), .9)], 64, 64)
+    encoded = []
+    sam.set_image = encoded.append
+    request = {"mode": "json", "center_crop": {"width": 64, "height": 64}} if cropped else {"mode": "full"}
+    engine = InferenceEngine({"_sam2_predictor": sam, "_infer_device": "cpu", "_input_size": (1024, 1024),
+                              "class_names": project.data.class_names, "_evaluation_project": project},
+                             input_region=request, runtime="pytorch", segment_review={"capture_masks": True},
+                             sam2={"grid": 4})
+    result = engine.infer(str(path))
+    assert result.status == "ok", result.error
+    np.testing.assert_array_equal(encoded[0], pixels[top:top + 64, left:left + 64])
+    np.testing.assert_array_equal(engine._current_label_map, target)
+    changed = (engine._current_preview_rgb != pixels).any(axis=2)
+    np.testing.assert_array_equal(changed, target.astype(bool))
+    details = result.details
+    assert sum(details["pixel_counts"].values()) == 64 * 64
+    assert details["segmentation_regions"][0]["bbox"] == [left, top, left + 16, top + 16]
+    assert (details["defects"][0]["x"], details["defects"][0]["y"]) == (left, top)
+    metrics = details["segmentation_evaluation"]
+    assert metrics["crop_box"] == [left, top, left + 64, top + 64]
+    assert metrics["mIoU"] == 1 and metrics["total_pixels"] == 64 * 64
+
+
 def _official_tiny():
     try:
         from models.builtin_assets import builtin_asset_path

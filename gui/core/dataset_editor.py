@@ -12,6 +12,7 @@ import numpy as np
 from core.annotation_journal import guarded_dataset, write_journal
 from core.class_management import (
     IMAGE_EXTENSIONS,
+    LOSSLESS_MASK_EXTENSIONS,
     SPLITS,
     _plain_path,
     _walk_files,
@@ -519,7 +520,7 @@ def edit_dataset(
                                         if kind == "labels"
                                         else [
                                             candidate.with_suffix(s)
-                                            for s in (".png", ".tif", ".bmp")
+                                            for s in sorted(LOSSLESS_MASK_EXTENSIONS)
                                         ]
                                     )
                                     break

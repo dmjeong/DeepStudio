@@ -687,3 +687,49 @@ def test_project_copy_preserves_independent_data_and_saved_history(tmp_path):
             assert refused["job"]["status"] == "failed" and error in refused["job"]["error"]
     assert not list(tmp_path.glob(".deepstudio-copy-*"))
     assert all(path.read_bytes() == data for path, data in untouched.items())
+
+
+def test_project_copy_rebases_diffusion_images_labels_and_publication_history(tmp_path):
+    from core.project import ProjectManager
+    from gen.diffgen.generate import save_batch
+    from gen.diffgen.publish import load_batch, publish
+    from gen.diffgen.workspace import Workspace, read_image
+    from tests.test_wpf_inference_comparison import image, project
+
+    original = project(tmp_path, "segment", ["background", "크랙"])
+    local = image(Path(original.data.train_dir) / "트레이.png")
+    external = image(tmp_path / "외부 참조.png")
+    workspace = Workspace.for_project(original)
+    workspace.add_class("크랙")
+    workspace.add_images([local, external])
+    label = np.zeros((6, 8), np.uint8)
+    label[1:4, 3:5] = 1
+    workspace.save_label(workspace.images[0]["id"], label)
+    folder = save_batch(workspace.root, {"classes": workspace.classes, "image_classes": []},
+                        [{"image": read_image(local), "label": label, "source": str(local), "mode": "defect"}])
+    ids = [load_batch(folder)["items"][0]["id"]]
+    publish(folder, original, ids, split="train")
+
+    with connection(tmp_path / "state") as call:
+        source = original._active_filepath
+        opened = call("project_open", {"path": source})
+        dest = tmp_path / "복사본"
+        job = call("start", {"kind": "project_copy", "project_path": source, "destination": str(dest),
+                             "project_digest": opened["project_digest"]})
+        view, _ = wait_for_job(call, job["id"])
+        assert view["job"]["status"] == "completed", view["job"]
+        copied = ProjectManager.load(view["job"]["output"]["project_path"])
+
+    Path(original.project_dir).rename(tmp_path / "원본 이동")
+    restored = Workspace.for_project(copied)
+    copied_image = Path(copied.data.train_dir) / local.name
+    assert [Path(row["path"]) for row in restored.images] == [copied_image, external]
+    assert read_image(restored.images[0]["path"]).shape[:2] == label.shape
+    np.testing.assert_array_equal(restored.read_label(restored.images[0]), label)
+    assert restored.add_images([copied_image, external]) == 0
+    restored.save_label(restored.images[0]["id"], label)
+    assert list((restored.root / "labels").glob("*.png")) == [restored.label_path(restored.images[0])]
+    copied_batch = restored.root / "batches" / folder.name
+    assert Path(load_batch(copied_batch)["items"][0]["source"]) == copied_image
+    with pytest.raises(ValueError, match="이미 이 프로젝트에 추가"):
+        publish(copied_batch, copied, ids, split="val")
