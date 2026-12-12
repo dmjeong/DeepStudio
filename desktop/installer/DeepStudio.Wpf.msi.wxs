@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="DeepStudio WPF $(var.Version)" Manufacturer="DeepStudio" Scope="perUser"
+  <Package Name="DeepStudio WPF $(var.Version)v" Manufacturer="DeepStudio" Scope="perUser"
            Version="$(var.Version)" UpgradeCode="$(var.MsiFamily)">
     <MajorUpgrade DowngradeErrorMessage="A newer build of this DeepStudio WPF version is installed." />
     <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="200" />
@@ -19,7 +19,7 @@
       <File Source="$(var.PayloadManifest)" Name="release-manifest.json" />
     </Component>
     <Component Id="DesktopRegistration" Directory="ProgramMenuFolder">
-      <Shortcut Id="StudioMenu" Name="DeepStudio WPF $(var.Version)"
+      <Shortcut Id="StudioMenu" Name="DeepStudio WPF $(var.Version)v"
                 Target="[INSTALLFOLDER]DeepStudio.App.exe" WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\DeepStudio\WPF\$(var.Version)"
                      Name="InstallPath" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />

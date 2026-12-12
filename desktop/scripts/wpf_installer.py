@@ -17,6 +17,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 from urllib.request import urlretrieve
 from uuid import NAMESPACE_URL, uuid5
+from xml.etree import ElementTree
 
 from wpf import APP, DESKTOP, ROOT, check_encrypted_export, make_fixture
 
@@ -78,8 +79,11 @@ def parse_version(raw):
 
 
 def default_version():
-    import runpy
-    return parse_version(runpy.run_path(str(ROOT / "gui/core/version.py"))["APP_VERSION"])
+    return parse_version(ElementTree.parse(APP).findtext("./PropertyGroup/Version", ""))
+
+
+def setup_filename(version):
+    return f"DeepStudio-WPF-Setup-{version}v-x64.exe"
 
 
 def stage_source(payload):
@@ -292,7 +296,7 @@ def build(payload, output, version, *, wix):
     write_json(manifest, inventory)
     identities = new_ids(version)
     package = output / f"DeepStudio-WPF-{version}-x64.msi"
-    bundle = output / f"DeepStudio-WPF-Setup-{version}-x64.exe"
+    bundle = output / setup_filename(version)
     cabinets = output.parent / "wpf-cabinet-cache"
     cabinets.mkdir(exist_ok=True)
     print(f"Building MSI {version} with MSZIP cabinets.", flush=True)
@@ -305,7 +309,7 @@ def build(payload, output, version, *, wix):
         "-o", bundle, INSTALLER / "DeepStudio.Wpf.bundle.wxs", timeout=360)
     if not bundle.is_file() or bundle.stat().st_size >= MAX_SETUP:
         raise RuntimeError("The CPU bundle exceeds the supported single embedded Setup size.")
-    write_json(output / "setup-artifact.json", {"version": version, "file": bundle.name,
+    write_json(output / "setup-artifact.json", {"version": version, "display_version": f"{version}v", "file": bundle.name,
                                                 "size": bundle.stat().st_size, "sha256": sha256(bundle)})
     print(bundle, flush=True)
     return bundle
@@ -369,6 +373,10 @@ def smoke_installed(root, work, log, *, train):
         if log.is_file():
             print(log.read_text(encoding="utf-8", errors="replace"), flush=True)
     if train:
+        expected_label = f"WPF {default_version()}v"
+        lines = log.read_text(encoding="utf-8-sig").splitlines() if log.is_file() else []
+        if not any(line.endswith(f"; {expected_label}") for line in lines):
+            raise RuntimeError(f"Installed application did not report {expected_label}.")
         check_encrypted_export(work / "project")
     elif not log.is_file() or "WPF engine connected;" not in log.read_text(encoding="utf-8"):
         raise RuntimeError("The WPF process did not confirm engine readiness.")
@@ -422,8 +430,9 @@ def installed_files(root):
 def setup_details(directory):
     record = json.loads((directory / "setup-artifact.json").read_text(encoding="utf-8"))
     version = parse_version(record["version"])
-    name = f"DeepStudio-WPF-Setup-{version}-x64.exe"
-    if record["file"] != name:
+    name = record["file"]
+    # Pre-1.0 WPF builds used the Python engine number without the suffix.
+    if name not in (setup_filename(version), f"DeepStudio-WPF-Setup-{version}-x64.exe"):
         raise ValueError("Unexpected installer file in setup-artifact.json.")
     return (directory / name).resolve(strict=True), version
 

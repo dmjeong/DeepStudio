@@ -1,3 +1,7 @@
+# WPF 1.0.0v
+
+- WPF 앱과 Windows 설치 프로그램의 버전을 Python 엔진 버전과 분리했습니다. [설치 안내](desktop/installer/INSTALL.ko.md)
+
 # 39.22 — WPF CPU 정밀도 비교의 한글 작업 경로 수정 (+0.01)
 
 - 작업 기록 경로에 한글이 있거나 경로가 길면 INT8·RAMP 비교용 파일을 별도의 임시 폴더에서 처리합니다. [변경 안내](docs/RELEASE_39.22.md)

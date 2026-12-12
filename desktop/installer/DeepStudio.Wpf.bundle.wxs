@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
-  <Bundle Name="DeepStudio WPF $(var.Version)" Manufacturer="DeepStudio"
+  <Bundle Name="DeepStudio WPF $(var.Version)v" Manufacturer="DeepStudio"
           Version="$(var.Version)" UpgradeCode="$(var.BundleFamily)" Condition="VersionNT64">
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" />

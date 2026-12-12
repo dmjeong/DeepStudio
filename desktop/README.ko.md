@@ -1,4 +1,6 @@
-# DeepStudio WPF
+# DeepStudio WPF 1.0.0v
+
+WPF 앱 버전은 [DeepStudio.App.csproj](src/DeepStudio.App/DeepStudio.App.csproj)의 `Version`으로 관리합니다. Python 엔진과 모델 파일은 각각의 버전을 유지합니다.
 
 Visual Studio 2026에서 `desktop/DeepStudio.slnx`를 열어 개발합니다. 현재 기준 SDK는 .NET 11.0.101입니다. [이식 계획](../docs/01-plan/features/wpf-migration.ko.md)
 

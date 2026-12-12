@@ -55,7 +55,7 @@ public partial class ApplicationHost : Application
         window.Show();
         await workspace.ConnectAsync();
         Require(workspace.Connected && workspace.Models.Any(item => item.Id == "unet_lite"), workspace);
-        WriteSmokeLog($"WPF engine connected; {workspace.Models.Count} models");
+        WriteSmokeLog($"WPF engine connected; {workspace.Models.Count} models; {workspace.VersionLabel}");
 
         if (args is ["--smoke-test-e2e", var root])
         {

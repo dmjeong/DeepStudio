@@ -68,7 +68,10 @@ jobs:
         run: |
           $current = Get-Content "$env:RUNNER_TEMP/setup-current/setup-artifact.json" -Raw | ConvertFrom-Json
           $v = [Version]$current.version
-          if ($v.Build -gt 0) {
+          if ($v -eq [Version]'1.0.0') {
+            # Check coexistence across the reset from the shared engine version.
+            $prior = '39.22.0'
+          } elseif ($v.Build -gt 0) {
             $prior = "$($v.Major).$($v.Minor).$($v.Build - 1)"
           } elseif ($v.Minor -gt 0) {
             $prior = "$($v.Major).$($v.Minor - 1).0"

@@ -19,6 +19,22 @@ spec.loader.exec_module(installer)
 
 
 class WpfInstaller(unittest.TestCase):
+    def test_wpf_display_version_and_windows_version(self):
+        # The app project owns the release number, independent of Python's engine version.
+        version = installer.default_version()
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(installer.setup_filename("1.0.0"), "DeepStudio-WPF-Setup-1.0.0v-x64.exe")
+        with TemporaryDirectory(prefix="wpf-version-") as temporary:
+            root = Path(temporary).resolve()
+            record = root / "setup-artifact.json"
+            name = installer.setup_filename(version)
+            (root / name).touch()
+            installer.write_json(record, {"file": name, "version": version})
+            self.assertEqual(installer.setup_details(root), (root / name, version))
+            installer.write_json(record, {"file": "../" + name, "version": version})
+            with self.assertRaisesRegex(ValueError, "Unexpected installer file"):
+                installer.setup_details(root)
+
     def test_versioned_products_do_not_share_upgrade_ids(self):
         self.assertEqual(installer.parse_version("37.06"), "37.6.0")
         self.assertNotEqual(installer.new_ids("37.6.0"), installer.new_ids("37.5.0"))
