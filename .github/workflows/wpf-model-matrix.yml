@@ -149,7 +149,12 @@ jobs:
                       if any(row.get(stage, {}).get("status") != "passed" for stage in stages)]
           if failures:
               raise SystemExit(f"Model stages failed: {failures}")
+          invalid = [row["model_id"] for row in results
+                     if row.get("fixture") != {"images": {"train": 4, "val": 2, "test": 2}, "unique_rgb": 8}]
+          if invalid:
+              raise SystemExit(f"Missing disjoint training/validation/test fixtures: {invalid}")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(f"All {len(results)} catalog models passed real training, checkpoint inference, "
-                            "FP32 export, and ONNX Runtime inference on Windows CPU.\n")
+                            "FP32 export, and ONNX Runtime inference on Windows CPU. "
+                            "Each model used 4 train, 2 validation and 2 test images with distinct RGB content.\n")
           PY

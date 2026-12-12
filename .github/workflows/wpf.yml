@@ -57,6 +57,7 @@ jobs:
         run: >
           python -m pytest -q --timeout=180 --junitxml=wpf-engine.xml
           tests/test_studio_bridge.py tests/test_wpf_training_options.py tests/test_wpf_precision.py tests/test_worker_runtime.py
+          tests/test_wpf_model_fixtures.py
           tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
           tests/test_wpf_box_annotations.py tests/test_wpf_dataset_management.py tests/test_wpf_vlm_settings.py tests/test_wpf_migration_workflows.py
           tests/test_wpf_synthesis.py tests/test_wpf_inference_comparison.py tests/test_wpf_annotation_assist.py

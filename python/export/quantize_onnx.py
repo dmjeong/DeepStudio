@@ -46,6 +46,22 @@ INTERPOLATIONS = {"INTER_AREA": cv2.INTER_AREA, "INTER_LINEAR": cv2.INTER_LINEAR
 # ─────────────────────────────────────────────────────────────
 #  전처리: C++ VisionInference::PreprocessWholeRegion 과 같은 계산
 # ─────────────────────────────────────────────────────────────
+def quantization_input(source):
+    """Keep ORT's native *-inferred.onnx scratch file out of unsafe paths.
+
+    ORT 1.29 uses infer_shapes_path beside a filename input and then deletes
+    the sibling. With a ModelProto it does this inside a private temp folder.
+    Keep the low-memory filename path for ordinary large ASCII graphs.
+    """
+    source = Path(source)
+    sibling = source.with_name(source.stem + "-inferred" + source.suffix)
+    native = str(sibling.absolute())
+    if not native.isascii() or len(native) >= 260 or sibling.exists() or sibling.is_symlink():
+        import onnx
+        return onnx.load(source)
+    return str(source)
+
+
 def _whole(config):
     whole = (config.get("preprocessing") or {}).get("whole_image")
     if config.get("task") != "segment" or not whole:
@@ -362,7 +378,7 @@ def quantize_segment(config_path, calibration_dir, *, count=16, reduce_range=Fal
         cache = range_cache_options(quantize_static, work, range_workspace)
         # ② 타일 보정 + 양자화
         quantize_static(
-            str(prepared), str(work / "int8.onnx"), reader, **cache,
+            quantization_input(prepared), str(work / "int8.onnx"), reader, **cache,
             quant_format=QuantFormat.QDQ,
             activation_type=QuantType.QUInt8,      # 활성값 u8 · 가중치 s8 = x86 정수 커널(U8S8)이 쓰는 조합
             weight_type=QuantType.QInt8,

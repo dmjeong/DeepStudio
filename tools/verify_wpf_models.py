@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import importlib.metadata
 import json
 import os
@@ -74,35 +75,53 @@ def run_job(bridge, kind, timeout, **payload):
         time.sleep(0.15)
 
 
+def fixture_folder(project, split):
+    # The project may alias anomaly val_dir to train_dir. The actual anomaly
+    # trainers discover root/val and can fall back to root/test if it is absent.
+    data = project["data"]
+    if project["task"] == "anomaly" and split == "val":
+        return Path(data["root"]) / "val"
+    return Path(data[f"{split}_dir"])
+
+
 def fill_fixture(project, size):
     task, data = project["task"], project["data"]
     test_images = []
-    for split in ("train", "val", "test"):
-        if task == "anomaly" and split == "val":
-            continue
+    for split_number, split in enumerate(("train", "val", "test")):
         for index in range(4 if split == "train" else 2):
-            defect = index % 2 == 1 and (task != "anomaly" or split == "test")
+            defect = index % 2 == 1 and (task != "anomaly" or split != "train")
             background = (52 + index * 4, 72 + index * 4, 98 + index * 2)
             color = (225, 193, 64) if defect else (70, 115, 165)
             image = Image.new("RGB", (size, size), background)
             left, top = size // 5 + index, size // 4
             right, bottom = size * 4 // 5 - index, size * 3 // 4
+            # Exercise different geometry without encoding the split in a label,
+            # colour or filename. Keep each annotation paired with its image.
+            dy = max(1, size // 16)
+            if split_number == 1:
+                top, bottom = top - dy, bottom - dy
+                right -= dy
+            elif split_number == 2:
+                top, bottom = top + dy, bottom + dy
+                left += dy
             bounds = (left, top, right, bottom)
             drawing = ImageDraw.Draw(image)
-            drawing.rectangle(bounds, fill=color)
+            radius = split_number * max(1, size // 32)
+            drawing.rounded_rectangle(bounds, radius=radius, fill=color)
             if defect:
                 drawing.line((left, top, right, bottom), fill=(223, 36, 44), width=max(2, size // 14))
             filename = f"sample-{index}.png"
-            folder = Path(data[f"{split}_dir"])
+            folder = fixture_folder(project, split)
             if task == "classify":
                 folder /= data["class_names"][int(defect)]
             elif task == "anomaly":
                 folder /= "defect" if defect else "good"
+                folder.mkdir(parents=True, exist_ok=True)
             path = folder / filename
             image.save(path)
             if task == "segment":
                 label = Image.new("L", image.size, 0)
-                ImageDraw.Draw(label).rectangle(bounds, fill=1)
+                ImageDraw.Draw(label).rounded_rectangle(bounds, radius=radius, fill=1)
                 label.save(Path(data["root"]) / "masks" / split / filename)
             elif task == "detect":
                 label = Path(data["root"]) / "labels" / split / path.with_suffix(".txt").name
@@ -112,6 +131,24 @@ def fill_fixture(project, size):
             if split == "test":
                 test_images.append(str(path))
     return test_images
+
+
+def check_fixture(project):
+    """Check decoded RGB pixels, independent of paths and image metadata."""
+    seen = {}
+    counts = {}
+    for split in ("train", "val", "test"):
+        counts[split] = 0
+        for path in fixture_folder(project, split).rglob("*.png"):
+            with Image.open(path) as image:
+                key = (image.size, sha256(image.convert("RGB").tobytes()).digest())
+            if key in seen:
+                raise ValueError(f"합성 검증 이미지 중복: {seen[key]} / {path}")
+            seen[key] = path
+            counts[split] += 1
+    if counts != {"train": 4, "val": 2, "test": 2}:
+        raise RuntimeError(f"검증용 분할별 원본 이미지 개수가 다릅니다: {counts}")
+    return {"images": counts, "unique_rgb": len(seen)}
 
 
 def settings(profile, args):
@@ -152,6 +189,8 @@ def settings(profile, args):
 
 
 def check_inference(response, images, task):
+    import numpy as np
+
     if response["job"]["output"]["completed"] != len(images) or response["job"]["output"]["errors"]:
         raise RuntimeError(f"추론 완료 이미지와 요청이 다릅니다: {response['job']['output']}")
     for index, path in enumerate(images):
@@ -159,6 +198,15 @@ def check_inference(response, images, task):
         if (record["status"] != "ok" or record["task"] != task or Path(record["image_path"]) != Path(path)
                 or not (Path(response["result_dir"]) / f"{index}.thumb.png").is_file()):
             raise RuntimeError(f"추론 결과에 올바른 태스크·원본·미리보기가 없습니다: {record.get('error')}")
+        with Image.open(path) as source, np.load(Path(response["result_dir"]) / f"{index}.npz", allow_pickle=False) as cache:
+            original = np.asarray(source.convert("RGB"))
+            if not np.array_equal(original, cache["original"]):
+                raise RuntimeError(f"추론 비교 화면의 원본 픽셀이 다릅니다: {path.name}")
+            if task == "segment":
+                labels = cache["labels"]
+                if (labels.shape != original.shape[:2] or labels.dtype.kind not in "iu"
+                        or labels.min() < 0 or labels.max() > 1):
+                    raise RuntimeError(f"이진 분할 마스크의 원본 크기 또는 클래스 ID가 다릅니다: {path.name}")
 
 
 def verify(spec, args, row):
@@ -178,6 +226,7 @@ def verify(spec, args, row):
             row["pretrained_asset"] = asset["id"] if asset else None
             # Keep source resolution small even when a native detector internally uses 640.
             images = fill_fixture(project["project"], min(128, options["input_size"]))
+            row["fixture"] = check_fixture(project["project"])
             shared = {"project_path": path, "threads": args.threads}
             started = time.monotonic()
             trained = run_job(bridge, "train", args.timeout, **shared, options=options,
@@ -193,8 +242,9 @@ def verify(spec, args, row):
                             "checkpoint_bytes": Path(checkpoint).stat().st_size}
             row["stage"] = "checkpoint_inference"
             started = time.monotonic()
+            review = {"capture_masks": True, "segment_review": {"capture_masks": True}} if spec.task == "segment" else {}
             inspected = run_job(bridge, "infer", args.timeout, **shared, images=images, weights=checkpoint,
-                                device="cpu", runtime="auto", gradcam=False,
+                                device="cpu", runtime="auto", gradcam=False, **review,
                                 sam2={"grid": 1, "min_score": 0.0, "max_area_percent": 100.0})
             check_inference(inspected, images, spec.task)
             row["checkpoint_inference"] = {"status": "passed", "images": len(images),
@@ -217,7 +267,7 @@ def verify(spec, args, row):
             row["stage"] = "onnx_inference"
             started = time.monotonic()
             deployed = run_job(bridge, "infer", args.timeout, **shared, images=images, weights=str(config_path),
-                               device="cpu", runtime="onnxruntime", gradcam=False)
+                               device="cpu", runtime="onnxruntime", gradcam=False, **review)
             check_inference(deployed, images, spec.task)
             row["onnx_inference"] = {"status": "passed", "images": len(images),
                                      "seconds": round(time.monotonic() - started, 3)}

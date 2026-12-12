@@ -83,6 +83,9 @@ try
                 : new ExportArtifacts(path, Int8: config);
             Require(ExportArtifacts.Read(candidate.Output, encrypted: false) == expected,
                 $"{precision} export supplies the selected benchmark candidate");
+            var reloaded = await workflow.InferAsync(projectPath, config, image, Collect).WaitAsync(token);
+            Require(reloaded.Output.GetProperty("completed").GetInt32() == 1 &&
+                reloaded.Output.GetProperty("errors").GetInt32() == 0, $"{precision} deployment reload and inference");
         }
         await RunPythonAsync("make_sam2", directory, token);
         var sam2 = await workflow.ExportAsync(projectPath, Path.Combine(directory, "sam2.pt"),

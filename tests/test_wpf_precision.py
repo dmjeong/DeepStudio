@@ -102,8 +102,40 @@ def test_fp32_and_fp16_run_as_worker_and_write_report(tmp_path, backends):
     assert "ONNX Runtime" in page and "FP32" in page and "FP16" in page and "측정 완료" in page
 
 
+def test_int8_does_not_infer_shapes_next_to_the_korean_source(tiny_seg, monkeypatch):
+    import onnx
+    from export.quantize_onnx import quantize_segment
+
+    root = tiny_seg.parent / "크랙 검사"
+    root.mkdir()
+    manifest = tiny_seg.rename(root / tiny_seg.name)
+    model = (tiny_seg.parent / "model.onnx").rename(root / "model.onnx")
+    original = model.read_bytes()
+    existing = root / "model-inferred.onnx"
+    existing.write_bytes(b"unrelated")
+    infer = onnx.shape_inference.infer_shapes_path
+
+    def native_shape_inference(source, target, *args, **kwargs):
+        # Reproduce a native Windows build unable to create an inferred
+        # graph in the project folder, even on a UTF-8 development host.
+        if root in Path(source).parents or root in Path(target).parents:
+            raise FileNotFoundError(target)
+        return infer(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(onnx.shape_inference, "infer_shapes_path", native_shape_inference)
+    out = quantize_segment(manifest, tiny_seg.parent / "training", count=1,
+                           output_json=root / "첫 저장" / "변환.json")
+    graph = onnx.load(out.with_suffix(".onnx"))
+    assert any(node.op_type == "QuantizeLinear" for node in graph.graph.node)
+    assert existing.read_bytes() == b"unrelated" and model.read_bytes() == original
+
+
 def test_int8_and_generated_ramp_share_calibration_and_report_segmentation_iou(tiny_seg):
     root = tiny_seg.parent
+    folder = root / "분할 프로젝트"
+    folder.mkdir()
+    (root / "model.onnx").rename(folder / "model.onnx")
+    tiny_seg = tiny_seg.rename(folder / tiny_seg.name)
     output = _run_worker(root / "작업 상태", {
         "fp32_path": str(tiny_seg), "image_dir": str(root / "testing"),
         "mask_dir": str(root / "masks"), "calibration_dir": str(root / "training"),
@@ -117,7 +149,7 @@ def test_int8_and_generated_ramp_share_calibration_and_report_segmentation_iou(t
     assert all(row["p50_ms"] > 0 and row["model_p50_ms"] > 0 for row in (fp32, int8, ramp))
     assert int8["calibration"]["range_sha256"] == ramp["calibration"]["range_sha256"]
     path = Path(output["report_path"])
-    assert path.parent == root
+    assert path.parent == folder
     assert "INT8·RAMP 동일 모델·보정 범위" in path.read_text(encoding="utf-8")
 
 

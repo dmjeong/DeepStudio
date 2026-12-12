@@ -31,7 +31,7 @@ def quantize_dense(
         QuantType,
         quantize_static,
     )
-    from export.quantize_onnx import deployment_images, range_cache_options, range_evidence
+    from export.quantize_onnx import deployment_images, quantization_input, range_cache_options, range_evidence
 
     config_path = Path(config_path)
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -136,7 +136,7 @@ def quantize_dense(
             op_options = calibration_options(source)
         # Fixed shapes preserve query masks, positions and attention domains.
         quantize_static(
-            str(source),
+            quantization_input(source),
             str(staged),
             reader,
             **cache,
