@@ -3,55 +3,144 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <SolidColorBrush x:Key="WindowBackground" Color="#F1F3F5" />
-        <SolidColorBrush x:Key="PanelBackground" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="ShellBackground" Color="#202831" />
-        <SolidColorBrush x:Key="TextPrimary" Color="#18232D" />
-        <SolidColorBrush x:Key="TextSecondary" Color="#526171" />
-        <SolidColorBrush x:Key="Divider" Color="#D9E0E6" />
-        <SolidColorBrush x:Key="Accent" Color="#00696E" />
+        <SolidColorBrush x:Key="WindowBackground" Color="#F3F4FA" />
+        <SolidColorBrush x:Key="PanelBackground" Color="White" />
+        <SolidColorBrush x:Key="ShellBackground" Color="#202348" />
+        <SolidColorBrush x:Key="TextPrimary" Color="#191E3B" />
+        <SolidColorBrush x:Key="TextSecondary" Color="#606982" />
+        <SolidColorBrush x:Key="Divider" Color="#DDE1EF" />
+        <SolidColorBrush x:Key="Accent" Color="#4F46D9" />
+        <SolidColorBrush x:Key="Tint" Color="#EFEEFF" />
+        <BooleanToVisibilityConverter x:Key="VisibleWhen" />
         <Style TargetType="Window">
-            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontFamily" Value="Segoe UI, Malgun Gothic" />
             <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="Background" Value="{StaticResource WindowBackground}" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         </Style>
         <Style TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style TargetType="Button">
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="#CDD2E4" />
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="5"
+                                    BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+                                <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                            </Border>
+                            <Border x:Name="State" IsHitTestVisible="False" CornerRadius="5" BorderThickness="1" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="State" Property="Background" Value="#105650DE" />
+                                <Setter TargetName="State" Property="BorderBrush" Value="#958EED" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="State" Property="BorderBrush" Value="#8D86FF" />
+                                <Setter TargetName="State" Property="BorderThickness" Value="2" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="State" Property="Background" Value="#260C1031" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.48" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{StaticResource Accent}" />
             <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
         </Style>
+        <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{StaticResource Tint}" />
+            <Setter Property="Foreground" Value="#4037BD" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
         <Style TargetType="TextBox">
-            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="Padding" Value="7,4" />
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="BorderBrush" Value="#CCD1E3" />
+            <Setter Property="SelectionBrush" Value="{StaticResource Accent}" />
+            <Style.Triggers>
+                <Trigger Property="IsReadOnly" Value="True">
+                    <Setter Property="Background" Value="#F8F9FC" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style TargetType="ComboBox">
             <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="7,3,4,3" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="BorderBrush" Value="#CCD1E3" />
+            <Setter Property="Background" Value="White" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="4,0,0,0" />
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="HorizontalGridLinesBrush" Value="#EBEDF6" />
+            <Setter Property="MinRowHeight" Value="30" />
+            <Setter Property="RowHeaderWidth" Value="12" />
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#F0F2FA" />
+            <Setter Property="Foreground" Value="#464E70" />
+            <Setter Property="Padding" Value="6,6" />
+            <Setter Property="BorderThickness" Value="0,0,1,1" />
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
         </Style>
         <Style x:Key="Panel" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource PanelBackground}" />
             <Setter Property="BorderBrush" Value="{StaticResource Divider}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="CornerRadius" Value="9" />
             <Setter Property="Padding" Value="16" />
         </Style>
-        <Style x:Key="Heading" TargetType="TextBlock">
+        <Style x:Key="Heading" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="FontSize" Value="21" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,12" />
         </Style>
-        <Style x:Key="FieldLabel" TargetType="TextBlock">
+        <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource Heading}">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
-            <Setter Property="Margin" Value="0,10,0,4" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Margin" Value="0,9,0,4" />
         </Style>
     </Application.Resources>
 </Application>

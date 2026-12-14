@@ -25,6 +25,11 @@ public partial class MainWindow : Window
         ModelSettings.Attach(workspace);
         VlmReview.Attach(workspace);
         ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
+        workspace.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Workspace.Connected) && workspace.Connected)
+                _ = RefreshRecentAsync();
+        };
         workspace.ProjectLoaded += () =>
         {
             // Reset only after the engine has accepted the new project (including a reopen).
@@ -32,6 +37,7 @@ public partial class MainWindow : Window
             Review.ResetProject();
             trainingProject = "";
             SetExportOptions(new());
+            _ = RefreshRecentAsync();
         };
     }
 
@@ -42,6 +48,8 @@ public partial class MainWindow : Window
         FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost];
         for (var index = 0; index < pages.Length; index++)
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
+        if (capturingSmokePage)
+            return;
         if (DatasetHost.Visibility == Visibility.Visible)
             await Dataset.ActivateAsync();
         if (InferPage.Visibility == Visibility.Visible)
@@ -88,33 +96,51 @@ public partial class MainWindow : Window
             await workspace.SaveProjectAsync();
     }
 
-    private async void OpenRecent(object sender, RoutedEventArgs e)
+    private sealed record RecentProject(string Name, string FullPath);
+    private int recentRevision;
+
+    private void GoToDataset(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 1;
+
+    private void FollowLog(object sender, TextChangedEventArgs e)
     {
+        if (sender is TextBox { IsVisible: true, SelectionLength: 0 } log &&
+            log.VerticalOffset + log.ViewportHeight >= log.ExtentHeight - 2)
+            log.ScrollToEnd();
+    }
+
+    private async void RefreshRecent(object sender, RoutedEventArgs e) => await RefreshRecentAsync();
+
+    private async Task RefreshRecentAsync()
+    {
+        int revision = ++recentRevision;
         try
         {
-            var recent = await workspace.RequestAsync("project_recent");
-            var paths = recent.GetProperty("paths").EnumerateArray().Select(row => row.GetString()).ToArray();
-            if (paths.Length == 0)
-            {
-                MessageBox.Show(this, "열 수 있는 최근 프로젝트가 없습니다.", "최근 프로젝트");
+            // The Windows screenshot test must never expose a developer's recent paths.
+            string[] paths = smokeTest
+                ? [workspace.ProjectPath]
+                : (await workspace.RequestAsync("project_recent")).GetProperty("paths")
+                    .EnumerateArray().Select(row => row.GetString() ?? "").ToArray();
+            if (revision != recentRevision)
                 return;
-            }
-            var list = new ListBox { ItemsSource = paths, SelectedIndex = 0 };
-            var open = new Button { Content = "열기", IsDefault = true, Margin = new Thickness(0, 8, 0, 0) };
-            var content = new DockPanel { Margin = new Thickness(12) };
-            DockPanel.SetDock(open, Dock.Bottom);
-            content.Children.Add(open);
-            content.Children.Add(list);
-            var dialog = new Window { Title = "최근 프로젝트", Owner = this, Content = content,
-                Width = 620, Height = 330, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            open.Click += (_, _) => { if (list.SelectedItem is string) dialog.DialogResult = true; };
-            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is string) dialog.DialogResult = true; };
-            if (dialog.ShowDialog() == true && list.SelectedItem is string path && Dataset.CanLeaveImage())
-            {
-                await workspace.OpenProjectAsync(path);
-            }
+            var rows = paths.Where(path => !string.IsNullOrWhiteSpace(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => new RecentProject(Path.GetFileNameWithoutExtension(path), path)).ToArray();
+            RecentProjects.ItemsSource = rows;
+            RecentHint.Text = rows.Length == 0 ? "프로젝트를 만들거나 열면 여기에 표시됩니다." : "";
         }
-        catch (Exception error) { MessageBox.Show(this, error.Message, "최근 프로젝트"); }
+        catch (Exception error)
+        {
+            if (revision != recentRevision)
+                return;
+            RecentProjects.ItemsSource = null;
+            RecentHint.Text = $"최근 프로젝트 목록을 가져오지 못했습니다. {error.Message}";
+        }
+    }
+
+    private async void OpenRecent(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: RecentProject item } && workspace.CanEdit && Dataset.CanLeaveImage())
+            await workspace.OpenProjectAsync(item.FullPath);
     }
 
     private async void CreateProject(object sender, RoutedEventArgs e)
@@ -136,11 +162,11 @@ public partial class MainWindow : Window
 
     private async void Train(object sender, RoutedEventArgs e) => await SubmitTrainingAsync();
 
-    internal Task TrainFromFormForSmokeAsync()
+    internal Task TrainFromFormForSmokeAsync(int epochs)
     {
         TrainingMode.SelectedValue = "builtin_scratch";
         DeviceInput.SelectedValue = "cpu";
-        EpochsInput.Text = "1";
+        EpochsInput.Text = epochs.ToString(CultureInfo.InvariantCulture);
         BatchInput.Text = "2";
         SizeInput.Text = "48";
         ChannelInput.SelectedItem = 3;

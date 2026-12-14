@@ -18,6 +18,7 @@ internal sealed record ConfusionRow(string Class, string Values);
 
 internal sealed class TrainingDashboardState : INotifyPropertyChanged
 {
+    private const string EmptyLayers = "관찰 기록이 없습니다. 지원 모델은 학습 상세 설정에서 ‘레이어 관찰 사용’을 켤 수 있습니다.";
     private static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
     {
         ["train_loss"] = "Train Loss", ["val_loss"] = "Val Loss", ["accuracy"] = "Accuracy",
@@ -49,11 +50,20 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
 
     public ReadOnlyObservableCollection<TrainingEpoch> Epochs { get; }
     public TrainingEpoch? Latest { get; private set; }
-    public string LatestEpoch => Latest is TrainingEpoch epoch ? $"Epoch {epoch.Epoch}" : "에폭 대기";
+    public string LatestEpoch => Latest?.Epoch.ToString() ?? "—";
     public string RecentDuration => Duration(Latest?.Seconds);
     public string TotalDuration => Duration(Latest?.Elapsed);
     public string RecentLearningRate => Latest?.LearningRate?.ToString("G5") ?? "—";
-    public string BestTitle => BestEpoch is int epoch ? $"Best epoch {epoch} · 저장된 체크포인트 지표" : "저장된 Best 에폭 없음";
+    public string BestTitle => BestEpoch switch
+    {
+        null => "Best 체크포인트가 저장되면 해당 에폭의 성능을 표시합니다.",
+        int epoch when BestMetrics.Count == 0 => $"Best 에폭 {epoch} · 저장된 요약 지표가 없습니다.",
+        int epoch => $"에폭 {epoch}에서 저장한 체크포인트의 지표"
+    };
+    public string LossPlaceholder => Latest is null && BestEpoch is null
+        ? "첫 에폭이 끝나면 학습과 검증 손실을 표시합니다."
+        : Epochs.Any(row => row.TrainLoss.HasValue || row.ValLoss.HasValue)
+            ? "" : "이 실행에는 에폭별 손실 기록이 없습니다.";
     public int? BestEpoch { get; private set; }
     public IReadOnlyList<TrainingMetric> BestMetrics { get; private set; } = [];
     public IReadOnlyList<ValidationClass> LatestValidation { get; private set; } = [];
@@ -62,7 +72,7 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
     public IReadOnlyList<ConfusionRow> Confusion { get; private set; } = [];
     public string ConfusionColumns { get; private set; } = "";
     public string EvaluationNote { get; private set; } = "";
-    public string LayerTitle { get; private set; } = "기록된 레이어 관찰 없음";
+    public string LayerTitle { get; private set; } = EmptyLayers;
 
     internal void SetProject(string task, string[] classNames)
     {
@@ -85,9 +95,9 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
         Confusion = [];
         ConfusionColumns = "";
         EvaluationNote = "";
-        LayerTitle = "기록된 레이어 관찰 없음";
+        LayerTitle = EmptyLayers;
         UpdateLatest();
-        Changed(nameof(BestTitle), nameof(BestMetrics), nameof(BestValidation), nameof(Confusion), nameof(ConfusionColumns),
+        Changed(nameof(BestEpoch), nameof(BestTitle), nameof(BestMetrics), nameof(BestValidation), nameof(Confusion), nameof(ConfusionColumns),
             nameof(EvaluationNote), nameof(Layers), nameof(LayerTitle));
     }
 
@@ -191,7 +201,8 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
     private void UpdateLatest()
     {
         Latest = history.Count == 0 ? null : history.Last().Value;
-        Changed(nameof(LatestEpoch), nameof(RecentDuration), nameof(TotalDuration), nameof(RecentLearningRate));
+        Changed(nameof(Latest), nameof(LatestEpoch), nameof(RecentDuration), nameof(TotalDuration),
+            nameof(RecentLearningRate), nameof(LossPlaceholder));
         RefreshValidation();
     }
 
@@ -211,7 +222,7 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
         BestEpoch = epoch;
         BestMetrics = metrics.OrderBy(pair => pair.Key switch { "train_loss" => 0, "val_loss" => 1, _ => 2 })
             .Select(pair => new TrainingMetric(Label(pair.Key), Format(pair.Key, pair.Value))).ToArray();
-        Changed(nameof(BestTitle), nameof(BestMetrics));
+        Changed(nameof(BestEpoch), nameof(BestTitle), nameof(BestMetrics), nameof(LossPlaceholder));
         RefreshValidation();
     }
 

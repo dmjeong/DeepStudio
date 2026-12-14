@@ -35,6 +35,22 @@ class WpfInstaller(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected installer file"):
                 installer.setup_details(root)
 
+    def test_wpf_release_is_one_bump_and_matches_display_documents(self):
+        major, minor, patch_level = map(int, installer.previous_wpf_version().split("."))
+        version = installer.default_version()
+        self.assertIn(version, {
+            f"{major}.{minor}.{patch_level + 1}",
+            f"{major}.{minor + 1}.0",
+            f"{major + 1}.0.0",
+        })
+        app = installer.ElementTree.parse(installer.APP)
+        self.assertEqual(app.findtext("./PropertyGroup/Version"), version)
+        self.assertEqual(app.findtext("./PropertyGroup/InformationalVersion"), "$(Version)v")
+        readme = (installer.DESKTOP / "README.ko.md").read_text(encoding="utf-8")
+        self.assertEqual(readme.splitlines()[0], f"# DeepStudio WPF {version}v")
+        guide = (installer.INSTALLER / "INSTALL.ko.md").read_text(encoding="utf-8")
+        self.assertIn(installer.setup_filename(version), guide)
+
     def test_versioned_products_do_not_share_upgrade_ids(self):
         self.assertEqual(installer.parse_version("37.06"), "37.6.0")
         self.assertNotEqual(installer.new_ids("37.6.0"), installer.new_ids("37.5.0"))

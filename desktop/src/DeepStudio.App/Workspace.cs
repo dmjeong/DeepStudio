@@ -26,6 +26,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
     public string ConnectionStatus { get => connectionStatus; private set => Set(ref connectionStatus, value); }
     public string Status { get => status; private set => Set(ref status, value); }
     public string ProjectName { get => projectName; private set => Set(ref projectName, value); }
+    public string TaskLabel => TaskName(projectTask);
     public string ProjectPath { get => projectPath; private set => Set(ref projectPath, value); }
     public string VersionLabel { get; } = "WPF " + typeof(Workspace).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
@@ -80,6 +81,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         var project = response.GetProperty("project");
         projectDigest = RequiredString(response, "project_digest");
         projectTask = RequiredString(project, "task");
+        PropertyChanged?.Invoke(this, new(nameof(TaskLabel)));
         ProjectDirectory = RequiredString(project, "project_dir");
         ProjectName = RequiredString(project, "name");
         ProjectPath = RequiredString(project, "filepath");
@@ -138,6 +140,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         "detect" => "Object Detection",
         "segment" => "Segmentation",
         "anomaly" => "Anomaly Detection",
+        "obb" => "Oriented Bounding Box",
         _ => task,
     };
 

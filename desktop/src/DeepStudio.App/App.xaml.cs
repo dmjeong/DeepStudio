@@ -52,6 +52,8 @@ public partial class ApplicationHost : Application
         await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
         var workspace = new Workspace(session);
         var window = new MainWindow(workspace, smokeTest: true);
+        if (args is ["--smoke-test-e2e", _])
+            window.PrepareSmokeCaptures();
         window.Show();
         await workspace.ConnectAsync();
         Require(workspace.Connected && workspace.Models.Any(item => item.Id == "unet_lite"), workspace);
@@ -62,6 +64,7 @@ public partial class ApplicationHost : Application
             var project = Path.Combine(root, "project");
             await workspace.CreateSegmentationAsync(project, "분할 검사", ["background", "crack"]);
             Require(File.Exists(workspace.ProjectPath) && workspace.CanTrain, workspace);
+            await window.CaptureSmokePageAsync(SmokePage.Project);
 
             var data = Path.Combine(root, "fixture", "data");
             foreach (var source in Directory.EnumerateFiles(data, "*.png", SearchOption.AllDirectories))
@@ -75,14 +78,19 @@ public partial class ApplicationHost : Application
             Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
             DatasetPage.VerifyShortcutConfiguration();
+            await window.CaptureSmokePageAsync(SmokePage.Dataset);
             WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, draft restore and exact canonical reopen");
             await window.VerifyTrainingFormAsync();
             WriteSmokeLog("WPF training form: SAM2 size and crop constraints, U-Net Lite scratch/transfer/resume capabilities");
-            await window.TrainFromFormForSmokeAsync();
-            Require(File.Exists(workspace.CheckpointPath) && workspace.Best.StartsWith("Best epoch 1", StringComparison.Ordinal), workspace);
-            Require(workspace.Training.Latest is { Epoch: 1, Seconds: > 0, Elapsed: > 0, LearningRate: > 0, TrainLoss: not null, ValLoss: not null } &&
-                workspace.Training.BestEpoch == 1 && workspace.Training.BestMetrics.Any(row => row.Name == "mIoU") &&
+            // Exercise the real loss curve with multiple epochs in the Windows capture run.
+            int epochs = string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DEEPSTUDIO_SMOKE_SCREENSHOTS")) ? 1 : 8;
+            await window.TrainFromFormForSmokeAsync(epochs);
+            Require(File.Exists(workspace.CheckpointPath) && workspace.Training.BestEpoch is int best && best > 0 && best <= epochs &&
+                workspace.Best.StartsWith($"Best epoch {best} · ", StringComparison.Ordinal), workspace);
+            Require(workspace.Training.Latest is { Seconds: > 0, Elapsed: > 0, LearningRate: > 0, TrainLoss: not null, ValLoss: not null } last &&
+                last.Epoch == epochs && workspace.Training.Epochs.Count == epochs && workspace.Training.BestMetrics.Any(row => row.Name == "mIoU") &&
                 workspace.Training.BestValidation.Any(row => row.Name == "crack"), workspace);
+            await window.CaptureSmokePageAsync(SmokePage.Training);
             WriteSmokeLog("WPF live training dashboard: epoch duration, learning rate, losses and persisted Best metrics");
             await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));
             var history = new TrainingHistoryWindow(workspace) { Owner = window };
@@ -107,12 +115,14 @@ public partial class ApplicationHost : Application
             WriteSmokeLog("WPF-authored center ROI read by the production Python inference path");
             await window.VerifyReviewAsync(reviewImages);
             Require(Directory.EnumerateDirectories(Path.Combine(project, "inference-runs")).Any(), workspace);
+            await window.CaptureSmokePageAsync(SmokePage.Inference);
             WriteSmokeLog("WPF batch inference: two images, truth navigation, empty search, class rules, project-owned archive");
 
             var exports = Path.Combine(project, "exports");
             var onnx = Path.Combine(exports, "model.onnx");
             await workspace.ExportSegmentationAsync(onnx, null);
             Require(workspace.ExportPath == onnx && File.Exists(onnx), workspace);
+            await window.CaptureSmokePageAsync(SmokePage.Export);
 
             var compare = new BenchmarkWindow(workspace) { Owner = window };
             compare.Show();
@@ -133,6 +143,9 @@ public partial class ApplicationHost : Application
             Require(workspace.ExportCheckpointPath == workspace.CheckpointPath, workspace);
             WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model from selected checkpoint");
             Require(await window.VerifyAdditionalPagesAsync(reviewImages, encrypted, key), workspace);
+            await window.CaptureSmokePageAsync(SmokePage.Generation);
+            await window.CaptureSmokePageAsync(SmokePage.Models);
+            await window.CaptureSmokePageAsync(SmokePage.Vlm);
             var saved = await workspace.RequestAsync("inference_runs", new { project_path = workspace.ProjectPath });
             var runIds = saved.GetProperty("runs").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
             var comparison = await workspace.RequestAsync("inference_compare", new { project_path = workspace.ProjectPath, run_ids = runIds });

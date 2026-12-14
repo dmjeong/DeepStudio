@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -26,7 +27,7 @@ public partial class ReviewPage : UserControl
     private bool archived, populating, openedFromHistory;
     private SegmentRules? overrides, savedRules;
     private string[] segmentClasses = [];
-    private string resultModel = "";
+    private string selectedModel = "", resultModel = "";
     private double? anomalyThreshold;
     private int sam2Grid = 16;
     private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
@@ -43,7 +44,7 @@ public partial class ReviewPage : UserControl
             return;
         if (attachedProject != workspace.ProjectPath)
             ResetProject();
-        else if (modelPath.Length == 0 && Model.Text != workspace.CheckpointPath)
+        else if (modelPath.Length == 0 && selectedModel != workspace.CheckpointPath)
             SelectModel("");
     }
 
@@ -51,7 +52,7 @@ public partial class ReviewPage : UserControl
     {
         attachedProject = workspace?.ProjectPath ?? "";
         modelPath = keyPath = cropPath = "";
-        Model.Text = workspace?.CheckpointPath ?? "";
+        DisplayModel(workspace?.CheckpointPath ?? "");
         authoredCrop = null;
         Full.IsChecked = Cam.IsChecked = TruthToggle.IsChecked = false;
         RefreshCropDescription();
@@ -79,6 +80,9 @@ public partial class ReviewPage : UserControl
     {
         pageRevision++;
         offset = count = 0;
+        PrevPageButton.IsEnabled = NextPageButton.IsEnabled = false;
+        ArchiveButton.IsEnabled = runId.Length > 0 && !archived;
+        EmptyMessage.Text = runId.Length == 0 ? "모델과 이미지를 선택해 추론하세요." : "결과를 불러오는 중입니다.";
         populating = true;
         try
         {
@@ -108,9 +112,16 @@ public partial class ReviewPage : UserControl
     {
         modelPath = path;
         string next = path.Length > 0 ? path : workspace?.CheckpointPath ?? "";
-        if (Model.Text != next)
+        if (selectedModel != next)
             ClearReview();
-        Model.Text = next;
+        DisplayModel(next);
+    }
+
+    private void DisplayModel(string path)
+    {
+        selectedModel = path;
+        Model.Text = path.Length == 0 ? "모델 선택" : Path.GetFileName(path);
+        Model.ToolTip = path.Length == 0 ? "모델 선택" : path;
     }
 
     private void UseCheckpoint(object sender, RoutedEventArgs e)
@@ -226,18 +237,18 @@ public partial class ReviewPage : UserControl
         try
         {
             Activate();
-            if (attachedProject.Length == 0 || !File.Exists(Model.Text))
+            if (attachedProject.Length == 0 || !File.Exists(selectedModel))
                 throw new InvalidOperationException("프로젝트와 사용할 모델을 선택하세요.");
             if (!int.TryParse(Threads.Text, CultureInfo.InvariantCulture, out int threads) || threads is < 1 or > 512)
                 throw new ArgumentException("CPU 스레드 수는 1~512 사이입니다.");
-            bool encrypted = Model.Text.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase);
+            bool encrypted = selectedModel.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase);
             if (encrypted && !File.Exists(keyPath))
                 throw new InvalidOperationException("암호화 모델에 대응하는 키 파일을 선택하세요.");
             var job = await workspace.RunWorkspaceJobAsync(new
             {
-                kind = "infer", project_path = attachedProject, weights = Model.Text, images,
+                kind = "infer", project_path = attachedProject, weights = selectedModel, images,
                 runtime = Runtime.SelectedValue, threads,
-                device = Model.Text.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ? Device.SelectedValue : "cpu",
+                device = selectedModel.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ? Device.SelectedValue : "cpu",
                 gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
@@ -311,7 +322,7 @@ public partial class ReviewPage : UserControl
             {
                 project_path = attachedProject, run_id = runId, saved = archived,
                 segment_rules = rules, unlabeled_are_normal = assumeNormal,
-            }), !openedFromHistory && string.Equals(resultModel, Model.Text, StringComparison.OrdinalIgnoreCase)
+            }), !openedFromHistory && string.Equals(resultModel, selectedModel, StringComparison.OrdinalIgnoreCase)
                   ? resultModel : null) { Owner = Window.GetWindow(this) };
 
     private void OpenSam2Settings(object sender, RoutedEventArgs e)
@@ -385,6 +396,7 @@ public partial class ReviewPage : UserControl
                 kind = "inference_archive", project_path = attachedProject, job_id = runId,
             }, "추론 결과를 프로젝트에 보관 중");
             archived = true;
+            ArchiveButton.IsEnabled = false;
             Note.Text = "결과를 프로젝트에 보관했습니다.";
         }
         catch (Exception error) { Note.Text = error.Message; }
@@ -447,13 +459,20 @@ public partial class ReviewPage : UserControl
         await LoadPageAsync();
     }
 
-    private async void SearchRows(object sender, RoutedEventArgs e) { offset = 0; await LoadPageAsync(); }
+    private void SearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        SearchRows(sender, e);
+    }
+
+    private async void SearchRows(object sender, RoutedEventArgs e) => await LoadPageAsync(0);
     private async void ApplyFilters(object sender, SelectionChangedEventArgs e)
     {
-        if (!populating) { offset = 0; await LoadPageAsync(); }
+        if (!populating) await LoadPageAsync(0);
     }
-    private async void Previous(object sender, RoutedEventArgs e) { if (offset > 0) { offset -= PerPage; await LoadPageAsync(); } }
-    private async void Next(object sender, RoutedEventArgs e) { if (offset + PerPage < count) { offset += PerPage; await LoadPageAsync(); } }
+    private async void Previous(object sender, RoutedEventArgs e) { if (offset > 0) await LoadPageAsync(offset - PerPage); }
+    private async void Next(object sender, RoutedEventArgs e) { if (offset + PerPage < count) await LoadPageAsync(offset + PerPage); }
 
     private async void ChangeView(object sender, RoutedEventArgs e) => await UpdateViewAsync();
 
@@ -486,16 +505,17 @@ public partial class ReviewPage : UserControl
         await UpdateViewAsync();
     }
 
-    private async Task LoadPageAsync()
+    private async Task LoadPageAsync(int? requestedOffset = null)
     {
         if (workspace is null || runId.Length == 0)
             return;
         int revision = ++pageRevision;
+        int pageOffset = requestedOffset ?? offset;
         try
         {
             var page = await workspace.RequestAsync("inference_results", new
             {
-                project_path = attachedProject, run_id = runId, saved = archived, offset, limit = PerPage, search = Search.Text,
+                project_path = attachedProject, run_id = runId, saved = archived, offset = pageOffset, limit = PerPage, search = Search.Text,
                 class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
                 threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
                 segment_rules = overrides,
@@ -519,11 +539,15 @@ public partial class ReviewPage : UserControl
                     Decisions.ItemsSource = new[] { "전체 판정" }.Concat(page.GetProperty("decisions").EnumerateArray().Select(item => item.GetString() ?? "")).ToArray();
                     Classes.SelectedIndex = Decisions.SelectedIndex = 0;
                 }
-                count = page.GetProperty("filtered_total").GetInt32();
                 var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
                             Decode(Text(row, "thumbnail_png")))).ToArray();
+                count = page.GetProperty("filtered_total").GetInt32();
+                offset = pageOffset;
+                PrevPageButton.IsEnabled = offset > 0;
+                NextPageButton.IsEnabled = offset + PerPage < count;
+                EmptyMessage.Text = "조건에 맞는 결과가 없습니다.";
                 Rows.ItemsSource = rows;
                 TileImages.ItemsSource = rows;
                 Rows.SelectedIndex = 0;
@@ -535,7 +559,12 @@ public partial class ReviewPage : UserControl
             if (GridMode.IsChecked != true)
                 await LoadImageAsync();
         }
-        catch (Exception error) { if (revision == pageRevision) Note.Text = error.Message; }
+        catch (Exception error)
+        {
+            if (revision != pageRevision) return;
+            EmptyMessage.Text = "결과를 불러오지 못했습니다.";
+            Note.Text = error.Message;
+        }
     }
 
     private async void ShowRow(object sender, SelectionChangedEventArgs e)
@@ -603,7 +632,7 @@ public partial class ReviewPage : UserControl
     internal bool HasComparison => originalImage is not null && Result.Source is not null;
 
     internal bool HasCleanProject(string checkpoint) =>
-        Model.Text == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
+        selectedModel == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
         VisibleResults == 0 && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
         Regions.Items.Count == 0 && Original.Source is null && Result.Source is null;
 

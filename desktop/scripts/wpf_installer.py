@@ -82,6 +82,15 @@ def default_version():
     return parse_version(ElementTree.parse(APP).findtext("./PropertyGroup/Version", ""))
 
 
+def previous_wpf_version():
+    """Use the preceding published number, including patches before a minor/major bump."""
+    history = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    versions = re.findall(r"^# WPF ([0-9]+\.[0-9]+\.[0-9]+)v\s*$", history, re.MULTILINE)
+    if len(versions) < 2 or versions[0] != default_version():
+        raise ValueError("Missing or inconsistent WPF release history.")
+    return parse_version(versions[1])
+
+
 def setup_filename(version):
     return f"DeepStudio-WPF-Setup-{version}v-x64.exe"
 
@@ -508,6 +517,7 @@ def verify_installed_app(directory, previous, work, log_dir, *, after_rollback):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="step", required=True)
+    sub.add_parser("previous-version")
     stage_args = sub.add_parser("stage")
     stage_args.add_argument("--output", required=True, type=Path)
     stage_args.add_argument("--python-archive", type=Path)
@@ -533,6 +543,9 @@ def main():
     test.add_argument("--logs", type=Path, required=True)
     test.add_argument("--after-rollback", action="store_true")
     args = cli.parse_args()
+    if args.step == "previous-version":
+        print(previous_wpf_version())
+        return
     if os.name != "nt" or struct.calcsize("P") != 8:
         cli.error("Run this release build on Windows x64 with a 64-bit Python.")
     if args.step == "stage":
