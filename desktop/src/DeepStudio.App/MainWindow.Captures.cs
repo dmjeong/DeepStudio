@@ -14,6 +14,7 @@ public partial class MainWindow
     private const int CaptureWidth = 1440, CaptureHeight = 900;
     private string? captureDirectory;
     private bool capturingSmokePage;
+    private FrameworkElement? captureRoot;
 
     internal void PrepareSmokeCaptures()
     {
@@ -35,7 +36,12 @@ public partial class MainWindow
             Resources[SystemFonts.MessageFontFamilyKey] = FontFamily;
         }
 
-        // Use a fixed client area, independent of the runner's title bar and desktop resolution.
+        // The runner can constrain the native window to 1044×787 even with WindowStyle.None.
+        // A Canvas measures its child without the platform limit, keeping the real WPF controls
+        // connected to their window, resources and data context while we render the client area.
+        captureRoot = (FrameworkElement)Content;
+        Content = null;
+        Content = new Canvas { Children = { captureRoot } };
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Width = CaptureWidth;
@@ -44,7 +50,7 @@ public partial class MainWindow
 
     internal async Task CaptureSmokePageAsync(SmokePage page)
     {
-        if (captureDirectory is null)
+        if (captureDirectory is null || captureRoot is null)
             return;
 
         // Other pages have already been populated by the E2E assertions. Do not start another
@@ -57,13 +63,15 @@ public partial class MainWindow
         {
             Navigation.SelectedIndex = (int)page;
             await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-            var root = (FrameworkElement)Content;
+            var root = captureRoot;
             var size = new Size(CaptureWidth, CaptureHeight);
             void ArrangeClient(Size client)
             {
-                root.Measure(client);
-                root.Arrange(new Rect(client));
-                root.UpdateLayout();
+                root.Width = client.Width;
+                root.Height = client.Height;
+                UpdateLayout();
+                if (root.RenderSize != client)
+                    throw new InvalidDataException($"Expected a {client} WPF client area, got {root.RenderSize}.");
             }
             ArrangeClient(size);
 
@@ -84,23 +92,30 @@ public partial class MainWindow
                 Save();
 
             // Save first so a layout regression still leaves a diagnostic artifact.
-            CheckNavigation(root);
-            if (page == SmokePage.Training)
-                CheckVisible(Dashboard.BestMetricCards, TrainPage);
-            if (page == SmokePage.Inference)
+            CheckLayout();
+            if (page is SmokePage.Training or SmokePage.Inference or SmokePage.Vlm)
             {
-                CheckVisible(Review.Original, Review);
-                CheckVisible(Review.Result, Review);
-            }
-            if (page == SmokePage.Vlm)
-            {
-                CheckVisible(VlmReview.Preview, VlmReview);
                 try
                 {
                     ArrangeClient(new Size(1024, 680));
-                    CheckNavigation(root);
+                    CheckLayout();
                 }
                 finally { ArrangeClient(size); }
+            }
+
+            void CheckLayout()
+            {
+                CheckNavigation(root);
+                if (page == SmokePage.Training)
+                    CheckVisible(Dashboard.BestMetricCards, TrainPage);
+                if (page == SmokePage.Inference)
+                {
+                    CheckVisible(Review.Original, Review);
+                    CheckVisible(Review.Result, Review);
+                    CheckVisible(Review.NextPageButton, Review);
+                }
+                if (page == SmokePage.Vlm)
+                    CheckVisible(VlmReview.Preview, VlmReview);
             }
         }
         finally

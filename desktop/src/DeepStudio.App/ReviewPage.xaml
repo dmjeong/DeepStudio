@@ -71,7 +71,7 @@
     </UserControl.Resources>
     <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
         <Grid Width="{Binding ViewportWidth, ElementName=Viewport}" Height="{Binding ViewportHeight, ElementName=Viewport}"
-              MinWidth="1060" MinHeight="500">
+              MinWidth="760" MinHeight="465">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="270"/>
                 <ColumnDefinition Width="14"/>
@@ -177,11 +177,11 @@
                 </ScrollViewer>
             </Border>
 
-            <Grid Grid.Column="2">
+            <Grid Grid.Column="2" SizeChanged="ReviewPaneResized">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="2.3*" MinHeight="260"/>
                     <RowDefinition Height="12"/>
-                    <RowDefinition Height="*" MinHeight="152" MaxHeight="360"/>
+                    <RowDefinition Height="*" MinHeight="174" MaxHeight="360"/>
                 </Grid.RowDefinitions>
                 <Border Style="{StaticResource Panel}" Padding="12,10">
                     <Grid>
@@ -191,7 +191,7 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,6">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel x:Name="ImageActions" DockPanel.Dock="Right" Orientation="Horizontal">
                                 <CheckBox x:Name="Cam" Content="열지도" VerticalAlignment="Center" Click="RefreshImage" Margin="14,0,0,0"/>
                                 <CheckBox x:Name="GridMode" Content="격자 보기" VerticalAlignment="Center" Margin="14,0,8,0" Click="ChangeView"/>
                                 <Button x:Name="RulesButton" Content="판정 기준" Click="OpenRules" Visibility="Collapsed"
@@ -312,7 +312,7 @@
                         </TextBlock>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8"
                                    Visibility="{Binding HasItems, ElementName=Classes, Converter={StaticResource VisibleWhen}}">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel x:Name="FilterActions" DockPanel.Dock="Right" Orientation="Horizontal">
                                 <ComboBox x:Name="Order" Width="102" Margin="6,0" SelectedValuePath="Tag" SelectedIndex="0" AutomationProperties.Name="결과 정렬">
                                     <ComboBoxItem Content="입력순" Tag="index"/>
                                     <ComboBoxItem Content="점수" Tag="score"/>
@@ -352,9 +352,9 @@
                                   AutomationProperties.AutomationId="InferenceRows">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="파일" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding File}" Width="2*"/>
-                                <DataGridTextColumn Header="정답 클래스" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Source}" Width="*"/>
+                                <DataGridTextColumn Header="정답 클래스" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Source, TargetNullValue=—}" Width="*"/>
                                 <DataGridTemplateColumn Header="판정" SortMemberPath="Decision" CellTemplate="{StaticResource DecisionLabel}" Width="*"/>
-                                <DataGridTextColumn Header="점수" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Score, StringFormat=F4}" Width="*"/>
+                                <DataGridTextColumn Header="점수" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Score, StringFormat=F4, TargetNullValue=—}" Width="*"/>
                                 <DataGridTextColumn Header="전체 (ms)" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Milliseconds, StringFormat=F1}" Width="*"/>
                             </DataGrid.Columns>
                         </DataGrid>

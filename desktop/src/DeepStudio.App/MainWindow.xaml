@@ -221,7 +221,7 @@
             <Border x:Name="DatasetHost" Style="{StaticResource Panel}" Visibility="Collapsed">
                 <local:DatasetPage x:Name="Dataset" />
             </Border>
-            <Grid x:Name="TrainPage" Visibility="Collapsed">
+            <Grid x:Name="TrainPage" Visibility="Collapsed" SizeChanged="TrainingAreaResized">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="0.36*" MinWidth="300" MaxWidth="380" />
                     <ColumnDefinition Width="14" />
@@ -294,8 +294,11 @@
                                             <ComboBoxItem Content="NVIDIA CUDA" Tag="cuda" />
                                         </ComboBox>
                                     </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="혼합 정밀도" Style="{StaticResource FieldLabel}" />
+                                        <CheckBox x:Name="AmpInput" Content="CUDA AMP" IsChecked="True" Height="32" ToolTip="CUDA에서 혼합 정밀도 학습 사용" />
+                                    </StackPanel>
                                 </UniformGrid>
-                                <CheckBox x:Name="AmpInput" Content="CUDA 혼합 정밀도 (AMP)" IsChecked="True" Margin="0,12,0,10" />
                                 <Button Content="학습 상세 설정" Click="OpenRecipe" IsEnabled="{Binding CanTrain}" Margin="0,4,0,0" />
                                 <Button x:Name="TrainingAdvice" Content="데이터에 맞게 자동 설정" Click="OpenTrainingAdvice"
                                         Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" IsEnabled="{Binding CanTrain}" Visibility="Collapsed" />

@@ -36,6 +36,17 @@ public partial class ReviewPage : UserControl
 
     public ReviewPage() => InitializeComponent();
 
+    // Keep both images in view. Move groups of commands, never the canvases, to a second row.
+    private void ReviewPaneResized(object sender, SizeChangedEventArgs e)
+    {
+        bool compact = e.NewSize.Width < 810;
+        foreach (var actions in new[] { ImageActions, FilterActions })
+        {
+            DockPanel.SetDock(actions, compact ? Dock.Bottom : Dock.Right);
+            actions.Margin = compact ? new Thickness(0, 5, 0, 0) : default;
+        }
+    }
+
     internal void Attach(Workspace value) => workspace = value;
 
     internal void Activate()

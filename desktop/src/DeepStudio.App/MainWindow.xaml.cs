@@ -99,6 +99,9 @@ public partial class MainWindow : Window
     private sealed record RecentProject(string Name, string FullPath);
     private int recentRevision;
 
+    private void TrainingAreaResized(object sender, SizeChangedEventArgs e) =>
+        Dashboard.LossPlot.Height = Math.Clamp(e.NewSize.Height - 402, 115, 204);
+
     private void GoToDataset(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 1;
 
     private void FollowLog(object sender, TextChangedEventArgs e)

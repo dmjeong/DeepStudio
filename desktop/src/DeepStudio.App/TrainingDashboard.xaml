@@ -127,7 +127,7 @@
                                    FontWeight="SemiBold" ToolTip="최근 완료 에폭의 Val Loss"/>
                     </StackPanel>
                 </WrapPanel>
-                <Grid Height="204">
+                <Grid x:Name="LossPlot" Height="204">
                     <local:TrainingLossChart AutomationProperties.AutomationId="TrainingLossChart"
                                              AutomationProperties.Name="에폭별 학습 및 검증 손실 추이"/>
                     <Border CornerRadius="6" Background="#F7F8FC" Padding="14">
