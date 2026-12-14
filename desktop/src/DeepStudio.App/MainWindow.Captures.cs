@@ -48,7 +48,7 @@ public partial class MainWindow
         Height = CaptureHeight;
     }
 
-    internal async Task CaptureSmokePageAsync(SmokePage page)
+    internal async Task CaptureSmokePageAsync(SmokePage page, string? fileName = null)
     {
         if (captureDirectory is null || captureRoot is null)
             return;
@@ -81,19 +81,16 @@ public partial class MainWindow
                 bitmap.Render(root);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                string name = $"{(int)page + 1:00}-{page.ToString().ToLowerInvariant()}.png";
+                string name = fileName ?? $"{(int)page + 1:00}-{page.ToString().ToLowerInvariant()}.png";
                 using var output = File.Create(Path.Combine(captureDirectory, name));
                 encoder.Save(output);
             }
 
-            if (page == SmokePage.Dataset)
-                Dataset.CaptureSmokeMask(Save);
-            else
-                Save();
+            Save();
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
-            if (page is SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm)
+            if (page is SmokePage.Dataset or SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm)
             {
                 try
                 {
@@ -106,6 +103,8 @@ public partial class MainWindow
             void CheckLayout()
             {
                 CheckNavigation(root);
+                if (page == SmokePage.Dataset)
+                    Dataset.CheckEditorLayout();
                 if (page == SmokePage.Training)
                 {
                     CheckVisible(Dashboard.BestMetricCards, TrainPage);
@@ -126,7 +125,11 @@ public partial class MainWindow
                     CheckVisible(Generation.Mask, Generation);
                 }
                 if (page == SmokePage.Vlm)
+                {
                     CheckVisible(VlmReview.Preview, VlmReview);
+                    CheckVisible(VlmReview.ReviewStart, VlmReview);
+                    CheckVisible(VlmReview.Results, VlmReview);
+                }
             }
         }
         finally
@@ -159,22 +162,23 @@ public partial class MainWindow
 
 public partial class DatasetPage
 {
-    internal void CaptureSmokeMask(Action save)
+    internal void CheckEditorLayout()
     {
         if (Images.SelectedItem is not DatasetImage { Annotated: true } image || image.Path != loadedImage?.Path)
-            throw new InvalidDataException("The reopened smoke mask is not selected.");
-
-        // Enlarge the tiny fixture using the editor's own zoom, without resampling the mask.
-        double zoom = Scale.ScaleX;
-        try
-        {
-            SetZoom(Math.Floor(Math.Min(Viewport.ViewportWidth / imageWidth, Viewport.ViewportHeight / imageHeight)));
-            UpdateLayout();
-            save();
-            MainWindow.CheckVisible(ImageSource, Viewport);
-            MainWindow.CheckVisible(MaskOverlay, Viewport);
-        }
-        finally { SetZoom(zoom); }
+            throw new InvalidDataException("The reopened smoke annotation is not selected.");
+        MainWindow.CheckVisible(Images, this);
+        MainWindow.CheckVisible(Classes, this);
+        MainWindow.CheckVisible(IsBoxTask ? DrawBoxTool : BrushTool, this);
+        MainWindow.CheckVisible(UndoButton, this);
+        MainWindow.CheckVisible(SaveButton, this);
+        MainWindow.CheckVisible(ReviewNextButton, this);
+        MainWindow.CheckVisible(FitButton, this);
+        MainWindow.CheckVisible(ImageSource, Viewport);
+        MainWindow.CheckVisible(IsBoxTask ? BoxOverlay : MaskOverlay, Viewport);
+        var center = Canvas.TranslatePoint(new(imageWidth / 2d, imageHeight / 2d), Viewport);
+        if (Scale.ScaleX <= 1 || Math.Abs(center.X - Viewport.ActualWidth / 2) > 2 ||
+            Math.Abs(center.Y - Viewport.ActualHeight / 2) > 2)
+            throw new InvalidDataException($"Small editor image did not auto-fit: {Scale.ScaleX}, center {center} in {Viewport.RenderSize}.");
     }
 }
 

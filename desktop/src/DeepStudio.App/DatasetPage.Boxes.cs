@@ -46,6 +46,7 @@ public partial class DatasetPage
                 TargetSplit.SelectedValue = "train";
         }
         ShowOverlay.Visibility = task == "segment" || IsBoxTask ? Visibility.Visible : Visibility.Collapsed;
+        EditHistory.Visibility = SnapGuides.Visibility = ShowOverlay.Visibility;
         ShortcutSettingsButton.Visibility = ShowOverlay.Visibility;
         DatasetHeading.Text = task switch
         {
@@ -175,6 +176,7 @@ public partial class DatasetPage
     {
         if (BoxInstructions is null)
             return;
+        EndGridPick();
         CancelBox();
         SetBoxInstructions();
     }
@@ -400,15 +402,27 @@ public partial class DatasetPage
     internal async Task VerifyBoxesAsync()
     {
         await ActivateAsync();
-        await ReadAnnotationAsync(source.First());
         var editing = boxEditing ?? throw new InvalidDataException(Note.Text);
         var label = datasetTask == "obb"
             ? BoxLabel.Oriented(0, new(.2, .2), new(.65, .35), new(.25, .65), imageWidth, imageHeight)
             : BoxLabel.Rectangle(0, new(.2, .25), new(.65, .75));
         if (label is null)
             throw new InvalidDataException("검증용 박스를 만들지 못했습니다.");
-        selectedBox = editing.Add(label);
-        RedrawBoxes();
+        if (datasetTask == "obb")
+        {
+            AddOrientedPoint(new(.2, .2), 0);
+            AddOrientedPoint(new(.65, .35), 0);
+            if (SaveButton.IsEnabled || UndoButton.IsEnabled)
+                throw new InvalidDataException("미완성 회전 박스를 저장하거나 되돌릴 수 없습니다.");
+            AddOrientedPoint(new(.25, .65), 0);
+        }
+        else
+        {
+            selectedBox = editing.Add(label);
+            RedrawBoxes();
+        }
+        if (!SaveButton.IsEnabled || !UndoButton.IsEnabled)
+            throw new InvalidDataException("완성된 박스의 편집 버튼이 비활성화됐습니다.");
         Undo(this, new RoutedEventArgs());
         Redo(this, new RoutedEventArgs());
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");

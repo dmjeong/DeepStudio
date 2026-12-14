@@ -15,7 +15,7 @@ public partial class DatasetPage : UserControl
     private sealed record DatasetImage(string Path, string Name, bool Annotated, string? ClassName, bool Reviewed)
     {
         public string Status => Reviewed ? "검수 완료" : Annotated ? "정답 있음" : "정답 없음";
-        public string Caption => ClassName is not null ? Name : $"{Name} · {Status}";
+        public string Caption => string.IsNullOrWhiteSpace(ClassName) ? Status : ClassName;
     }
 
     private sealed record Label(int Id, string Name, SolidColorBrush Swatch);
@@ -34,11 +34,20 @@ public partial class DatasetPage : UserControl
     private int imageHeight;
     private bool loading;
     private bool stroking;
+    private bool editorReady;
+    private bool fitMode = true;
+    private int totalImages;
 
     public DatasetPage()
     {
         InitializeComponent();
         Images.ItemsSource = source;
+        InitializeBrushPreview();
+        Viewport.SizeChanged += (_, _) => RefitIfNeeded();
+        Viewport.IsVisibleChanged += (_, _) => RefitIfNeeded();
+        editorReady = true;
+        ConfigureTools("");
+        UpdateControls();
     }
 
     internal void Attach(Workspace value)
@@ -58,6 +67,8 @@ public partial class DatasetPage : UserControl
         imageSearch = ImageSearch.Text = "";
         annotationFilter = "all";
         AnnotationFilter.SelectedIndex = 0;
+        totalImages = 0;
+        More.Visibility = Visibility.Collapsed;
         ClearMask();
         source.Clear();
         ConfigureTools("");
@@ -86,7 +97,6 @@ public partial class DatasetPage : UserControl
     internal async Task VerifyEditorAsync()
     {
         await ActivateAsync();
-        await ReadAnnotationAsync(source.First());
         var edited = mask ?? throw new InvalidDataException(Note.Text);
         const int row = 8;
         const int column = 4;
@@ -108,11 +118,15 @@ public partial class DatasetPage : UserControl
         Redo(this, new RoutedEventArgs());
         if (edited.Pixels.Span[where] != 0)
             throw new InvalidDataException("지우개 다시 적용 결과가 다릅니다.");
-        if (!edited.FillPolygon([new(12, 1), new(19, 1), new(17, 5), new(12, 5)], 1) ||
-            edited.Pixels.Span[2 * edited.Width + 14] != 1)
+        PolygonTool.IsChecked = true;
+        foreach (var point in new Point[] { new(12, 1), new(19, 1), new(17, 5), new(12, 5) })
+            AddPolygonPoint(point, 1);
+        if (!FinishPolygonButton.IsEnabled || SaveButton.IsEnabled)
+            throw new InvalidDataException("다각형이 열린 동안 저장 버튼 상태가 잘못됐습니다.");
+        FinishPolygon();
+        BrushTool.IsChecked = true;
+        if (edited.Pixels.Span[2 * edited.Width + 14] != 1 || !SaveButton.IsEnabled)
             throw new InvalidDataException("다각형을 그린 뒤 원본 픽셀에 반영되지 않았습니다.");
-        RenderChanges();
-        UpdateControls();
 
         var expected = edited.Pixels.ToArray();
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");
@@ -185,10 +199,29 @@ public partial class DatasetPage : UserControl
 
     private async void MoreImages(object sender, RoutedEventArgs e) => await ReadImagesAsync(true);
 
+    private async void PreviousImageClick(object sender, RoutedEventArgs e) => await SelectAdjacentCanvasImage(-1);
+    private async void NextImageClick(object sender, RoutedEventArgs e) => await SelectAdjacentCanvasImage(1);
+
+    private void SearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        ApplyImageFilter(sender, e);
+    }
+
+    private void AnnotationFilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (editorReady && !loading && loadedProject.Length > 0 && AnnotationFilter.SelectedValue is string value && value != annotationFilter)
+            ApplyImageFilter(sender, e);
+    }
+
     private async void ApplyImageFilter(object sender, RoutedEventArgs e)
     {
         if (!CanLeaveImage())
+        {
+            AnnotationFilter.SelectedValue = annotationFilter;
             return;
+        }
         imageSearch = ImageSearch.Text.Trim();
         annotationFilter = AnnotationFilter.SelectedValue as string ?? "all";
         await ReadImagesAsync(false);
@@ -203,13 +236,12 @@ public partial class DatasetPage : UserControl
             split = "train";
         if (string.IsNullOrWhiteSpace(project))
         {
-            ClearMask();
-            source.Clear();
-            ConfigureTools("");
+            ResetDocument();
             Note.Text = "프로젝트를 먼저 여세요.";
             return;
         }
 
+        DatasetImage? open = null;
         SetLoading(true);
         try
         {
@@ -242,12 +274,20 @@ public partial class DatasetPage : UserControl
             foreach (var row in list.GetProperty("images").EnumerateArray())
                 source.Add(new(Text(row, "path"), Text(row, "name"), row.GetProperty("annotated").GetBoolean(),
                     row.GetProperty("class_name").GetString(), IsReviewed(row)));
-            int total = list.GetProperty("total").GetInt32();
-            More.Visibility = source.Count < total ? Visibility.Visible : Visibility.Collapsed;
-            Note.Text = total == 0 ? "선택한 분할에 이미지가 없습니다." : $"{total:N0}장 · 이미지를 선택해 정답을 편집하세요.";
+            totalImages = list.GetProperty("total").GetInt32();
+            More.Visibility = source.Count < totalImages ? Visibility.Visible : Visibility.Collapsed;
+            if (!append)
+            {
+                open = source.FirstOrDefault();
+                Images.SelectedItem = open;
+                Note.Text = open is null ? "선택한 조건에 맞는 이미지가 없습니다." : "";
+            }
+            else Note.Text = $"전체 {totalImages:N0}장 중 {source.Count:N0}장을 불러왔습니다.";
         }
         catch (Exception error) { Note.Text = error.Message; }
         finally { SetLoading(false); }
+        if (open is not null)
+            await ReadAnnotationAsync(open);
     }
 
     private async void LoadMask(object sender, SelectionChangedEventArgs e)
@@ -301,12 +341,12 @@ public partial class DatasetPage : UserControl
                     LoadMaskObjects(record, replaceEditor: true);
             }
             BeginDraftTracking();
-            Note.Text = $"{image.Name} · {imageWidth} × {imageHeight} px";
+            Note.Text = "Ctrl + 휠로 확대 · 가운데 버튼을 누른 채 이동";
         }
         catch (Exception error)
         {
-            if (loadedImage is null)
-                ClearMask();
+            ClearMask();
+            Images.SelectedItem = null;
             Note.Text = error.Message;
         }
         finally { SetLoading(false); }
@@ -485,6 +525,7 @@ public partial class DatasetPage : UserControl
 
     private void ClearMask()
     {
+        EndGridPick();
         draftTimer?.Stop();
         draftOrigin = null;
         ShowDraftActions();
@@ -495,6 +536,8 @@ public partial class DatasetPage : UserControl
         ClearBoxes();
         loadedImage = null;
         imageWidth = imageHeight = 0;
+        Canvas.Width = Canvas.Height = 0;
+        Viewport.ScrollToHome();
         SetAnnotationPhoto(null);
         MaskOverlay.Source = null;
         overlay = null;
@@ -513,9 +556,20 @@ public partial class DatasetPage : UserControl
 
     private void UpdateControls()
     {
-        if (UndoButton is null)
+        if (!editorReady)
             return;
         bool ready = !loading && !WorkspaceBusy() && !stroking && !IsDrawingBox && polygonPoints.Count == 0;
+        RefreshButton.IsEnabled = SearchButton.IsEnabled = ImageSearch.IsEnabled =
+            AnnotationFilter.IsEnabled = More.IsEnabled = !loading && !WorkspaceBusy();
+        ImageCount.Text = totalImages > source.Count ? $"{source.Count:N0} / {totalImages:N0}" : $"{source.Count:N0}장";
+        NoPhoto.Visibility = loadedImage is null ? Visibility.Visible : Visibility.Collapsed;
+        EmptyHint.Text = loading ? "이미지를 불러오는 중입니다." : loadedProject.Length == 0 ? "프로젝트를 먼저 여세요." :
+            source.Count == 0 ? "이미지를 가져오거나 필터를 변경하세요." : "왼쪽 목록에서 이미지를 선택하세요.";
+        FileTitle.Text = loadedImage is null ? "이미지 뷰어" : $"{loadedImage.Name}   ·   {imageWidth} × {imageHeight} px";
+        int index = loadedImage is null ? -1 : FindImage(loadedImage.Path);
+        PreviousImage.IsEnabled = ready && index > 0;
+        NextImage.IsEnabled = ready && index >= 0 && index + 1 < totalImages;
+        ZoomTools.IsEnabled = loadedImage is not null;
         UndoButton.IsEnabled = ready && (mask?.CanUndo == true || boxEditing?.CanUndo == true);
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
@@ -534,6 +588,7 @@ public partial class DatasetPage : UserControl
         UpdateMaskSelectionControls(ready);
         UpdateMaskObjectControls(ready);
         Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox && polygonPoints.Count == 0;
+        RefreshBrushPreview();
     }
 
     private void Undo(object sender, RoutedEventArgs e)
@@ -617,21 +672,44 @@ public partial class DatasetPage : UserControl
         e.Handled = true;
     }
 
-    private void ZoomIn(object sender, RoutedEventArgs e) => SetZoom(Scale.ScaleX * 1.25);
-    private void ZoomOut(object sender, RoutedEventArgs e) => SetZoom(Scale.ScaleX * .8);
+    private void ZoomIn(object sender, RoutedEventArgs e) => ZoomAroundCenter(Scale.ScaleX * 1.25);
+    private void ZoomOut(object sender, RoutedEventArgs e) => ZoomAroundCenter(Scale.ScaleX * .8);
     private void Fit(object sender, RoutedEventArgs e) => FitToViewport();
-    private void ActualSize(object sender, RoutedEventArgs e) => SetZoom(1 / VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
+    private void ActualSize(object sender, RoutedEventArgs e) => ZoomAroundCenter(1 / VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
+
+    private void ZoomAroundCenter(double factor)
+    {
+        if (loadedImage is null) return;
+        Point anchor = Viewport.TranslatePoint(new(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2), Canvas);
+        SetZoom(factor);
+        Viewport.UpdateLayout();
+        Viewport.ScrollToHorizontalOffset(anchor.X * Scale.ScaleX - Viewport.ViewportWidth / 2);
+        Viewport.ScrollToVerticalOffset(anchor.Y * Scale.ScaleY - Viewport.ViewportHeight / 2);
+    }
 
     private void FitToViewport()
     {
-        if (loadedImage is not null && Viewport.ViewportWidth > 0 && Viewport.ViewportHeight > 0)
-            SetZoom(Math.Min(1, Math.Min(Viewport.ViewportWidth / imageWidth, Viewport.ViewportHeight / imageHeight)));
+        fitMode = true;
+        RefitIfNeeded();
     }
 
-    private void SetZoom(double factor)
+    private void RefitIfNeeded()
     {
-        Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, .02, 16);
+        if (!fitMode || loadedImage is null || !Viewport.IsVisible || Viewport.ActualWidth <= 8 || Viewport.ActualHeight <= 8)
+            return;
+        // Measure the full frame so showing scrollbars at a manual zoom never affects the next fit.
+        SetZoom(Math.Min((Viewport.ActualWidth - 8) / imageWidth, (Viewport.ActualHeight - 8) / imageHeight), fit: true);
+    }
+
+    private void SetZoom(double factor, bool fit = false)
+    {
+        fitMode = fit;
+        Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, fit ? 0.0001 : .02, 16);
         BoxOverlay.DrawingScale = Scale.ScaleX;
+        ZoomReadout.Text = $"{Scale.ScaleX * VisualTreeHelper.GetDpi(Canvas).DpiScaleX * 100:0.#}%";
+        if (fit) FitButton.Background = (Brush)FindResource("Accent");
+        else FitButton.ClearValue(BackgroundProperty);
+        RefreshBrushPreview();
     }
 
     private static string Text(JsonElement element, string property) =>

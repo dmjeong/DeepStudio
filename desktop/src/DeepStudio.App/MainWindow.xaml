@@ -218,7 +218,7 @@
                     </Border>
                 </Grid>
             </Grid>
-            <Border x:Name="DatasetHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+            <Border x:Name="DatasetHost" Visibility="Collapsed">
                 <local:DatasetPage x:Name="Dataset" />
             </Border>
             <Grid x:Name="TrainPage" Visibility="Collapsed" SizeChanged="TrainingAreaResized">
@@ -407,7 +407,7 @@
             <Border x:Name="ModelsPage" Style="{StaticResource Panel}" Visibility="Collapsed">
                 <local:ModelSettingsPage x:Name="ModelSettings" />
             </Border>
-            <Border x:Name="VlmHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+            <Border x:Name="VlmHost" Visibility="Collapsed">
                 <local:VlmPage x:Name="VlmReview" />
             </Border>
         </Grid>

@@ -65,6 +65,8 @@ public partial class DatasetPage
 
     private void MaskToolChanged(object sender, RoutedEventArgs e)
     {
+        if (!editorReady) return;
+        EndGridPick();
         if (polygonPoints.Count > 0 && PolygonTool?.IsChecked != true)
             ClearPolygon();
         if (SelectMaskTool?.IsChecked != true)

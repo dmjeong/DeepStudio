@@ -43,7 +43,11 @@ public partial class DatasetPage
                 source[index] = updated;
                 Images.SelectedItem = updated;
             }
-            else source.RemoveAt(index);
+            else
+            {
+                source.RemoveAt(index);
+                totalImages--;
+            }
         }
         if (response.TryGetProperty("review_error", out var error))
         {

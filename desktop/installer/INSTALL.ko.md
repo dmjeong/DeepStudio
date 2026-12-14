@@ -1,6 +1,6 @@
 # DeepStudio WPF Windows 설치
 
-**1.1.2v** 설치 파일은 `DeepStudio-WPF-Setup-1.1.2v-x64.exe`입니다. 시작 메뉴와 앱 상단에는 `DeepStudio WPF 1.1.2v`로 표시됩니다. Windows 설치 버전과 설치 폴더 이름은 `1.1.2`입니다.
+**1.2.0v** 설치 파일은 `DeepStudio-WPF-Setup-1.2.0v-x64.exe`입니다. 시작 메뉴와 앱 상단에는 `DeepStudio WPF 1.2.0v`로 표시됩니다. Windows 설치 버전과 설치 폴더 이름은 `1.2.0`입니다.
 
 빌드 번호에 맞는 `DeepStudio-WPF-Setup-…-x64.exe` 파일을 실행합니다. 설치와 CPU 모드 실행에는 별도 Python·.NET·Docker 설치 및 네트워크가 필요 없습니다. Windows 11 x64와 16GB 메모리를 기준으로 제작했습니다. 프로젝트·모델 크기에 따라 추가 메모리와 저장공간이 필요합니다. 작업 데이터와 설치 캐시를 고려해 시스템 SSD 여유 공간을 확보하세요.
 

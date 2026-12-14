@@ -1,149 +1,384 @@
 <UserControl x:Class="DeepStudio.App.VlmPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:shapes="clr-namespace:System.Windows.Shapes;assembly=PresentationFramework">
-    <DockPanel>
-        <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="VLM 불량 검토" Style="{StaticResource Heading}" />
-            <TextBlock x:Name="Message" TextWrapping="Wrap" Margin="0,0,0,10"
-                       AutomationProperties.AutomationId="VlmStatus" />
-        </StackPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="0,0,12,0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="3*" />
-                        <ColumnDefinition Width="2*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel x:Name="PathsPanel" Margin="0,0,14,0">
-                        <TextBlock Text="모델" Style="{StaticResource FieldLabel}" />
-                        <ComboBox x:Name="Model" DisplayMemberPath="Name" SelectionChanged="ChangeModel"
-                                  AutomationProperties.AutomationId="VlmModelSelector" />
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="데이터 폴더" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="DataPath" Click="BrowseFolder" Margin="5,0,0,0" />
-                            <TextBox x:Name="DataPath" AutomationProperties.Name="VLM 데이터 폴더" />
+             xmlns:local="clr-namespace:DeepStudio.App"
+             Foreground="{StaticResource TextPrimary}">
+    <UserControl.Resources>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="VlmMode" TargetType="ListBoxItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Tab" Background="Transparent" CornerRadius="5" BorderThickness="1" Padding="1,7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="#9289FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Keep the editable path intact. Show the useful end of it outside the editor. -->
+        <local:VlmPathCaption x:Key="PathCaption"/>
+        <Style x:Key="Entry" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border CornerRadius="5" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <Grid>
+                                <ScrollViewer x:Name="PART_ContentHost" Opacity="0"/>
+                                <TextBlock x:Name="Caption" IsHitTestVisible="False" Margin="9,0" VerticalAlignment="Center"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                           Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource PathCaption}}"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="Caption" Property="Text" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                <Setter TargetName="Caption" Property="Foreground" Value="#707992"/>
+                                <Setter Property="ToolTip" Value="{x:Null}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="PART_ContentHost" Property="Opacity" Value="1"/>
+                                <Setter TargetName="Caption" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Pick" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+            <Setter Property="Content" Value="선택"/>
+        </Style>
+        <Style x:Key="MainAction" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="MinHeight" Value="39"/>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer x:Name="Viewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+        <Grid Width="{Binding ViewportWidth, ElementName=Viewport}" Height="{Binding ViewportHeight, ElementName=Viewport}"
+              MinWidth="780" MinHeight="380">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.42*" MinWidth="326" MaxWidth="400"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Panel}" Padding="14">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button x:Name="RuntimeState" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                                Click="SelectSetup" Content="환경 확인 중" FontSize="12" Padding="9,3" MinHeight="26"
+                                ToolTip="Windows NVIDIA 환경 설정 열기"/>
+                        <TextBlock Text="VLM 불량 검토" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Border DockPanel.Dock="Top" Background="#F0F2FA" CornerRadius="7" Padding="3" Margin="0,0,0,6">
+                        <ListBox x:Name="Modes" BorderThickness="0" Background="Transparent" FontSize="13"
+                                 ItemContainerStyle="{StaticResource VlmMode}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
+                                 AutomationProperties.Name="VLM 작업 선택" SelectionChanged="ModeChanged">
+                            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                            <ListBoxItem x:Name="InspectMode" Content="한 장 검사"/>
+                            <ListBoxItem x:Name="TrainMode" Content="학습·시험"/>
+                            <ListBoxItem x:Name="CompareMode" Content="모델 비교"/>
+                            <ListBoxItem x:Name="SetupMode" Content="환경 설정"/>
+                        </ListBox>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,0,0,10"/>
+                        <CheckBox x:Name="Downloads" Content="환경 또는 모델 다운로드 허용" FontSize="13"/>
+                        <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" FontSize="13"
+                                   MaxHeight="52" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                   AutomationProperties.AutomationId="VlmStatus" AutomationProperties.LiveSetting="Polite">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Margin" Value="0,8,0,0"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <DockPanel Margin="0,8,0,0">
+                            <Button x:Name="StopButton" DockPanel.Dock="Right" Content="중단" Width="66" Margin="8,0,0,0"
+                                    Foreground="#AE1E3C" Visibility="Collapsed" IsEnabled="{Binding CanCancel}" Click="Cancel"/>
+                            <Grid x:Name="Actions" IsEnabled="{Binding CanEdit}">
+                                <Button x:Name="ReviewStart" Content="한 장 검사" Tag="review" Click="Run"
+                                        Style="{StaticResource MainAction}" AutomationProperties.AutomationId="VlmReviewStart"/>
+                                <UniformGrid x:Name="TrainActions" Rows="1" Visibility="Collapsed">
+                                    <Button Content="4비트 학습" Style="{StaticResource MainAction}" Tag="train" Click="Run" Margin="0,0,4,0"/>
+                                    <Button Content="시험 폴더 평가" Style="{StaticResource SecondaryButton}" Tag="test" Click="Run" Margin="4,0,0,0"/>
+                                </UniformGrid>
+                                <Button x:Name="CompareStart" Content="세 모델 비교" Style="{StaticResource MainAction}" Tag="compare"
+                                        Click="Run" Visibility="Collapsed"/>
+                                <Button x:Name="SetupStart" Content="VLM 환경 준비" Style="{StaticResource MainAction}" Tag="setup"
+                                        Click="Run" Visibility="Collapsed"/>
+                            </Grid>
                         </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="결과 저장 폴더" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="OutputPath" Click="BrowseFolder" Margin="5,0,0,0" />
-                            <TextBox x:Name="OutputPath" AutomationProperties.Name="VLM 결과 저장 폴더" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="로컬 원본 가중치" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="BasePath" Click="BrowseFolder" Margin="5,0,0,0" />
-                            <TextBox x:Name="BasePath" AutomationProperties.Name="VLM 로컬 원본 가중치 폴더" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="학습 어댑터 (선택)" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="AdapterPath" Click="BrowseFolder" Margin="5,0,0,0" />
-                            <TextBox x:Name="AdapterPath" AutomationProperties.Name="VLM 학습 어댑터 폴더" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="정상 기준 이미지" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="ReferencePath" Click="BrowseFile" Margin="5,0,0,0" />
-                            <TextBox x:Name="ReferencePath" AutomationProperties.Name="VLM 정상 기준 이미지" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="검사할 이미지" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="ImagePath" Click="BrowseFile" Margin="5,0,0,0" />
-                            <TextBox x:Name="ImagePath" LostFocus="ImagePathChanged" AutomationProperties.Name="VLM 검사 이미지" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="검사 영역 (x1,y1,x2,y2)" VerticalAlignment="Center" Width="145" />
-                            <Button DockPanel.Dock="Right" Content="전체" Click="ClearRoi" Margin="5,0,0,0" />
-                            <TextBox x:Name="Roi" TextChanged="RoiChanged" AutomationProperties.Name="VLM 원본 픽셀 검사 영역" />
-                        </DockPanel>
-                        <DockPanel Margin="0,7,0,0">
-                            <TextBlock Text="클래스 (쉼표 구분)" VerticalAlignment="Center" Width="145" />
-                            <TextBox x:Name="Classes" AutomationProperties.Name="VLM 검사 클래스" />
-                        </DockPanel>
-                        <WrapPanel Margin="0,8,0,0">
-                            <TextBlock Text="이미지 처리량" VerticalAlignment="Center" Margin="0,0,5,0" />
-                            <ComboBox x:Name="Budget" Width="116" DisplayMemberPath="Name" AutomationProperties.Name="VLM 이미지 처리량" />
-                            <TextBlock Text="비트" VerticalAlignment="Center" Margin="9,0,5,0" />
-                            <ComboBox x:Name="Bits" Width="60" SelectedIndex="0" AutomationProperties.Name="VLM 시험 비트">
-                                <ComboBoxItem Content="4" Tag="4" /><ComboBoxItem Content="8" Tag="8" />
-                            </ComboBox>
-                            <TextBlock Text="학습 에폭" VerticalAlignment="Center" Margin="9,0,5,0" />
-                            <TextBox x:Name="Epochs" Text="3" Width="56" AutomationProperties.Name="VLM 에폭" />
-                        </WrapPanel>
-                        <CheckBox x:Name="Explain" Content="한 장 검사에 관찰 설명 추가" Margin="0,9,0,0" />
-                        <CheckBox x:Name="Downloads" Content="환경 또는 모델 다운로드 허용" Margin="0,6,0,0" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="검사 영역" Style="{StaticResource FieldLabel}" />
-                        <Grid x:Name="ImageFrame" Height="310" Background="#191E33" ClipToBounds="True"
-                              SizeChanged="ImageFrameResized">
-                            <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                            <Canvas x:Name="RoiCanvas" Background="Transparent" MouseLeftButtonDown="StartRoi"
-                                    MouseMove="MoveRoi" MouseLeftButtonUp="FinishRoi" LostMouseCapture="LoseRoi"
-                                    AutomationProperties.Name="검사 영역 그리기">
-                                <shapes:Rectangle x:Name="Box" Stroke="#A5ADFF" StrokeThickness="2"
-                                                  Fill="#304F46D9" Visibility="Collapsed" IsHitTestVisible="False" />
-                            </Canvas>
-                        </Grid>
-                        <WrapPanel Margin="0,6,0,0">
-                            <ComboBox x:Name="Split" Width="80" SelectedIndex="0" AutomationProperties.Name="VLM 데이터 분할">
-                                <ComboBoxItem Content="train" /><ComboBoxItem Content="val" /><ComboBoxItem Content="test" />
-                            </ComboBox>
-                            <TextBox x:Name="Label" Width="124" Margin="5,0" AutomationProperties.Name="VLM 확인된 클래스" />
-                            <Button Content="확인한 영역 저장" Click="SaveSample" />
-                        </WrapPanel>
-                    </StackPanel>
-                </Grid>
-                <WrapPanel Margin="0,10,0,0">
-                    <Button Content="VLM 환경 준비" Tag="setup" Click="Run" Margin="0,0,8,0" />
-                    <Button Content="4비트 학습" Style="{StaticResource SecondaryButton}" Tag="train" Click="Run" Margin="0,0,8,0" />
-                    <Button Content="시험 폴더 평가" Tag="test" Click="Run" Margin="0,0,8,0" />
-                    <Button Content="한 장 검사" Style="{StaticResource PrimaryButton}" Tag="review" Click="Run" Margin="0,0,8,0"
-                            AutomationProperties.AutomationId="VlmReviewStart" />
-                    <Button Content="중단" Click="Cancel" Margin="0,0,8,0" />
-                    <Button x:Name="OpenResultButton" Content="결과 폴더 열기" Click="OpenResult" IsEnabled="False" />
-                </WrapPanel>
-                <Expander Header="실행 환경과 세 모델 비교" Margin="0,10,0,0">
-                    <StackPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <TextBlock Text="설치용 Python 3.11 x64" VerticalAlignment="Center" Width="175" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="SetupPython" Click="BrowseFile" Margin="5,0,0,0" />
-                            <TextBox x:Name="SetupPython" AutomationProperties.Name="VLM 설치용 Python 파일 경로" />
+                    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="PathsPanel" Margin="0,0,4,0">
+                            <StackPanel x:Name="ModelSettings">
+                                <TextBlock Text="검사 모델" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox x:Name="Model" DisplayMemberPath="Name" SelectionChanged="ChangeModel"
+                                          AutomationProperties.AutomationId="VlmModelSelector"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition/>
+                                        <ColumnDefinition Width="87"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="이미지 처리량" Style="{StaticResource FieldLabel}"/>
+                                        <ComboBox x:Name="Budget" DisplayMemberPath="Name" AutomationProperties.Name="VLM 이미지 처리량"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="추론 비트" Style="{StaticResource FieldLabel}"/>
+                                        <ComboBox x:Name="Bits" SelectedIndex="0" AutomationProperties.Name="VLM 시험 비트">
+                                            <ComboBoxItem Content="4" Tag="4"/><ComboBoxItem Content="8" Tag="8"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel x:Name="EpochPanel" Grid.Column="2" Margin="8,0,0,0" Width="68">
+                                        <TextBlock Text="학습 에폭" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="Epochs" Text="3" AutomationProperties.Name="VLM 에폭"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="학습 어댑터" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel>
+                                    <Button Style="{StaticResource Pick}" Tag="AdapterPath" Click="BrowseFolder"/>
+                                    <TextBox x:Name="AdapterPath" Style="{StaticResource Entry}" Tag="비워 두면 원본 모델 사용"
+                                             AutomationProperties.Name="VLM 학습 어댑터 폴더" TextChanged="AdapterChanged"/>
+                                </DockPanel>
+                                <TextBlock x:Name="AdapterHint" Style="{StaticResource Hint}" Margin="0,6,0,0" Visibility="Collapsed"
+                                           Text="검사와 시험에는 어댑터의 클래스, 처리량, 기준 이미지를 사용합니다."/>
+                            </StackPanel>
+                            <StackPanel x:Name="ComparisonSettings">
+                                <TextBlock Text="Instruct · Reasoning · Inkling" Style="{StaticResource SectionTitle}" Margin="0,10,0,6"/>
+                                <TextBlock Text="동일한 시험 이미지에 현재 검사 영역을 적용해 세 모델을 비교합니다." Style="{StaticResource Hint}"/>
+                                <TextBlock Text="llama-server 실행 파일" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel>
+                                    <Button Style="{StaticResource Pick}" Tag="Binary" Click="BrowseFile"/>
+                                    <TextBox x:Name="Binary" Style="{StaticResource Entry}" Tag="llama-server.exe" AutomationProperties.Name="llama-server 실행 파일"/>
+                                </DockPanel>
+                                <TextBlock Text="로컬 GGUF 폴더" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel>
+                                    <Button Style="{StaticResource Pick}" Tag="Weights" Click="BrowseFolder"/>
+                                    <TextBox x:Name="Weights" Style="{StaticResource Entry}" Tag="모델 파일이 있는 폴더" AutomationProperties.Name="VLM 로컬 GGUF 폴더"/>
+                                </DockPanel>
+                                <TextBlock Text="정상 클래스" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="NormalClass" Style="{StaticResource Entry}" Tag="미검·과검을 집계할 때 입력" AutomationProperties.Name="VLM 정상 클래스"/>
+                            </StackPanel>
+                            <StackPanel x:Name="ClassSettings">
+                                <TextBlock x:Name="ClassTitle" Text="검사 클래스" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="Classes" Style="{StaticResource Entry}" Tag="예) 정상, 균열, 오염" AutomationProperties.Name="VLM 검사 클래스"/>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,5,0,0" Text="쉼표로 구분하세요. 비워 두면 학습 폴더에서 가져옵니다."/>
+                            </StackPanel>
+                            <StackPanel x:Name="ReferenceSettings">
+                                <TextBlock Text="정상 기준 이미지" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel>
+                                    <Button Style="{StaticResource Pick}" Tag="ReferencePath" Click="BrowseFile"/>
+                                    <TextBox x:Name="ReferencePath" Style="{StaticResource Entry}" Tag="같은 위치의 정상 이미지 (선택)"
+                                             AutomationProperties.Name="VLM 정상 기준 이미지"/>
+                                </DockPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="Explain" Content="한 장 검사에 관찰 설명 추가" Margin="0,14,0,0"/>
+                            <Expander x:Name="Folders" Header="데이터 및 저장 폴더" Margin="0,15,0,0" HorizontalContentAlignment="Stretch">
+                                <StackPanel>
+                                    <TextBlock Text="데이터 폴더" Style="{StaticResource FieldLabel}"/>
+                                    <DockPanel>
+                                        <Button Style="{StaticResource Pick}" Tag="DataPath" Click="BrowseFolder"/>
+                                        <TextBox x:Name="DataPath" Style="{StaticResource Entry}" Tag="train, val, test가 있는 폴더" AutomationProperties.Name="VLM 데이터 폴더"/>
+                                    </DockPanel>
+                                    <TextBlock Text="결과 저장 폴더" Style="{StaticResource FieldLabel}"/>
+                                    <DockPanel>
+                                        <Button Style="{StaticResource Pick}" Tag="OutputPath" Click="BrowseFolder"/>
+                                        <TextBox x:Name="OutputPath" Style="{StaticResource Entry}" Tag="저장할 폴더 선택" AutomationProperties.Name="VLM 결과 저장 폴더"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Expander>
+                            <Expander x:Name="WeightsSettings" Header="로컬 원본 가중치" Margin="0,12,0,4" HorizontalContentAlignment="Stretch">
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button Style="{StaticResource Pick}" Tag="BasePath" Click="BrowseFolder"/>
+                                    <TextBox x:Name="BasePath" Style="{StaticResource Entry}" Tag="기본 모델 경로 사용" AutomationProperties.Name="VLM 로컬 원본 가중치 폴더"/>
+                                </DockPanel>
+                            </Expander>
+                            <StackPanel x:Name="SetupSettings">
+                                <TextBlock Text="실행 환경 준비" Style="{StaticResource SectionTitle}" Margin="0,12,0,8"/>
+                                <TextBlock Text="학습과 검사에는 Windows x64와 NVIDIA CUDA GPU가 필요합니다."/>
+                                <TextBlock Text="설치용 Python 3.11 x64" Style="{StaticResource FieldLabel}" Margin="0,18,0,5"/>
+                                <DockPanel>
+                                    <Button Style="{StaticResource Pick}" Tag="SetupPython" Click="BrowseFile"/>
+                                    <TextBox x:Name="SetupPython" Style="{StaticResource Entry}" Tag="자동으로 찾기" AutomationProperties.Name="VLM 설치용 Python 파일 경로"/>
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0" Text="패키지를 설치하려면 다운로드를 허용한 뒤 ‘VLM 환경 준비’를 누르세요."/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="2.5*" MinHeight="222"/>
+                    <RowDefinition Height="12"/>
+                    <RowDefinition Height="*" MinHeight="136" MaxHeight="320"/>
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource Panel}" Padding="12,10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel x:Name="ImagePicker" Margin="0,0,0,9">
+                            <TextBlock Text="검사 이미지" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="이미지 열기" Tag="ImagePath" Click="BrowseFile"/>
+                            <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Style="{StaticResource Hint}" Margin="10,0"/>
+                            <TextBox x:Name="ImagePath" Style="{StaticResource Entry}" Tag="이미지 경로 입력" LostFocus="ImagePathChanged"
+                                     TextChanged="ImageEdited" KeyDown="ImageKeyDown" AutomationProperties.Name="VLM 검사 이미지"/>
                         </DockPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <TextBlock Text="llama-server 실행 파일" VerticalAlignment="Center" Width="175" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="Binary" Click="BrowseFile" Margin="5,0,0,0" />
-                            <TextBox x:Name="Binary" AutomationProperties.Name="llama-server 실행 파일" />
+                        <Border Grid.Row="1" Background="#191E33" CornerRadius="6" Padding="4" AllowDrop="True"
+                                PreviewDragOver="ImageDragOver" Drop="DropImage">
+                            <Grid x:Name="ImageFrame" ClipToBounds="True" SizeChanged="ImageFrameResized">
+                                <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="검사 이미지 미리보기"/>
+                                <Canvas x:Name="RoiCanvas" Background="Transparent" MouseLeftButtonDown="StartRoi"
+                                        MouseMove="MoveRoi" MouseLeftButtonUp="FinishRoi" LostMouseCapture="LoseRoi"
+                                        AutomationProperties.Name="검사 영역 그리기" Cursor="Cross">
+                                    <Rectangle x:Name="Box" Stroke="#B1BDFF" StrokeThickness="2" Fill="#304F46D9" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                </Canvas>
+                                <StackPanel x:Name="EmptyImage" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                    <Path HorizontalAlignment="Center" Stroke="#A5ADFF" StrokeThickness="1.7" StrokeLineJoin="Round"
+                                          Data="M1 8 V1 H9 M31 1 H39 V8 M39 22 V29 H31 M9 29 H1 V22 M7 7 H33 V23 H7 Z M7 21 L14 14 L19 19 L25 12 L33 20"/>
+                                    <TextBlock x:Name="ImageHint" Foreground="#E0E3FF" Margin="0,12,0,0" Text="‘이미지 열기’를 누르거나 여기에 이미지 한 장을 놓으세요."/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <DockPanel x:Name="RoiEditor" Grid.Row="2" Margin="0,9,0,0">
+                            <TextBlock Text="검사 영역" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBox x:Name="Roi" TextChanged="RoiChanged" Style="{StaticResource Entry}" Tag="전체 이미지" Width="165"
+                                     ToolTip="원본 픽셀 좌표 (x1, y1, x2, y2)" AutomationProperties.Name="VLM 원본 픽셀 검사 영역"/>
+                            <Button Content="전체" Click="ClearRoi" ToolTip="지정한 영역을 지우고 전체 이미지 검사" Margin="6,0,10,0"/>
+                            <TextBlock x:Name="RegionHint" Text="이미지에서 드래그해 영역을 지정하세요." Style="{StaticResource Hint}"
+                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                         </DockPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <TextBlock Text="로컬 GGUF 폴더" VerticalAlignment="Center" Width="175" />
-                            <Button DockPanel.Dock="Right" Content="선택" Tag="Weights" Click="BrowseFolder" Margin="5,0,0,0" />
-                            <TextBox x:Name="Weights" AutomationProperties.Name="VLM 로컬 GGUF 폴더" />
-                        </DockPanel>
-                        <DockPanel Margin="0,6,0,0">
-                            <TextBlock Text="정상 클래스 (미검·과검 집계)" Width="175" VerticalAlignment="Center" />
-                            <TextBox x:Name="NormalClass" AutomationProperties.Name="VLM 정상 클래스" />
-                        </DockPanel>
-                        <Button Content="Instruct · Reasoning · Inkling 비교" Tag="compare" Click="Run"
-                                HorizontalAlignment="Left" Margin="0,5,0,6" />
-                        <DataGrid x:Name="ComparisonRows" AutoGenerateColumns="False" IsReadOnly="True"
-                                  CanUserAddRows="False" RowBackground="White" AlternatingRowBackground="White"
-                                  MaxHeight="155" AutomationProperties.AutomationId="VlmComparisonResults">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="모델" Binding="{Binding Name}" Width="2*" />
-                                <DataGridTextColumn Header="정답/평가" Binding="{Binding Accuracy}" Width="*" />
-                                <DataGridTextColumn Header="미검" Binding="{Binding Missed}" Width="Auto" />
-                                <DataGridTextColumn Header="과검" Binding="{Binding FalseReject}" Width="Auto" />
-                                <DataGridTextColumn Header="보류" Binding="{Binding Abstain}" Width="Auto" />
-                                <DataGridTextColumn Header="p50 ms" Binding="{Binding P50}" Width="Auto" />
-                                <DataGridTextColumn Header="p95 ms" Binding="{Binding P95}" Width="Auto" />
-                                <DataGridTextColumn Header="상태" Binding="{Binding Status}" Width="*" />
-                            </DataGrid.Columns>
-                        </DataGrid>
-                    </StackPanel>
-                </Expander>
-                <TextBox x:Name="Log" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" Height="128" Margin="0,12,0,0"
-                         AutomationProperties.AutomationId="VlmWorkLog" />
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+                    </Grid>
+                </Border>
+                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows"
+                              AutomationProperties.Name="검사 결과 높이 조절">
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Grid Background="Transparent">
+                                <Border Width="38" Height="3" CornerRadius="2" Background="#BDC2D9"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
+                <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="0">
+                    <Grid>
+                        <TabControl x:Name="Results" Style="{StaticResource ReportTabs}" FontSize="13" AutomationProperties.Name="VLM 결과">
+                            <TabItem x:Name="ResultTab" Header="검사 결과">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <DockPanel VerticalAlignment="Center">
+                                        <Border Width="44" Height="44" CornerRadius="10" Background="{StaticResource Tint}" Margin="0,0,14,0">
+                                            <Path Stroke="{StaticResource Accent}" StrokeThickness="1.7" HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" StrokeLineJoin="Round" Data="M1 1 H23 V16 H11 L5 21 V16 H1 Z M6 6 H18 M6 11 H13"/>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock x:Name="Prediction" Text="검사할 이미지를 선택하세요." Style="{StaticResource SectionTitle}"
+                                                       Margin="0,0,0,5" AutomationProperties.LiveSetting="Polite"/>
+                                            <TextBlock x:Name="Observation" Style="{StaticResource Hint}" Text="검사를 마치면 예측 클래스와 선택한 관찰 설명이 표시됩니다."/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <TabItem x:Name="SampleTab" Header="영역 저장">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="SampleEditor">
+                                        <DockPanel>
+                                            <ComboBox x:Name="Split" Width="85" SelectedIndex="0" AutomationProperties.Name="VLM 데이터 분할">
+                                                <ComboBoxItem Content="train"/><ComboBoxItem Content="val"/><ComboBoxItem Content="test"/>
+                                            </ComboBox>
+                                            <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="확인한 영역 저장" Click="SaveSample" Style="{StaticResource SecondaryButton}"
+                                                    Margin="8,0,0,0" IsEnabled="{Binding CanEdit}"/>
+                                            <TextBox x:Name="Label" Style="{StaticResource Entry}" Tag="확인한 클래스 이름 입력" Margin="8,0,0,0" AutomationProperties.Name="VLM 확인된 클래스"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Text, ElementName=DataPath, StringFormat='저장 위치  {0}'}" Style="{StaticResource Hint}" Margin="0,7,0,0"
+                                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Text, ElementName=DataPath}"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </TabItem>
+                            <TabItem x:Name="ComparisonTab" Header="비교표">
+                                <Grid>
+                                    <DataGrid x:Name="ComparisonRows" AutoGenerateColumns="False" IsReadOnly="True"
+                                              CanUserAddRows="False" HeadersVisibility="Column" RowBackground="White" AlternatingRowBackground="White"
+                                              AutomationProperties.AutomationId="VlmComparisonResults">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="모델" Binding="{Binding Name}" Width="2*" MinWidth="165"/>
+                                            <DataGridTextColumn Header="정답/평가" Binding="{Binding Accuracy}" Width="*" MinWidth="80"/>
+                                            <DataGridTextColumn Header="미검" Binding="{Binding Missed}" Width="Auto"/>
+                                            <DataGridTextColumn Header="과검" Binding="{Binding FalseReject}" Width="Auto"/>
+                                            <DataGridTextColumn Header="보류" Binding="{Binding Abstain}" Width="Auto"/>
+                                            <DataGridTextColumn Header="p50 ms" Binding="{Binding P50}" Width="Auto"/>
+                                            <DataGridTextColumn Header="p95 ms" Binding="{Binding P95}" Width="Auto"/>
+                                            <DataGridTextColumn Header="상태" Binding="{Binding Status}" Width="*" MinWidth="80"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock Text="세 모델 비교를 실행하면 정확도와 응답 시간이 표시됩니다." HorizontalAlignment="Center" Margin="0,31,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasItems, ElementName=ComparisonRows}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </TabItem>
+                            <TabItem x:Name="LogTab" Header="작업 로그">
+                                <Grid>
+                                    <TextBox x:Name="Log" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True" VerticalContentAlignment="Top"
+                                             VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="VlmWorkLog"/>
+                                    <TextBlock Text="작업을 시작하면 실행 기록이 표시됩니다." IsHitTestVisible="False" Margin="12,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=Log}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </TabItem>
+                        </TabControl>
+                        <Button x:Name="OpenResultButton" Content="결과 폴더 열기" Click="OpenResult" IsEnabled="False"
+                                VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,5,10,0" FontSize="13" MinHeight="28" Padding="7,3"
+                                Visibility="{Binding IsEnabled, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhen}}"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </ScrollViewer>
 </UserControl>

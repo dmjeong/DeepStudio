@@ -78,6 +78,7 @@ public partial class ApplicationHost : Application
             Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
             DatasetPage.VerifyShortcutConfiguration();
+            BrushPreviewView.VerifyFootprints();
             await window.CaptureSmokePageAsync(SmokePage.Dataset);
             WriteSmokeLog("WPF mask editor: original-size paint, erase, undo/redo, draft restore and exact canonical reopen");
             await window.VerifyTrainingFormAsync();
@@ -177,6 +178,7 @@ public partial class ApplicationHost : Application
                     paths = new[] { Path.Combine(data, "images", "val", "0.png") },
                 });
                 await window.VerifyDatasetBoxesAsync();
+                await window.CaptureSmokePageAsync(SmokePage.Dataset, task == "detect" ? "09-detection.png" : "10-obb.png");
             }
             WriteSmokeLog("WPF detection/OBB boxes: import, draw, undo/redo, exact save and reopen");
 

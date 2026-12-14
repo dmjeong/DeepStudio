@@ -4,11 +4,26 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 namespace DeepStudio.App;
+
+public sealed class VlmPathCaption : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not string path || !Path.IsPathFullyQualified(path))
+            return value;
+        var leaf = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        return leaf.Length == 0 ? path : leaf;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
 
 public partial class VlmPage : UserControl
 {
@@ -22,6 +37,7 @@ public partial class VlmPage : UserControl
     private string? knownProject;
     private bool loading;
     private bool running;
+    private bool receivedPrediction;
     private string currentPath = "";
     private string resultFolder = "";
     private int imageWidth;
@@ -33,6 +49,55 @@ public partial class VlmPage : UserControl
     public VlmPage()
     {
         InitializeComponent();
+        Modes.SelectedItem = InspectMode;
+        ResetPreview();
+    }
+
+    private void SelectSetup(object sender, RoutedEventArgs e) => Modes.SelectedItem = SetupMode;
+
+    private void ModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Results is null)
+            return;
+        if (Modes.SelectedItem is null)
+        {
+            // Ctrl-click can deselect the current item in a single-select ListBox.
+            Modes.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : InspectMode;
+            return;
+        }
+        static Visibility Show(bool active) => active ? Visibility.Visible : Visibility.Collapsed;
+        bool inspect = InspectMode.IsSelected, train = TrainMode.IsSelected;
+        ReviewStart.Visibility = Explain.Visibility = Show(inspect);
+        TrainActions.Visibility = EpochPanel.Visibility = Show(train);
+        CompareStart.Visibility = ComparisonSettings.Visibility = Show(CompareMode.IsSelected);
+        SetupStart.Visibility = SetupSettings.Visibility = Show(SetupMode.IsSelected);
+        ModelSettings.Visibility = WeightsSettings.Visibility = Show(inspect || train);
+        Folders.Visibility = Show(!SetupMode.IsSelected);
+        Folders.IsExpanded = train || CompareMode.IsSelected;
+        ClassTitle.Text = train ? "시험 클래스" : "검사 클래스";
+        UpdateAdapterFields();
+        SettingsScroll.ScrollToHome();
+        Results.SelectedItem = inspect ? ResultTab : CompareMode.IsSelected ? ComparisonTab : LogTab;
+    }
+
+    private void AdapterChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateAdapterFields();
+        ResetPrediction();
+    }
+
+    private void UpdateAdapterFields()
+    {
+        bool adapter = !string.IsNullOrWhiteSpace(AdapterPath.Text);
+        AdapterHint.Visibility = adapter ? Visibility.Visible : Visibility.Collapsed;
+        // Training always uses the original weights. A trained adapter supplies
+        // its own vocabulary, reference and budget during inference only.
+        bool usePreset = InspectMode.IsSelected && adapter;
+        ClassSettings.Visibility = SetupMode.IsSelected || usePreset ? Visibility.Collapsed : Visibility.Visible;
+        ReferenceSettings.Visibility = ClassSettings.Visibility;
+        Budget.IsEnabled = !usePreset;
+        if (TrainMode.IsSelected && adapter)
+            ClassSettings.Visibility = Visibility.Collapsed;
     }
 
     internal void Attach(Workspace context) => workspace = context;
@@ -53,20 +118,25 @@ public partial class VlmPage : UserControl
             Classes.Text = string.Join(", ", result.GetProperty("classes").EnumerateArray().Select(item => item.GetString()));
             Binary.Text = Field(result, "llama_server");
             ImagePath.Clear();
+            ResetPreview();
             BasePath.Clear();
             ReferencePath.Clear();
-            Roi.Clear();
-            currentPath = "";
-            Preview.Source = null;
+            Label.Clear();
+            NormalClass.Clear();
+            Modes.SelectedItem = InspectMode;
+            Results.SelectedItem = ResultTab;
+            SetResult("");
+            Log.Clear();
+            ComparisonRows.ItemsSource = null;
             var models = result.GetProperty("models").EnumerateArray().Select(item => new VlmModel(
                 Field(item, "id"), Field(item, "title"), Field(item, "architecture"), Field(item, "repository"),
                 item.GetProperty("default_budget").GetInt32(), item.GetProperty("budgets").EnumerateArray()
                     .Select(value => value.GetInt32()).ToArray(), Field(item, "adapter"))).ToArray();
             Model.ItemsSource = models;
             Model.SelectedItem = models.FirstOrDefault(item => item.Id == Field(result, "default_model"));
-            Message.Text = result.GetProperty("runtime_present").GetBoolean()
-                ? "VLM 실행 파일을 찾았습니다."
-                : "학습과 검사는 Windows NVIDIA 환경을 준비한 뒤 실행할 수 있습니다.";
+            RuntimeState.Content = result.GetProperty("runtime_present").GetBoolean()
+                ? "실행 파일 확인됨" : "환경 준비 필요";
+            Message.Text = "";
             knownProject = location;
         }
         catch (Exception error)
@@ -88,7 +158,8 @@ public partial class VlmPage : UserControl
         Budget.SelectedItem = ((BudgetOption[])Budget.ItemsSource).FirstOrDefault(item => item.Value == model.DefaultBudget);
         AdapterPath.Text = model.Adapter;
         BasePath.Clear();
-        BasePath.ToolTip = model.Repository;
+        BasePath.Tag = model.Repository;
+        ResetPrediction();
     }
 
     private void BrowseFolder(object sender, RoutedEventArgs e)
@@ -122,6 +193,62 @@ public partial class VlmPage : UserControl
 
     private async void ImagePathChanged(object sender, RoutedEventArgs e) => await LoadPreviewAsync();
 
+    private async void ImageKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        e.Handled = true;
+        await LoadPreviewAsync();
+    }
+
+    private static string? DroppedFile(DragEventArgs e) =>
+        e.Data.GetData(DataFormats.FileDrop) is string[] { Length: 1 } paths ? paths[0] : null;
+
+    private void ImageDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = !running && !loading && DroppedFile(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void DropImage(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (loading || running || DroppedFile(e) is not string path)
+            return;
+        ImagePath.Text = path;
+        await LoadPreviewAsync();
+    }
+
+    private void ImageEdited(object sender, TextChangedEventArgs e)
+    {
+        if (ImagePath.Text.Trim() == currentPath && currentPath.Length > 0)
+            return;
+        ResetPreview();
+        Message.Text = "";
+    }
+
+    private void ResetPreview()
+    {
+        ++previewRequest;
+        currentPath = "";
+        Preview.Source = null;
+        imageWidth = imageHeight = 0;
+        Dimensions.Text = "";
+        ImageHint.Text = "‘이미지 열기’를 누르거나 여기에 이미지 한 장을 놓으세요.";
+        EmptyImage.Visibility = Visibility.Visible;
+        SampleEditor.IsEnabled = false;
+        Roi.Clear();
+        ResetPrediction();
+    }
+
+    private void ResetPrediction()
+    {
+        Prediction.Text = Preview.Source is null ? "검사할 이미지를 선택하세요." : "검사 대기 중";
+        Observation.Text = Preview.Source is null
+            ? "검사를 마치면 예측 클래스와 선택한 관찰 설명이 표시됩니다."
+            : "‘한 장 검사’를 누르면 선택한 영역의 클래스를 예측합니다.";
+    }
+
     private async Task LoadPreviewAsync()
     {
         if (workspace?.Connected != true || running)
@@ -130,10 +257,11 @@ public partial class VlmPage : UserControl
         if (path == currentPath || path.Length == 0)
             return;
         int request = ++previewRequest;
+        ImageHint.Text = "이미지를 불러오는 중입니다.";
         try
         {
             var reply = await workspace.RequestAsync("vlm_preview", new { image = path });
-            if (request != previewRequest)
+            if (request != previewRequest || path != ImagePath.Text.Trim())
                 return;
             using var bytes = new MemoryStream(Convert.FromBase64String(Field(reply, "preview_base64")));
             var bitmap = new BitmapImage();
@@ -146,18 +274,20 @@ public partial class VlmPage : UserControl
             imageWidth = reply.GetProperty("width").GetInt32();
             imageHeight = reply.GetProperty("height").GetInt32();
             currentPath = path;
+            Dimensions.Text = $"{imageWidth} × {imageHeight} px";
+            EmptyImage.Visibility = Visibility.Collapsed;
+            SampleEditor.IsEnabled = true;
+            Message.Text = "";
             Roi.Clear();
             DrawRoi();
+            ResetPrediction();
         }
         catch (Exception error)
         {
             if (request != previewRequest)
                 return;
-            currentPath = "";
-            Preview.Source = null;
-            imageWidth = imageHeight = 0;
-            Roi.Clear();
-            DrawRoi();
+            ResetPreview();
+            ImageHint.Text = "이미지를 열 수 없습니다. 경로와 파일 형식을 확인하세요.";
             Message.Text = error.Message;
         }
     }
@@ -217,12 +347,16 @@ public partial class VlmPage : UserControl
     }
 
     private void ImageFrameResized(object sender, SizeChangedEventArgs e) => DrawRoi();
-    private void RoiChanged(object sender, TextChangedEventArgs e) => DrawRoi();
+    private void RoiChanged(object sender, TextChangedEventArgs e)
+    {
+        DrawRoi();
+        ResetPrediction();
+    }
     private void ClearRoi(object sender, RoutedEventArgs e) => Roi.Clear();
 
     private void DrawRoi()
     {
-        if (Box is null)
+        if (Box is null || RegionHint is null)
             return;
         Rect bounds = DisplayBounds();
         Rect area = Rect.Empty;
@@ -230,6 +364,14 @@ public partial class VlmPage : UserControl
             area = new(start, end);
         else if (TryRoi(out var coords) && coords is { Length: 4 })
             area = new(new Point(coords[0], coords[1]), new Point(coords[2], coords[3]));
+        RegionHint.Text = area.IsEmpty
+            ? string.IsNullOrWhiteSpace(Roi.Text) ? "이미지에서 드래그해 영역을 지정하세요." : "x1, y1, x2, y2 좌표를 확인하세요."
+            : $"{Math.Ceiling(area.Right) - Math.Floor(area.Left)} × {Math.Ceiling(area.Bottom) - Math.Floor(area.Top)} px";
+        if (!area.IsEmpty && imageWidth > 0 && (area.Right > imageWidth || area.Bottom > imageHeight))
+        {
+            RegionHint.Text = "이미지 범위를 벗어났습니다.";
+            area = Rect.Empty;
+        }
         if (bounds.IsEmpty || area.IsEmpty || area.Width <= 0 || area.Height <= 0)
         {
             Box.Visibility = Visibility.Collapsed;
@@ -269,17 +411,36 @@ public partial class VlmPage : UserControl
             return;
         try
         {
+            if (Preview.Source is null || currentPath != ImagePath.Text.Trim())
+                throw new InvalidOperationException("먼저 저장할 이미지를 여세요.");
+            if (string.IsNullOrWhiteSpace(Label.Text))
+                throw new InvalidOperationException("확인한 클래스 이름을 입력하세요.");
+            SampleEditor.IsEnabled = false;
             var reply = await workspace.RequestAsync("vlm_save_sample", new
             {
                 data = DataPath.Text.Trim(), image = ImagePath.Text.Trim(), label = Label.Text.Trim(),
                 split = (Split.SelectedItem as ComboBoxItem)?.Content?.ToString(), roi = Coordinates(),
             });
             AddLog("데이터 저장 · " + Field(reply, "path"));
+            Message.Text = "확인한 영역을 데이터 폴더에 저장했습니다.";
         }
         catch (Exception error)
         {
             Message.Text = error.Message;
         }
+        finally
+        {
+            SampleEditor.IsEnabled = !running && Preview.Source is not null;
+        }
+    }
+
+    private void SetRunning(bool active)
+    {
+        running = active;
+        PathsPanel.IsEnabled = Modes.IsEnabled = Downloads.IsEnabled = RuntimeState.IsEnabled = !active;
+        ImagePicker.IsEnabled = RoiEditor.IsEnabled = !active;
+        SampleEditor.IsEnabled = !active && Preview.Source is not null;
+        StopButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void Run(object sender, RoutedEventArgs e)
@@ -291,43 +452,67 @@ public partial class VlmPage : UserControl
             if (action is not ("setup" or "compare") && Model.SelectedItem is not VlmModel)
                 throw new InvalidOperationException("VLM 모델을 선택하세요.");
             var model = Model.SelectedItem as VlmModel;
-            if (!int.TryParse(Epochs.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int epochs))
-                throw new InvalidOperationException("학습 에폭을 정수로 입력하세요.");
+            int epochs = 3;
+            if (action == "train" && (!int.TryParse(Epochs.Text, NumberStyles.None, CultureInfo.InvariantCulture, out epochs)
+                || epochs is < 1 or > 200))
+                throw new InvalidOperationException("학습 에폭을 1~200 사이의 정수로 입력하세요.");
+            if (action == "review" && (Preview.Source is null || currentPath != ImagePath.Text.Trim()))
+                throw new InvalidOperationException("미리보기에 검사할 이미지를 불러오세요.");
+            var region = action is "review" or "compare" ? Coordinates() : null;
+            if (action == "review" && region is not null && (region[2] > imageWidth || region[3] > imageHeight))
+                throw new InvalidOperationException("검사 영역을 이미지 안에 지정하세요.");
             var request = new
             {
                 kind = "vlm_job", action, model = model?.Id, project_path = workspace.ProjectPath,
                 data = DataPath.Text.Trim(), output = OutputPath.Text.Trim(), @base = BasePath.Text.Trim(),
                 adapter = AdapterPath.Text.Trim(), reference = ReferencePath.Text.Trim(), image = ImagePath.Text.Trim(),
-                roi = action is "review" or "compare" ? Coordinates() : null,
+                roi = region,
                 classes = Classes.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
                 epochs, bits = Bits.SelectedIndex == 0 ? 4 : 8, budget = (Budget.SelectedItem as BudgetOption)?.Value,
                 explain = Explain.IsChecked == true, allow_download = Downloads.IsChecked == true,
                 setup_python = SetupPython.Text.Trim(), binary = Binary.Text.Trim(), weights = Weights.Text.Trim(),
                 normal = NormalClass.Text.Trim(),
             };
-            running = true;
-            PathsPanel.IsEnabled = false;
-            OpenResultButton.IsEnabled = false;
-            resultFolder = "";
+            SetRunning(true);
+            SetResult("");
             Log.Clear();
-            ComparisonRows.ItemsSource = null;
-            Message.Text = "VLM 실행 중";
+            if (action == "compare")
+                ComparisonRows.ItemsSource = null;
+            Results.SelectedItem = action == "review" ? ResultTab : LogTab;
+            if (action == "review")
+            {
+                receivedPrediction = false;
+                Prediction.Text = "이미지 검사 중";
+                Observation.Text = "진행 상황은 작업 로그에서 확인할 수 있습니다.";
+            }
+            Message.Text = $"{((Button)sender).Content} 실행 중";
             var result = await workspace.RunWorkspaceJobAsync(request, "VLM 작업 중", ReadEvent);
             SetResult(Field(result.Output, "result_path"));
             if (action == "train" && Directory.Exists(resultFolder))
                 AdapterPath.Text = resultFolder;
+            if (action == "setup")
+                RuntimeState.Content = "환경 준비 완료";
             if (result.Output.TryGetProperty("report", out var report))
                 ShowComparison(report);
+            if (action == "review" && !receivedPrediction)
+            {
+                Prediction.Text = "검사 완료";
+                Observation.Text = "작업 로그에서 결과를 확인하세요.";
+            }
             Message.Text = "VLM 작업 완료";
         }
         catch (Exception error)
         {
+            if (running && action == "review")
+            {
+                Prediction.Text = "검사를 마치지 못했습니다.";
+                Observation.Text = error.Message;
+            }
             Message.Text = error.Message;
         }
         finally
         {
-            running = false;
-            PathsPanel.IsEnabled = true;
+            SetRunning(false);
         }
     }
 
@@ -339,7 +524,10 @@ public partial class VlmPage : UserControl
         switch (Field(item, "event"))
         {
             case "log_message":
-                AddLog(args[0].GetString() ?? "");
+                string line = args[0].GetString() ?? "";
+                AddLog(line);
+                if (InspectMode.IsSelected)
+                    DisplayPrediction(line);
                 break;
             case "vlm_comparison":
                 ShowComparison(args[0]);
@@ -347,8 +535,24 @@ public partial class VlmPage : UserControl
         }
     }
 
+    // The review worker emits its prediction and optional explanation as log
+    // events only. Preserve the full stream in Log, including unknown lines.
+    private void DisplayPrediction(string line)
+    {
+        const string prediction = "예측 클래스: ", explanation = "모델의 관찰 설명: ";
+        if (line.StartsWith(prediction, StringComparison.Ordinal))
+        {
+            receivedPrediction = true;
+            Prediction.Text = "예측 클래스  ·  " + line[prediction.Length..];
+            Observation.Text = $"{Model.Text}  ·  {Path.GetFileName(currentPath)}";
+        }
+        else if (line.StartsWith(explanation, StringComparison.Ordinal))
+            Observation.Text = line[explanation.Length..];
+    }
+
     private void ShowComparison(JsonElement report)
     {
+        Results.SelectedItem = ComparisonTab;
         ComparisonRows.ItemsSource = report.GetProperty("models").EnumerateObject().Select(item =>
         {
             var row = item.Value;
