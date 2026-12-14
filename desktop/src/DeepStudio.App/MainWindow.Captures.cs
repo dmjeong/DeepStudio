@@ -56,7 +56,7 @@ public partial class MainWindow
         // Other pages have already been populated by the E2E assertions. Do not start another
         // asynchronous refresh from SelectionChanged while capturing or restoring the selection.
         if (page == SmokePage.Generation)
-            await Generation.ActivateAsync();
+            await Generation.GenerateSmokeSamplesAsync();
         int previous = Navigation.SelectedIndex;
         capturingSmokePage = true;
         try
@@ -93,7 +93,7 @@ public partial class MainWindow
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
-            if (page is SmokePage.Training or SmokePage.Inference or SmokePage.Vlm)
+            if (page is SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm)
             {
                 try
                 {
@@ -107,12 +107,23 @@ public partial class MainWindow
             {
                 CheckNavigation(root);
                 if (page == SmokePage.Training)
+                {
                     CheckVisible(Dashboard.BestMetricCards, TrainPage);
+                    if (DeviceInput.SelectedValue as string != "cpu" || AmpInput.IsVisible)
+                        throw new InvalidDataException("CUDA AMP must not be offered in CPU training mode.");
+                }
                 if (page == SmokePage.Inference)
                 {
                     CheckVisible(Review.Original, Review);
                     CheckVisible(Review.Result, Review);
                     CheckVisible(Review.NextPageButton, Review);
+                }
+                if (page == SmokePage.Generation)
+                {
+                    CheckVisible(Generation.GeneratePreview, Generation);
+                    CheckVisible(Generation.Original, Generation);
+                    CheckVisible(Generation.Preview, Generation);
+                    CheckVisible(Generation.Mask, Generation);
                 }
                 if (page == SmokePage.Vlm)
                     CheckVisible(VlmReview.Preview, VlmReview);
@@ -164,5 +175,24 @@ public partial class DatasetPage
             MainWindow.CheckVisible(MaskOverlay, Viewport);
         }
         finally { SetZoom(zoom); }
+    }
+}
+
+public partial class GenerationPage
+{
+    internal async Task GenerateSmokeSamplesAsync()
+    {
+        await ActivateAsync();
+        if (Rules.ItemsSource is not Rule[] rules || rules.Length != 1 || rules[0].Name != "crack")
+            throw new InvalidDataException($"Expected the synthetic segmentation fixture. {Note.Text}");
+        rules[0].Selected = true;
+        Rules.Items.Refresh();
+        SizeMin.Text = "15";
+        SizeMax.Text = "30";
+        StrengthMin.Text = "65";
+        StrengthMax.Text = "95";
+        await GenerateAsync();
+        if (Samples.Items.Count == 0 || Preview.Source is null || Original.Source is null || Mask.Source is null)
+            throw new InvalidDataException($"Missing generated sample or mask. {Note.Text}");
     }
 }

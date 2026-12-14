@@ -256,17 +256,21 @@
                                     <CheckBox x:Name="OriginalSize" Content="원본 크기 학습" Click="OriginalSizeChanged" Margin="0,0,12,0" />
                                     <CheckBox x:Name="PatchTraining" Content="패치 학습" Click="PatchTrainingChanged" />
                                 </WrapPanel>
-                                <WrapPanel x:Name="TrainingCropPanel" Margin="0,8,0,0" Visibility="Collapsed">
-                                    <CheckBox x:Name="TrainingCrop" Content="중앙 판정 영역 사용" VerticalAlignment="Center"
-                                              Click="TrainingCropChanged" Margin="0,0,12,0" />
-                                    <TextBlock Text="가로" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBox x:Name="TrainingCropWidth" Width="82" AutomationProperties.Name="학습 중앙 판정 영역 가로" />
-                                    <TextBlock Text="× 세로" VerticalAlignment="Center" Margin="6,0" />
-                                    <TextBox x:Name="TrainingCropHeight" Width="82" AutomationProperties.Name="학습 중앙 판정 영역 세로" />
-                                    <TextBlock Text="px" VerticalAlignment="Center" Margin="6,0,0,0" />
-                                </WrapPanel>
-                                <DockPanel x:Name="TeacherPanel" Visibility="Collapsed" Margin="0,8,0,0">
-                                    <Button DockPanel.Dock="Right" Content="교사 체크포인트" Click="ChooseTeacher" Margin="6,0,0,0" />
+                                <StackPanel x:Name="TrainingCropPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <CheckBox x:Name="TrainingCrop" Content="중앙 판정 영역 사용" Click="TrainingCropChanged" />
+                                    <Grid Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=TrainingCrop, Converter={StaticResource VisibleWhen}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="가로 (px)" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Grid.Column="1" x:Name="TrainingCropWidth" AutomationProperties.Name="학습 중앙 판정 영역 가로" />
+                                        <TextBlock Grid.Column="2" Text="세로 (px)" VerticalAlignment="Center" Margin="10,0,6,0" />
+                                        <TextBox Grid.Column="3" x:Name="TrainingCropHeight" AutomationProperties.Name="학습 중앙 판정 영역 세로" />
+                                    </Grid>
+                                </StackPanel>
+                                <DockPanel x:Name="TeacherPanel" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Top" Text="지식 증류 · 교사 모델 (선택)" Style="{StaticResource FieldLabel}" />
+                                    <Button DockPanel.Dock="Right" Content="파일 선택" Click="ChooseTeacher" Margin="6,0,0,0" />
                                     <TextBox x:Name="TeacherInput" AutomationProperties.Name="교사 체크포인트" />
                                 </DockPanel>
                                 <UniformGrid Columns="2">
@@ -296,7 +300,31 @@
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Text="혼합 정밀도" Style="{StaticResource FieldLabel}" />
-                                        <CheckBox x:Name="AmpInput" Content="CUDA AMP" IsChecked="True" Height="32" ToolTip="CUDA에서 혼합 정밀도 학습 사용" />
+                                        <Grid Height="32">
+                                            <CheckBox x:Name="AmpInput" Content="CUDA AMP" IsChecked="True" ToolTip="CUDA에서 혼합 정밀도 학습 사용">
+                                                <CheckBox.Style>
+                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedValue, ElementName=DeviceInput}" Value="cpu">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </CheckBox.Style>
+                                            </CheckBox>
+                                            <TextBlock Text="사용 안 함" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedValue, ElementName=DeviceInput}" Value="cpu">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
                                     </StackPanel>
                                 </UniformGrid>
                                 <Button Content="학습 상세 설정" Click="OpenRecipe" IsEnabled="{Binding CanTrain}" Margin="0,4,0,0" />
@@ -373,7 +401,7 @@
                     </Border>
                 </Grid>
             </Grid>
-            <Border x:Name="GenerationHost" Style="{StaticResource Panel}" Visibility="Collapsed">
+            <Border x:Name="GenerationHost" Visibility="Collapsed">
                 <local:GenerationPage x:Name="Generation" />
             </Border>
             <Border x:Name="ModelsPage" Style="{StaticResource Panel}" Visibility="Collapsed">

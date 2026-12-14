@@ -7,13 +7,13 @@
             <TextBlock x:Name="Message" Margin="0,0,0,10" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="ModelSettingsStatus" />
         </StackPanel>
-        <TabControl>
+        <TabControl Style="{StaticResource ReportTabs}">
             <TabItem Header="기본 모델과 추가 모델" AutomationProperties.AutomationId="ModelCatalogTab">
                 <DockPanel Margin="8">
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                         <TextBlock x:Name="ModelRootLabel" TextWrapping="Wrap" />
                         <WrapPanel Margin="0,6,0,0">
-                            <Button Content=".dvmodel 가져오기" Click="InstallPack" Margin="0,0,8,0"
+                            <Button Content=".dvmodel 가져오기" Style="{StaticResource SecondaryButton}" Click="InstallPack" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ImportDvModel" />
                             <Button Content="선택 팩 실행 및 관리" Click="ShowPackActions" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ManageSelectedDvModel" />

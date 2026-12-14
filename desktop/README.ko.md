@@ -1,4 +1,4 @@
-# DeepStudio WPF 1.1.1v
+# DeepStudio WPF 1.1.2v
 
 ## 버전 관리
 

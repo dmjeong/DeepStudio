@@ -73,14 +73,14 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1">
                         <TextBlock Text="검사 영역" Style="{StaticResource FieldLabel}" />
-                        <Grid x:Name="ImageFrame" Height="310" Background="#E7ECF0" ClipToBounds="True"
+                        <Grid x:Name="ImageFrame" Height="310" Background="#191E33" ClipToBounds="True"
                               SizeChanged="ImageFrameResized">
                             <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                             <Canvas x:Name="RoiCanvas" Background="Transparent" MouseLeftButtonDown="StartRoi"
                                     MouseMove="MoveRoi" MouseLeftButtonUp="FinishRoi" LostMouseCapture="LoseRoi"
                                     AutomationProperties.Name="검사 영역 그리기">
-                                <shapes:Rectangle x:Name="Box" Stroke="#00696E" StrokeThickness="2"
-                                                  Fill="#3000696E" Visibility="Collapsed" IsHitTestVisible="False" />
+                                <shapes:Rectangle x:Name="Box" Stroke="#A5ADFF" StrokeThickness="2"
+                                                  Fill="#304F46D9" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Canvas>
                         </Grid>
                         <WrapPanel Margin="0,6,0,0">
@@ -94,9 +94,9 @@
                 </Grid>
                 <WrapPanel Margin="0,10,0,0">
                     <Button Content="VLM 환경 준비" Tag="setup" Click="Run" Margin="0,0,8,0" />
-                    <Button Content="4비트 학습" Tag="train" Click="Run" Margin="0,0,8,0" />
+                    <Button Content="4비트 학습" Style="{StaticResource SecondaryButton}" Tag="train" Click="Run" Margin="0,0,8,0" />
                     <Button Content="시험 폴더 평가" Tag="test" Click="Run" Margin="0,0,8,0" />
-                    <Button Content="한 장 검사" Tag="review" Click="Run" Margin="0,0,8,0"
+                    <Button Content="한 장 검사" Style="{StaticResource PrimaryButton}" Tag="review" Click="Run" Margin="0,0,8,0"
                             AutomationProperties.AutomationId="VlmReviewStart" />
                     <Button Content="중단" Click="Cancel" Margin="0,0,8,0" />
                     <Button x:Name="OpenResultButton" Content="결과 폴더 열기" Click="OpenResult" IsEnabled="False" />

@@ -34,6 +34,7 @@ public partial class GenerationPage : UserControl
         if (workspace is null || currentProject == workspace.ProjectPath)
             return;
         currentProject = workspace.ProjectPath;
+        SourcePicker.Visibility = workspace.DatasetTask == "classify" ? Visibility.Visible : Visibility.Collapsed;
         Rules.ItemsSource = Batches.ItemsSource = Samples.ItemsSource = null;
         Original.Source = Preview.Source = Mask.Source = null;
         Note.Text = currentProject.Length == 0 ? "프로젝트를 먼저 여세요." : "";
@@ -71,13 +72,19 @@ public partial class GenerationPage : UserControl
             await SelectBatchAsync(batch);
     }
 
-    private async void Generate(object sender, RoutedEventArgs e)
+    private async void Generate(object sender, RoutedEventArgs e) => await GenerateAsync();
+
+    private async Task GenerateAsync()
     {
-        if (workspace is null || currentProject.Length == 0 || Rules.ItemsSource is not Rule[] rules) return;
+        if (workspace is null || currentProject.Length == 0 || Rules.ItemsSource is not Rule[] rules)
+        {
+            Note.Text = "프로젝트와 생성할 클래스를 먼저 확인하세요.";
+            return;
+        }
         try
         {
-            Rules.CommitEdit(DataGridEditingUnit.Cell, true);
-            Rules.CommitEdit(DataGridEditingUnit.Row, true);
+            if (!Rules.CommitEdit(DataGridEditingUnit.Cell, true) || !Rules.CommitEdit(DataGridEditingUnit.Row, true))
+                throw new ArgumentException("생성 수량을 1~100 사이의 정수로 입력하세요.");
             var selected = rules.Where(row => row.Selected).Select(row => new { class_id = row.Id, method = row.Method, count = row.Count }).ToArray();
             if (selected.Length == 0) throw new ArgumentException("생성할 클래스에 체크하세요.");
             var result = await workspace.RunWorkspaceJobAsync(new
@@ -134,7 +141,11 @@ public partial class GenerationPage : UserControl
 
     private async void Publish(object sender, RoutedEventArgs e)
     {
-        if (workspace is null || Batches.SelectedItem is not Batch batch || Samples.ItemsSource is not Sample[] samples) return;
+        if (workspace is null || Batches.SelectedItem is not Batch batch || Samples.ItemsSource is not Sample[] samples)
+        {
+            Note.Text = "먼저 불량을 생성하거나 생성 기록을 선택하세요.";
+            return;
+        }
         try
         {
             var approved = samples.Where(row => row.Approved).Select(row => row.Id).ToArray();
