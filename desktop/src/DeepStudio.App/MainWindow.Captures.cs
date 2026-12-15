@@ -74,6 +74,7 @@ public partial class MainWindow
                     throw new InvalidDataException($"Expected a {client} WPF client area, got {root.RenderSize}.");
             }
             ArrangeClient(size);
+            await Dispatcher.Yield(DispatcherPriority.ContextIdle);
 
             void Save()
             {
@@ -95,6 +96,7 @@ public partial class MainWindow
                 try
                 {
                     ArrangeClient(new Size(1024, 680));
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
                     CheckLayout();
                 }
                 finally { ArrangeClient(size); }
@@ -178,7 +180,8 @@ public partial class DatasetPage
         var center = Canvas.TranslatePoint(new(imageWidth / 2d, imageHeight / 2d), Viewport);
         if (Scale.ScaleX <= 1 || Math.Abs(center.X - Viewport.ActualWidth / 2) > 2 ||
             Math.Abs(center.Y - Viewport.ActualHeight / 2) > 2)
-            throw new InvalidDataException($"Small editor image did not auto-fit: {Scale.ScaleX}, center {center} in {Viewport.RenderSize}.");
+            throw new InvalidDataException($"Small editor image did not auto-fit: {Scale.ScaleX}, center {center} in {Viewport.RenderSize}, " +
+                $"viewport {Viewport.ViewportWidth}×{Viewport.ViewportHeight}, offset {Viewport.HorizontalOffset},{Viewport.VerticalOffset}.");
     }
 }
 

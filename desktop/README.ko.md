@@ -1,4 +1,4 @@
-# DeepStudio WPF 1.2.1v
+# DeepStudio WPF 1.2.2v
 
 ## 이미지 편집과 VLM 검사
 

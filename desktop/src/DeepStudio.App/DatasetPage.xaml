@@ -225,7 +225,7 @@
                         <TextBlock Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" Foreground="#AEB5DA" FontSize="36" HorizontalAlignment="Center"/>
                         <TextBlock x:Name="EmptyHint" Text="왼쪽 목록에서 이미지를 선택하세요." Foreground="#E0E2F6" Margin="0,14,0,0"/>
                     </StackPanel>
-                    <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                    <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
                                   PreviewMouseWheel="ZoomWithWheel" Focusable="False"
                                   PreviewMouseDown="BeginViewportPan" PreviewMouseMove="MoveViewportPan"
                                   PreviewMouseUp="EndViewportPan" LostMouseCapture="ViewportCaptureLost">

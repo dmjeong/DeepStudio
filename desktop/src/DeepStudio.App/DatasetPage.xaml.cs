@@ -713,8 +713,20 @@ public partial class DatasetPage : UserControl
 
     private void FitToViewport()
     {
-        fitMode = true;
+        SetFitMode(true);
         RefitIfNeeded();
+    }
+
+    private void SetFitMode(bool fit)
+    {
+        fitMode = fit;
+        // A resize can temporarily measure the old, larger image before SizeChanged
+        // recalculates its scale. Auto scrollbars would reserve space for that stale
+        // extent and move the origin during the next arrange pass.
+        var bars = fit ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        Viewport.HorizontalScrollBarVisibility = Viewport.VerticalScrollBarVisibility = bars;
+        if (fit) FitButton.Background = (Brush)FindResource("Accent");
+        else FitButton.ClearValue(BackgroundProperty);
     }
 
     private void RefitIfNeeded()
@@ -727,12 +739,10 @@ public partial class DatasetPage : UserControl
 
     private void SetZoom(double factor, bool fit = false)
     {
-        fitMode = fit;
+        if (fitMode != fit) SetFitMode(fit);
         Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, .0001, 16);
         BoxOverlay.DrawingScale = Scale.ScaleX;
         ZoomReadout.Text = $"{Scale.ScaleX * VisualTreeHelper.GetDpi(Canvas).DpiScaleX * 100:0.#}%";
-        if (fit) FitButton.Background = (Brush)FindResource("Accent");
-        else FitButton.ClearValue(BackgroundProperty);
         RefreshBrushPreview();
     }
 
