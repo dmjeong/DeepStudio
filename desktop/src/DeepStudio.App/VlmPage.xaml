@@ -90,7 +90,7 @@
                         <Button x:Name="RuntimeState" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
                                 Click="SelectSetup" Content="환경 확인 중" FontSize="12" Padding="9,3" MinHeight="26"
                                 ToolTip="Windows NVIDIA 환경 설정 열기"/>
-                        <TextBlock Text="VLM 불량 검토" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/>
+                        <TextBlock Text="VLM 불량 검사" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Border DockPanel.Dock="Top" Background="#F0F2FA" CornerRadius="7" Padding="3" Margin="0,0,0,6">
                         <ListBox x:Name="Modes" BorderThickness="0" Background="Transparent" FontSize="13"

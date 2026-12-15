@@ -287,24 +287,30 @@ public partial class TrainingHistoryWindow : Window
         Note.Text = "MLflow에 학습 기록을 동기화하고 있습니다.";
         try
         {
-            var state = await workspace.RequestAsync("mlflow_start", new { project_path = project });
-            var deadline = DateTime.UtcNow.AddSeconds(90);
-            while (Text(state, "status") == "starting" && DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(300, closed.Token);
-                state = await workspace.RequestAsync("mlflow_status");
-            }
-            if (Text(state, "status") != "ready")
-                throw new InvalidOperationException(Text(state, "error") is { Length: > 0 } error ? error : "MLflow 시작 시간을 초과했습니다.");
-            var url = new Uri(Text(state, "url"));
-            if (url.Scheme != Uri.UriSchemeHttp || url.Host != "127.0.0.1")
-                throw new InvalidDataException("MLflow 로컬 URL을 확인할 수 없습니다.");
-            Open(url.AbsoluteUri);
+            await LaunchTrackingAsync(workspace, project, closed.Token);
             Note.Text = "MLflow를 열었습니다.";
         }
         catch (OperationCanceledException) when (closed.IsCancellationRequested) { }
         catch (Exception error) { Note.Text = error.Message; }
         finally { Tracking.IsEnabled = true; }
+    }
+
+    internal static async Task LaunchTrackingAsync(Workspace workspace, string project, CancellationToken cancellation)
+    {
+        var state = await workspace.RequestAsync("mlflow_start", new { project_path = project });
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (Text(state, "status") == "starting" && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(300, cancellation);
+            state = await workspace.RequestAsync("mlflow_status");
+        }
+        if (Text(state, "status") != "ready")
+            throw new InvalidOperationException(Text(state, "error") is { Length: > 0 } error ? error : "MLflow 시작 시간을 초과했습니다.");
+        var url = new Uri(Text(state, "url"));
+        if (url.Scheme != Uri.UriSchemeHttp || url.Host != "127.0.0.1")
+            throw new InvalidDataException("MLflow 로컬 URL을 확인할 수 없습니다.");
+        cancellation.ThrowIfCancellationRequested();
+        Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
     }
 
     private void Open(string destination)

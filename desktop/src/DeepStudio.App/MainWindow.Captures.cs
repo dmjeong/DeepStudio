@@ -7,7 +7,7 @@ using System.Windows.Threading;
 
 namespace DeepStudio.App;
 
-internal enum SmokePage { Project, Dataset, Training, Inference, Export, Generation, Models, Vlm }
+internal enum SmokePage { Project, Dataset, Training, Inference, Export, Generation, Models, Vlm, Analysis }
 
 public partial class MainWindow
 {
@@ -91,7 +91,7 @@ public partial class MainWindow
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
-            if (page is SmokePage.Dataset or SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm)
+            if (page is SmokePage.Dataset or SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm or SmokePage.Analysis)
             {
                 try
                 {
@@ -105,6 +105,19 @@ public partial class MainWindow
             void CheckLayout()
             {
                 CheckNavigation(root);
+                if (page == SmokePage.Analysis)
+                {
+                    CheckVisible(Analysis.RunScroll, Analysis);
+                    CheckVisible(Analysis.Scoreboard, Analysis);
+                    CheckVisible(Analysis.SaveReport, Analysis);
+                    if (Analysis.Tabs.SelectedIndex == 0)
+                    {
+                        CheckVisible(Analysis.Chart, Analysis);
+                        if (Analysis.Chart.ActualHeight < 80 || Analysis.Chart.SeriesCount < 2)
+                            throw new InvalidDataException($"Missing or clipped model analysis curves: {Analysis.Chart.RenderSize}.");
+                    }
+                    else CheckVisible(Analysis.Tabs.SelectedIndex == 1 ? Analysis.Scores : Analysis.Settings, Analysis);
+                }
                 if (page == SmokePage.Dataset)
                     Dataset.CheckEditorLayout();
                 if (page == SmokePage.Training)
@@ -143,8 +156,8 @@ public partial class MainWindow
 
     private void CheckNavigation(FrameworkElement root)
     {
-        if (Navigation.Items.Count != 8)
-            throw new InvalidDataException("Expected all eight navigation items.");
+        if (Navigation.Items.Count != Enum.GetValues<SmokePage>().Length)
+            throw new InvalidDataException("Expected one navigation item per workspace page.");
         CheckVisible(LogToggle, root);
         CheckVisible(Navigation, root);
         foreach (ListBoxItem item in Navigation.Items)

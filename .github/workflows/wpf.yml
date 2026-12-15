@@ -66,6 +66,9 @@ jobs:
           tests/test_segmentation_inference_metrics.py::test_defect_review_skips_only_ambiguous_truth_in_the_same_folder
           tests/test_version_policy.py
           tests/test_training_advisor.py tests/test_wpf_training_analysis.py
+          tests/test_training_journal.py::test_run_job_reopen_and_export_after_job_cleanup
+          tests/test_mlflow_tracking.py::test_worker_records_before_finish_and_restores_old_project_runs
+          tests/test_mlflow_tracking.py::test_existing_journal_recovers_after_failed_mlflow_write
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build
       - name: Verify mask editing pixel geometry and undo

@@ -353,9 +353,11 @@ class StudioBridge:
         return {"path": path, "created": True}
 
     def training_history(self, data):
-        from .tracking import history, history_analysis
+        from .tracking import history, history_analysis, history_overview
 
         project = self._load_project(data.get("project_path"))
+        if data.get("overview") is True and "selected" not in data:
+            return history_overview(project)
         return history_analysis(project, data["selected"]) if "selected" in data else history(project)
 
     def training_history_csv(self, data):

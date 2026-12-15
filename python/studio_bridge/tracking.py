@@ -1,6 +1,7 @@
-"""Own the loopback MLflow viewer for one desktop connection."""
+"""Project-local training comparisons and loopback MLflow viewer."""
 
 from dataclasses import asdict
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from core.best_metrics import metric_label
+from core.best_metrics import best_epoch_metrics, metric_label, selection_value_for_display
+from core.metrics import TASK_METRIC_NAMES
 from core.project import ProjectManager
 from core.run_analysis import (
     best_results, epoch_series, evaluation_scope, export_epoch_csv,
@@ -20,6 +22,10 @@ from webapp.storage import read_json
 from webapp import ROOT
 
 
+HISTORY_LIMIT = 100
+COMPARISON_LIMIT = 6
+
+
 def _key(run):
     return run.config_snapshot.get("job_id") or "", run.run_id
 
@@ -27,7 +33,7 @@ def _key(run):
 def history(project):
     tracks, archives, issues = analysis_history(project)
     rows = []
-    for run in tracks[-100:][::-1]:
+    for run in tracks[-HISTORY_LIMIT:][::-1]:
         record = asdict(run)
         location = archives.get((run.config_snapshot.get("job_id"), run.run_id))
         csv = Path(run.checkpoint_path).parent / "best_result.csv" if run.checkpoint_path else None
@@ -37,9 +43,67 @@ def history(project):
     return {"runs": rows, "issues": issues}
 
 
+def _finite(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _seconds(run):
+    # Some built-in workers create the run record *after* training, so subtracting
+    # started_at from finished_at can report a misleading near-zero duration.
+    total = _finite(run.config_snapshot.get("best_selection", {}).get("total_seconds"))
+    if total is not None and total >= 0:
+        return total
+    history = run.metrics_history or {}
+    elapsed = history.get("elapsed_time_sec") or []
+    if (elapsed and len(elapsed) == len(history.get("epoch", elapsed))
+            and _finite(elapsed[-1]) is not None and elapsed[-1] >= 0):
+        return elapsed[-1]
+    times = history.get("epoch_time_sec") or []
+    if (times and len(times) == len(history.get("epoch", times))
+            and all(_finite(value) is not None and value >= 0 for value in times)):
+        return _finite(sum(times))
+    return None
+
+
+def _direction(name):
+    metric = name.rsplit("/", 1)[-1].lower()
+    if ("loss" in metric or "error" in metric or metric in ("fp", "fn", "detection_fp", "detection_fn")
+            or metric.endswith(("_sec", "_seconds", "_ms"))):
+        return "min"
+    return "max"
+
+
+def history_overview(project):
+    """List recent runs without copying entire epoch series, logs or training snapshots."""
+    tracks, _, issues = analysis_history(project)
+    rows, labels = [], {}
+    for run in reversed(tracks[-HISTORY_LIMIT:]):
+        metrics = best_epoch_metrics(run, project.task)
+        labels.update({key: metric_label(key, project.task) for key in metrics})
+        best = metrics.get(run.best_metric_name)
+        if (run.best_epoch > 0 and run.best_metric_name not in ("", "unavailable")
+                and run.best_metric_name not in metrics):
+            best = _finite(selection_value_for_display(run, project.task))
+        model = run_model_name(run)
+        if model == "모델 미기록":
+            model = run.config_snapshot.get("model_id") or model
+        rows.append({
+            "run_id": run.run_id, "job_id": _key(run)[0], "model_name": model,
+            "started_at": run.started_at, "status": run.status, "best_epoch": run.best_epoch,
+            "best_metric_name": run.best_metric_name, "best_metric": best, "metrics": metrics,
+            "seconds": _seconds(run), "scope": evaluation_scope(run, project.task),
+            # No split fingerprint in legacy runs. A folder name or project digest
+            # does not establish that the same images and labels were evaluated.
+            "dataset_key": None,
+        })
+    return {"runs": rows, "metric_labels": labels, "directions": {key: _direction(key) for key in labels},
+            "primary_metric": TASK_METRIC_NAMES.get(project.task, {}).get("primary", ""),
+            "total": len(tracks), "issues": issues}
+
+
 def history_analysis(project, selected):
-    if not isinstance(selected, list) or not 1 <= len(selected) <= 2:
-        raise ValueError("비교할 실행을 한 개 또는 두 개 선택하세요.")
+    if not isinstance(selected, list) or not 1 <= len(selected) <= COMPARISON_LIMIT:
+        raise ValueError(f"비교할 학습 기록을 1개에서 {COMPARISON_LIMIT}개까지 선택하세요.")
     tracks, archives, issues = analysis_history(project)
     by_key = {_key(run): run for run in tracks}
     runs = []
@@ -74,16 +138,20 @@ def history_analysis(project, selected):
     score_rows = []
     for key in sorted(set().union(*(value.keys() for value in scores))):
         values = [value.get(key) for value in scores]
-        delta = values[1] - values[0] if len(values) == 2 and all(type(value) in (int, float) for value in values) else None
-        score_rows.append({"label": result_label(key, project.task), "values": list(map(value_text, values)),
-                           "delta": value_text(delta)})
+        numbers = list(map(_finite, values))
+        baseline = numbers[0]
+        deltas = [_finite(value - baseline) if baseline is not None and value is not None else None
+                  for value in numbers]
+        score_rows.append({"label": result_label(key, project.task), "class_name": key[0], "metric": key[1],
+                           "values": list(map(value_text, values)), "numbers": numbers, "deltas": deltas,
+                           "delta": value_text(deltas[1] if len(deltas) > 1 else None)})
     setting_rows = []
     for key in sorted(set().union(*(value.keys() for value in settings))):
-        same = len(settings) == 2 and all(key in value for value in settings) and settings[0][key] == settings[1][key]
+        same = len(settings) > 1 and all(key in value and value[key] == settings[0].get(key) for value in settings)
         setting_rows.append({"label": key, "same": same,
                              "values": [value_text(value[key]) if key in value else "미기록" for value in settings]})
     return {"comparison": comparison, "score_rows": score_rows, "setting_rows": setting_rows,
-            "metric_labels": labels, "issues": issues}
+            "metric_labels": labels, "directions": {key: _direction(key) for key in labels}, "issues": issues}
 
 
 def save_history_csv(project, path):

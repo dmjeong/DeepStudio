@@ -24,6 +24,7 @@ public partial class MainWindow : Window
         Generation.Attach(workspace);
         ModelSettings.Attach(workspace);
         VlmReview.Attach(workspace);
+        Analysis.Attach(workspace);
         ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
         workspace.PropertyChanged += (_, args) =>
         {
@@ -43,13 +44,20 @@ public partial class MainWindow : Window
 
     private async void Navigate(object sender, SelectionChangedEventArgs e)
     {
-        if (ModelsPage is null)
+        if (Analysis is null)
             return;
-        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost];
+        if (Navigation.SelectedIndex < 0)
+        {
+            Navigation.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : Navigation.Items[0];
+            return;
+        }
+        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost, Analysis];
         for (var index = 0; index < pages.Length; index++)
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
         if (capturingSmokePage)
             return;
+        if (Analysis.Visibility == Visibility.Visible)
+            await Analysis.ActivateAsync();
         if (DatasetHost.Visibility == Visibility.Visible)
             await Dataset.ActivateAsync();
         if (InferPage.Visibility == Visibility.Visible)
@@ -295,8 +303,7 @@ public partial class MainWindow : Window
             { "float16" => "model_fp16", "int8" => "model_int8", _ => "model" },
             InitialDirectory = Path.Combine(workspace.ProjectDirectory, "exports") };
 
-    private void OpenTrainingHistory(object sender, RoutedEventArgs e) =>
-        new TrainingHistoryWindow(workspace) { Owner = this }.ShowDialog();
+    private void OpenModelAnalysis(object sender, RoutedEventArgs e) => Navigation.SelectedItem = AnalysisLink;
 
     private void OpenBenchmark(object sender, RoutedEventArgs e) =>
         new BenchmarkWindow(workspace) { Owner = this }.ShowDialog();

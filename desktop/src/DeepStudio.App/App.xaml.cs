@@ -164,6 +164,23 @@ public partial class ApplicationHost : Application
             Require(catalog.GetProperty("models").GetArrayLength() >= 44, workspace);
             var vlm = await workspace.RequestAsync("vlm_settings");
             Require(vlm.GetProperty("models").GetArrayLength() >= 2, workspace);
+            if (epochs > 1)
+            {
+                // Keep the exported U-Net artifacts intact. Train a different backbone for the
+                // comparison screen only after the original inference/export assertions.
+                await workspace.TrainModelAsync("CrackSegNet", new
+                {
+                    model_id = "cracksegnet", training_mode = "builtin_scratch", device = "cpu", epochs,
+                    batch_size = 2, input_size = 48, in_channels = 3, use_amp = false
+                });
+                await window.Analysis.VerifyComparisonAsync(Path.Combine(root, "model-comparison.csv"));
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "11-analysis.png");
+                window.Analysis.Tabs.SelectedIndex = 1;
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "12-analysis-metrics.png");
+                window.Analysis.Tabs.SelectedIndex = 2;
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "13-analysis-settings.png");
+                WriteSmokeLog("WPF model analysis: U-Net Lite and CrackSegNet, three real runs, baseline, settings, curves and comparison CSV");
+            }
             var copyDirectory = Path.Combine(root, "검증 복사본");
             await window.VerifyProjectCopyAsync(copyDirectory);
             Require(File.Exists(Path.Combine(project, Path.GetFileName(workspace.ProjectPath))) &&

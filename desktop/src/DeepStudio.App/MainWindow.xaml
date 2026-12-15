@@ -84,7 +84,7 @@
                  ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
                  AutomationProperties.Name="작업 메뉴" FontSize="13">
             <ListBox.ItemsPanel>
-                <ItemsPanelTemplate><UniformGrid Rows="1" Columns="8" /></ItemsPanelTemplate>
+                <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
             </ListBox.ItemsPanel>
             <ListBoxItem Content="프로젝트" AutomationProperties.AutomationId="NavProject"
                          Tag="M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22" />
@@ -100,8 +100,11 @@
                          Tag="M10 4 Q11 12 19 13 Q11 14 10 22 Q9 14 1 13 Q9 12 10 4 Z M19 1 V7 M16 4 H22 M20 18 V22 M18 20 H22" />
             <ListBoxItem Content="모델·환경" AutomationProperties.AutomationId="NavModels"
                          Tag="M2 6 H5 M10 6 H22 M2 13 H14 M19 13 H22 M2 20 H8 M13 20 H22 M5 4 H10 V8 H5 Z M14 11 H19 V15 H14 Z M8 18 H13 V22 H8 Z" />
-            <ListBoxItem Content="VLM 검토" AutomationProperties.AutomationId="NavVlm"
+            <ListBoxItem Content="VLM 검사" ToolTip="이미지와 텍스트를 함께 처리하는 모델로 불량 유형과 관찰 근거를 확인합니다." AutomationProperties.AutomationId="NavVlm"
                          Tag="M2 4 H22 V18 H11 L5 22 V18 H2 Z M7 9 H17 M7 13 H13" />
+            <ListBoxItem x:Name="AnalysisLink" Content="모델 분석" AutomationProperties.AutomationId="NavAnalysis"
+                         ToolTip="학습 실행별 Best 지표, 학습 곡선, 클래스별 결과와 설정을 비교합니다."
+                         Tag="M2 2 V22 H23 M6 17 V12 H9 V17 Z M12 17 V4 H15 V17 Z M18 17 V8 H21 V17 Z"/>
         </ListBox>
         <Grid Grid.Row="1" Margin="14,14,14,12">
             <Grid x:Name="ProjectPage">
@@ -230,7 +233,7 @@
                 <Border Style="{StaticResource Panel}" Padding="15,13">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
-                            <Button Content="학습 기록 · MLflow" DockPanel.Dock="Right" Click="OpenTrainingHistory" IsEnabled="{Binding CanTrain}" />
+                            <Button Content="모델 분석 · MLflow" DockPanel.Dock="Right" Click="OpenModelAnalysis" />
                             <TextBlock Text="학습 설정" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0" />
                         </DockPanel>
                         <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -410,6 +413,7 @@
             <Border x:Name="VlmHost" Visibility="Collapsed">
                 <local:VlmPage x:Name="VlmReview" />
             </Border>
+            <local:ModelAnalysisPage x:Name="Analysis" Visibility="Collapsed"/>
         </Grid>
         <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,7"
                 Visibility="{Binding IsChecked, ElementName=LogToggle, Converter={StaticResource VisibleWhen}}">
