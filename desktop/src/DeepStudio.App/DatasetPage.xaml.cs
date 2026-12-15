@@ -345,8 +345,22 @@ public partial class DatasetPage : UserControl
         }
         catch (Exception error)
         {
-            ClearMask();
-            Images.SelectedItem = null;
+            if (ImageSource.Source is null)
+            {
+                ClearMask();
+                Images.SelectedItem = null;
+            }
+            else
+            {
+                // An unmatched mask intentionally blocks mask_open. Keep the decoded
+                // original selected so it can be relinked without allowing an overwrite.
+                ClearAnnotations();
+                if (OrphanPanel.Visibility == Visibility.Visible && !image.Annotated)
+                {
+                    DatasetManagement.IsExpanded = true;
+                    OrphanPanel.BringIntoView();
+                }
+            }
             Note.Text = error.Message;
         }
         finally { SetLoading(false); }
@@ -377,8 +391,6 @@ public partial class DatasetPage : UserControl
     }
 
     private async void Save(object sender, RoutedEventArgs e) => await SaveAnnotationAsync();
-
-    internal Task<bool> SaveAnnotationAsync(bool reviewed = false) => IsBoxTask ? SaveBoxesAsync(reviewed) : SaveMaskAsync(reviewed);
 
     private void BeginStroke(object sender, MouseButtonEventArgs e)
     {
@@ -523,7 +535,7 @@ public partial class DatasetPage : UserControl
         overlay.WritePixels(new Int32Rect(x, y, width, height), patch, width * 4, 0);
     }
 
-    private void ClearMask()
+    private void ClearAnnotations()
     {
         EndGridPick();
         draftTimer?.Stop();
@@ -534,13 +546,20 @@ public partial class DatasetPage : UserControl
         mask = null;
         ClearPolygon();
         ClearBoxes();
+        MaskOverlay.Source = null;
+        overlay = null;
+        revision = "";
+    }
+
+    private void ClearMask()
+    {
+        ClearAnnotations();
         loadedImage = null;
         imageWidth = imageHeight = 0;
         Canvas.Width = Canvas.Height = 0;
         Viewport.ScrollToHome();
         SetAnnotationPhoto(null);
-        MaskOverlay.Source = null;
-        overlay = null;
+        ZoomReadout.Text = "";
         UpdateControls();
     }
 
@@ -674,7 +693,11 @@ public partial class DatasetPage : UserControl
 
     private void ZoomIn(object sender, RoutedEventArgs e) => ZoomAroundCenter(Scale.ScaleX * 1.25);
     private void ZoomOut(object sender, RoutedEventArgs e) => ZoomAroundCenter(Scale.ScaleX * .8);
-    private void Fit(object sender, RoutedEventArgs e) => FitToViewport();
+    private void Fit(object sender, RoutedEventArgs e)
+    {
+        FitToViewport();
+        Canvas.Focus();
+    }
     private void ActualSize(object sender, RoutedEventArgs e) => ZoomAroundCenter(1 / VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
 
     private void ZoomAroundCenter(double factor)
@@ -685,6 +708,7 @@ public partial class DatasetPage : UserControl
         Viewport.UpdateLayout();
         Viewport.ScrollToHorizontalOffset(anchor.X * Scale.ScaleX - Viewport.ViewportWidth / 2);
         Viewport.ScrollToVerticalOffset(anchor.Y * Scale.ScaleY - Viewport.ViewportHeight / 2);
+        Canvas.Focus();
     }
 
     private void FitToViewport()
@@ -704,7 +728,7 @@ public partial class DatasetPage : UserControl
     private void SetZoom(double factor, bool fit = false)
     {
         fitMode = fit;
-        Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, fit ? 0.0001 : .02, 16);
+        Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, .0001, 16);
         BoxOverlay.DrawingScale = Scale.ScaleX;
         ZoomReadout.Text = $"{Scale.ScaleX * VisualTreeHelper.GetDpi(Canvas).DpiScaleX * 100:0.#}%";
         if (fit) FitButton.Background = (Brush)FindResource("Accent");

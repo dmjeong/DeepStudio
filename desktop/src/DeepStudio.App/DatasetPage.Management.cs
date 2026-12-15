@@ -48,6 +48,9 @@ public partial class DatasetPage
     }
 
     private async void RelinkMask(object sender, RoutedEventArgs e)
+        => await RelinkMaskAsync();
+
+    private async Task RelinkMaskAsync()
     {
         if (!RelinkMaskButton.IsEnabled || loadedImage is not { } image ||
             OrphanMasks.SelectedItem is not OrphanMask orphan || !CanLeaveImage())
@@ -131,5 +134,22 @@ public partial class DatasetPage
         await ReadImagesAsync(false);
         NewClassName.Clear();
         Note.Text = message;
+    }
+
+    internal async Task VerifyRelinkAndReviewAsync()
+    {
+        await ActivateAsync();
+        if (ImageSource.Source is null || mask is not null || !RelinkMaskButton.IsEnabled ||
+            !DatasetManagement.IsExpanded || OrphanMasks.Items.Count != 1 || ReviewButton.IsEnabled)
+            throw new System.IO.InvalidDataException($"이름을 바꾼 원본의 정답 연결을 시작할 수 없습니다. {Note.Text}");
+        await RelinkMaskAsync();
+        if (mask is null || !mask.Pixels.Span.Contains((byte)1) || OrphanMasks.Items.Count != 0)
+            throw new System.IO.InvalidDataException($"연결한 마스크가 열리지 않습니다. {Note.Text}");
+        annotationFilter = "needs_review";
+        AnnotationFilter.SelectedValue = annotationFilter;
+        await ReadImagesAsync(false);
+        if (source.Count != 1 || !await SaveAnnotationAsync(reviewed: true) || source.Count != 0 ||
+            ImageSource.Source is not null || loadedImage is not null || ReviewButton.IsEnabled)
+            throw new System.IO.InvalidDataException($"마지막 검수 완료 후 필터와 화면이 다릅니다. {Note.Text}");
     }
 }

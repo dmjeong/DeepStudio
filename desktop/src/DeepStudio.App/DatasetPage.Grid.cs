@@ -63,6 +63,7 @@ public partial class DatasetPage
         {
             gridPickMask = mask;
             gridPickAnchored = anchored;
+            RefreshBrushPreview();
             Canvas.PreviewMouseLeftButtonDown += PickGridMask;
             Canvas.PreviewKeyDown += CancelGridPick;
             Canvas.Focus();
@@ -81,9 +82,11 @@ public partial class DatasetPage
 
     private void EndGridPick()
     {
+        if (gridPickMask is null) return;
         gridPickMask = null;
         Canvas.PreviewMouseLeftButtonDown -= PickGridMask;
         Canvas.PreviewKeyDown -= CancelGridPick;
+        RefreshBrushPreview();
     }
 
     private void PickGridMask(object sender, MouseButtonEventArgs e)

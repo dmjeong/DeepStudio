@@ -43,15 +43,27 @@ public partial class VlmPage : UserControl
     private int imageWidth;
     private int imageHeight;
     private int previewRequest;
+    private Task? pendingPreview;
+    private bool waitingForPreview;
     private Point? roiStart;
     private Point? roiEnd;
 
     public VlmPage()
     {
         InitializeComponent();
+        foreach (var input in new[] { Classes, ReferencePath, BasePath, DataPath, OutputPath })
+            input.TextChanged += ReviewSettingsChanged;
+        Budget.SelectionChanged += ReviewSettingsChanged;
+        Bits.SelectionChanged += ReviewSettingsChanged;
+        Explain.Checked += ReviewSettingsChanged;
+        Explain.Unchecked += ReviewSettingsChanged;
+        Downloads.Checked += ReviewSettingsChanged;
+        Downloads.Unchecked += ReviewSettingsChanged;
         Modes.SelectedItem = InspectMode;
         ResetPreview();
     }
+
+    private void ReviewSettingsChanged(object sender, RoutedEventArgs e) => ResetPrediction();
 
     private void SelectSetup(object sender, RoutedEventArgs e) => Modes.SelectedItem = SetupMode;
 
@@ -223,13 +235,15 @@ public partial class VlmPage : UserControl
     {
         if (ImagePath.Text.Trim() == currentPath && currentPath.Length > 0)
             return;
-        ResetPreview();
+        // Comparison uses the same coordinates across a test folder, even without a preview.
+        ResetPreview(clearRegion: !CompareMode.IsSelected);
         Message.Text = "";
     }
 
-    private void ResetPreview()
+    private void ResetPreview(bool clearRegion = true)
     {
         ++previewRequest;
+        pendingPreview = null;
         currentPath = "";
         Preview.Source = null;
         imageWidth = imageHeight = 0;
@@ -237,30 +251,41 @@ public partial class VlmPage : UserControl
         ImageHint.Text = "‘이미지 열기’를 누르거나 여기에 이미지 한 장을 놓으세요.";
         EmptyImage.Visibility = Visibility.Visible;
         SampleEditor.IsEnabled = false;
-        Roi.Clear();
+        if (clearRegion)
+            Roi.Clear();
+        DrawRoi();
         ResetPrediction();
     }
 
     private void ResetPrediction()
     {
+        if (receivedPrediction && InspectMode.IsSelected && !running)
+            Message.Text = "";
+        receivedPrediction = false;
         Prediction.Text = Preview.Source is null ? "검사할 이미지를 선택하세요." : "검사 대기 중";
         Observation.Text = Preview.Source is null
             ? "검사를 마치면 예측 클래스와 선택한 관찰 설명이 표시됩니다."
             : "‘한 장 검사’를 누르면 선택한 영역의 클래스를 예측합니다.";
     }
 
-    private async Task LoadPreviewAsync()
+    private Task LoadPreviewAsync()
     {
-        if (workspace?.Connected != true || running)
-            return;
         string path = ImagePath.Text.Trim();
-        if (path == currentPath || path.Length == 0)
-            return;
-        int request = ++previewRequest;
+        if (workspace?.Connected != true || running || path == currentPath || path.Length == 0)
+            return Task.CompletedTask;
+        // Focus loss, Enter and the review button can all request the same path.
+        // Editing the path invalidates both the cached task and its request number.
+        if (pendingPreview is { IsCompleted: false })
+            return pendingPreview;
+        return pendingPreview = FetchPreviewAsync(workspace, path, ++previewRequest);
+    }
+
+    private async Task FetchPreviewAsync(Workspace context, string path, int request)
+    {
         ImageHint.Text = "이미지를 불러오는 중입니다.";
         try
         {
-            var reply = await workspace.RequestAsync("vlm_preview", new { image = path });
+            var reply = await context.RequestAsync("vlm_preview", new { image = path });
             if (request != previewRequest || path != ImagePath.Text.Trim())
                 return;
             using var bytes = new MemoryStream(Convert.FromBase64String(Field(reply, "preview_base64")));
@@ -276,9 +301,10 @@ public partial class VlmPage : UserControl
             currentPath = path;
             Dimensions.Text = $"{imageWidth} × {imageHeight} px";
             EmptyImage.Visibility = Visibility.Collapsed;
-            SampleEditor.IsEnabled = true;
-            Message.Text = "";
-            Roi.Clear();
+            SampleEditor.IsEnabled = !running;
+            if (!running)
+                Message.Text = "";
+            // A region may have been entered while the preview was loading.
             DrawRoi();
             ResetPrediction();
         }
@@ -286,9 +312,39 @@ public partial class VlmPage : UserControl
         {
             if (request != previewRequest)
                 return;
-            ResetPreview();
+            ResetPreview(clearRegion: false);
             ImageHint.Text = "이미지를 열 수 없습니다. 경로와 파일 형식을 확인하세요.";
-            Message.Text = error.Message;
+            if (!running)
+                Message.Text = error.Message;
+        }
+    }
+
+    private async Task<bool> PrepareReviewAsync()
+    {
+        if (waitingForPreview || workspace?.CanEdit != true || running || loading || !InspectMode.IsSelected)
+            return false;
+        string path = ImagePath.Text.Trim();
+        if (path.Length == 0)
+        {
+            Message.Text = "검사할 이미지를 선택하세요.";
+            return false;
+        }
+        string project = workspace.ProjectPath;
+        waitingForPreview = true;
+        ReviewStart.IsEnabled = false;
+        try
+        {
+            var preview = LoadPreviewAsync();
+            int request = previewRequest;
+            await preview;
+            return request == previewRequest && path == currentPath && path == ImagePath.Text.Trim() &&
+                Preview.Source is not null && InspectMode.IsSelected && !running && !loading &&
+                workspace.CanEdit && project == workspace.ProjectPath;
+        }
+        finally
+        {
+            waitingForPreview = false;
+            ReviewStart.IsEnabled = true;
         }
     }
 
@@ -447,6 +503,8 @@ public partial class VlmPage : UserControl
     {
         if (workspace?.CanEdit != true || running || loading || sender is not Button { Tag: string action })
             return;
+        if (action == "review" && !await PrepareReviewAsync())
+            return;
         try
         {
             if (action is not ("setup" or "compare") && Model.SelectedItem is not VlmModel)
@@ -456,8 +514,6 @@ public partial class VlmPage : UserControl
             if (action == "train" && (!int.TryParse(Epochs.Text, NumberStyles.None, CultureInfo.InvariantCulture, out epochs)
                 || epochs is < 1 or > 200))
                 throw new InvalidOperationException("학습 에폭을 1~200 사이의 정수로 입력하세요.");
-            if (action == "review" && (Preview.Source is null || currentPath != ImagePath.Text.Trim()))
-                throw new InvalidOperationException("미리보기에 검사할 이미지를 불러오세요.");
             var region = action is "review" or "compare" ? Coordinates() : null;
             if (action == "review" && region is not null && (region[2] > imageWidth || region[3] > imageHeight))
                 throw new InvalidOperationException("검사 영역을 이미지 안에 지정하세요.");

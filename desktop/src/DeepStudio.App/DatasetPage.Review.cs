@@ -70,25 +70,37 @@ public partial class DatasetPage
     private async void SaveAndNext(object sender, RoutedEventArgs e) => await SaveAndAdvanceAsync(false);
     private async void ReviewAndNext(object sender, RoutedEventArgs e) => await SaveAndAdvanceAsync(true);
 
-    private async Task SaveAndAdvanceAsync(bool reviewed)
+    private Task<bool> SaveAndAdvanceAsync(bool reviewed) => SaveAnnotationAsync(reviewed, advance: true);
+
+    internal async Task<bool> SaveAnnotationAsync(bool reviewed = false, bool advance = false)
     {
         if (loadedImage is not { } current)
-            return;
+            return false;
         int currentIndex = FindImage(current.Path);
-        var next = source.ElementAtOrDefault(currentIndex + 1);
-        if (!await SaveAnnotationAsync(reviewed))
-            return;
-        if (next is null && More.Visibility == Visibility.Visible)
+        bool saved = IsBoxTask ? await SaveBoxesAsync(reviewed) : await SaveMaskAsync(reviewed);
+        bool removed = currentIndex >= 0 && FindImage(current.Path) < 0;
+        if (!removed && (!saved || !advance))
+            return saved;
+
+        // A completed item drops out of e.g. '검수 대기'. The next item now has
+        // the same index, even when it has to be fetched from another page.
+        string confirmation = Note.Text;
+        int target = removed ? currentIndex : currentIndex + 1;
+        if (removed)
+            ClearMask();
+        if (target >= source.Count && More.Visibility == Visibility.Visible)
         {
+            int count = source.Count;
             await ReadImagesAsync(true);
-            int retainedIndex = FindImage(current.Path);
-            int nextIndex = retainedIndex >= 0 ? retainedIndex + 1 : Math.Max(0, currentIndex);
-            next = source.ElementAtOrDefault(nextIndex);
+            if (count == source.Count && More.Visibility == Visibility.Visible)
+                return saved;
         }
-        if (next is null)
+        if (removed && target >= source.Count)
+            target = source.Count - 1;
+        if (source.ElementAtOrDefault(target) is not { } next)
         {
-            Note.Text += " 현재 검색 결과의 마지막 이미지입니다.";
-            return;
+            Note.Text = confirmation + (removed ? " 필터에 남은 이미지가 없습니다." : " 현재 검색 결과의 마지막 이미지입니다.");
+            return saved;
         }
 
         loading = true;
@@ -96,5 +108,8 @@ public partial class DatasetPage
         Images.ScrollIntoView(next);
         loading = false;
         await ReadAnnotationAsync(next);
+        if (mask is not null || boxEditing is not null)
+            Note.Text = confirmation;
+        return saved;
     }
 }

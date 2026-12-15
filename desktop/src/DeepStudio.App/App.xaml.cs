@@ -182,6 +182,12 @@ public partial class ApplicationHost : Application
             }
             WriteSmokeLog("WPF detection/OBB boxes: import, draw, undo/redo, exact save and reopen");
 
+            string recovery = Path.Combine(root, "recovery");
+            await workspace.CreateSegmentationAsync(recovery, "정답 연결 검증", ["background", "crack"]);
+            File.Copy(import, Path.Combine(recovery, "data", "images", "train", "renamed.png"));
+            File.Copy(Path.Combine(data, "masks", "val", "0.png"), Path.Combine(recovery, "data", "masks", "train", "0.png"));
+            await window.Dataset.VerifyRelinkAndReviewAsync();
+            WriteSmokeLog("WPF dataset: relink renamed image, review final filtered item and clear viewer");
         }
 
         window.Close();

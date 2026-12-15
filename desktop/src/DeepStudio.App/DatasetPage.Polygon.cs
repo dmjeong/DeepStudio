@@ -73,6 +73,8 @@ public partial class DatasetPage
             ClearMaskSelection();
         if (MaskSelectionTools is not null)
             UpdateControls();
+        if (loadedImage is not null && Canvas.IsVisible)
+            Canvas.Focus();
     }
 
     private void ClearPolygon()

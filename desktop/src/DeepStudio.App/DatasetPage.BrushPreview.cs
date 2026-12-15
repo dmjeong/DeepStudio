@@ -54,7 +54,7 @@ public partial class DatasetPage
 
         bool erasing = EraseTool.IsChecked == true;
         var label = Classes.SelectedItem as Label;
-        if (mask is null || loading || WorkspaceBusy() || (!erasing && BrushTool.IsChecked != true) ||
+        if (mask is null || gridPickMask is not null || loading || WorkspaceBusy() || (!erasing && BrushTool.IsChecked != true) ||
             (label is null && (!erasing || EraseScope.SelectedIndex == 1)) ||
             (!stroking && (Keyboard.IsKeyDown(Key.Space) || ShortcutPanPressed())))
         {

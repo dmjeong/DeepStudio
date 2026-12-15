@@ -161,10 +161,10 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel ToolTip="{Binding Path}">
-                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                                 <DockPanel Margin="0,3,0,0">
                                     <Ellipse x:Name="StateDot" Fill="#AFB5C9" Width="7" Height="7" Margin="0,0,6,0"/>
-                                    <TextBlock Text="{Binding Caption}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Text="{Binding Caption}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                Foreground="{StaticResource TextSecondary}"/>
                                 </DockPanel>
                             </StackPanel>
@@ -198,7 +198,7 @@
                                 ToolTip="이전 이미지" AutomationProperties.Name="이전 이미지" Click="PreviousImageClick"/>
                         <Button x:Name="NextImage" Style="{StaticResource IconButton}" Content="&#xE76C;"
                                 ToolTip="다음 이미지" AutomationProperties.Name="다음 이미지" Click="NextImageClick"/>
-                        <TextBlock x:Name="FileTitle" Margin="6,0,0,0" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="FileTitle" Margin="6,0,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                    FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                 </Border>
@@ -207,17 +207,17 @@
                         <DockPanel>
                             <StackPanel x:Name="ZoomTools" Orientation="Horizontal" DockPanel.Dock="Right">
                                 <Button Content="−" Style="{StaticResource CanvasButton}" Click="ZoomOut" AutomationProperties.Name="축소"/>
-                                <TextBlock x:Name="ZoomReadout" Foreground="White" Width="56" TextAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="ZoomReadout" Foreground="White" Width="60" FontSize="13" TextWrapping="NoWrap" TextAlignment="Center" VerticalAlignment="Center"/>
                                 <Button Content="+" Style="{StaticResource CanvasButton}" Click="ZoomIn" AutomationProperties.Name="확대"/>
                                 <Button x:Name="FitButton" Content="맞춤" Style="{StaticResource CanvasButton}" Click="Fit"/>
                                 <Button Content="1:1" Style="{StaticResource CanvasButton}" Click="ActualSize"
                                         ToolTip="원본 픽셀과 화면 픽셀을 1:1로 표시"/>
                             </StackPanel>
-                            <TextBlock x:Name="PointerPosition" Foreground="#D5DAF3" Margin="4,0,0,0" TextTrimming="CharacterEllipsis"
+                            <TextBlock x:Name="PointerPosition" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="#D5DAF3" Margin="4,0,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                        FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>
                         </DockPanel>
                     </Border>
-                    <TextBlock x:Name="Note" Margin="12,6,12,8" FontSize="12" Foreground="#CFD5EF" TextTrimming="CharacterEllipsis"
+                    <TextBlock x:Name="Note" Margin="12,6,12,8" FontSize="12" Foreground="#CFD5EF" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                MinHeight="17" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.AutomationId="DatasetStatus"/>
                 </StackPanel>
                 <Grid UseLayoutRounding="False" ClipToBounds="True">

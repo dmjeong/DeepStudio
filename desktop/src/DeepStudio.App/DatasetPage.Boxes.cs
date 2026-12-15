@@ -179,6 +179,8 @@ public partial class DatasetPage
         EndGridPick();
         CancelBox();
         SetBoxInstructions();
+        if (loadedImage is not null && Canvas.IsVisible)
+            Canvas.Focus();
     }
 
     private void SetBoxInstructions()
