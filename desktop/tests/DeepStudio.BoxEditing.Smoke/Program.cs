@@ -28,6 +28,15 @@ Require(BoxLabel.Oriented(1, new(.1, .1), new(.8, .12), new(0, 1), width, height
 var constructFresh = Enumerable.Range(0, 1).Select(_ => BoxLabel.Rectangle(0, new(.25, .2), new(.7, .6)));
 var editing = new BoxEditing(constructFresh);
 Require(!editing.IsDirty && editing.HitTest(new(.5, .4)) == 0, "Opening an existing document is not an edit.");
+editing.RestoreDraft([box]);
+Require(!editing.IsDirty && !editing.CanUndo, "Reloading identical coordinates must not create a phantom edit.");
+var shifted = box.Moved(new(0, 0), new(1e-10, 0));
+Require(shifted != box && shifted.SameGridPosition(box) && !box.SameGridPosition(box with { ClassId = 1 }),
+    "Grid duplicate detection tolerates roundoff without hiding exact edits or other classes.");
+editing.Replace(0, shifted);
+Require(editing.IsDirty && editing.Undo() && editing.CanRedo, "A real coordinate change remains undoable.");
+editing.RestoreDraft([box]);
+Require(!editing.IsDirty && editing.CanRedo, "A no-op draft must preserve redo history.");
 int selected = editing.Add(oriented);
 Require(selected == 1 && editing.IsDirty && editing.CanUndo, "Adding an object updates undo history.");
 Require(editing.HitTest(new(.44, .4)) == 1, "Choose the topmost object where boxes overlap.");
@@ -52,7 +61,7 @@ for (int i = 0; i < copies[2].Corners.Length; i++)
         "OBB translations retain every vertex and its angle");
 Require(oriented.GridCopy(900, 0, (int)width, (int)height) is null, "Grid never clips out-of-frame boxes");
 var batch = new BoxEditing([oriented]);
-Require(batch.AddCopies(copies) && batch.Rows.Length == 4 && batch.Rows[0] == oriented, "One edit adds all grid copies");
+Require(batch.ApplyGrid(copies) && batch.Rows.Length == 4 && batch.Rows[0] == oriented, "One edit adds all grid copies");
 Require(batch.Undo() && batch.Rows.Length == 1 && !batch.CanUndo && batch.Redo() && batch.Rows.Length == 4,
     "The grid has one undo/redo transaction");
 
@@ -90,7 +99,7 @@ var outside = perspective[2] with { Center = new(width, 30) };
 Require(anchored.AnchoredCopy(outside, origin, (int)width, (int)height, 1) is null,
     "A perspective box extending beyond an image edge must be skipped.");
 var anchoredBatch = new BoxEditing([anchored]);
-Require(anchoredBatch.ApplyGrid(0, true, [anchoredSeed, anchoredCopy]) &&
+Require(anchoredBatch.ApplyGrid([anchoredSeed, anchoredCopy], replaceIndex: 0) &&
     anchoredBatch.Rows[0].ClassId == 2 && anchoredBatch.Rows.Length == 2 &&
     anchoredBatch.Undo() && anchoredBatch.Rows[0] == anchored && anchoredBatch.Rows.Length == 1 &&
     anchoredBatch.Redo() && anchoredBatch.Rows.Length == 2, "The anchored grid commits and restores its replacement and copies together.");

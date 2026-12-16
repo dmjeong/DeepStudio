@@ -20,7 +20,7 @@ def project_snapshot(project):
     }}
 
 
-def _report(metrics):
+def segmentation_report(metrics):
     result = metrics.compute()
     result.update(status="ok" if result["evaluable"] else "unavailable",
                   reason="" if result["evaluable"] else "평가할 정답 픽셀 없음 (모두 255)",
@@ -38,7 +38,9 @@ def evaluate_segmentation(prediction, image_path, original_shape, class_names, p
     """Compare at native GT resolution; absent annotations are never invented as background."""
     started = time.perf_counter()
     try:
-        result = _evaluate(prediction, image_path, original_shape, class_names, project, crop_box, capture_target)
+        target, result = load_segmentation_target(image_path, original_shape, class_names, project, crop_box)
+        if target is not None:
+            result.update(_evaluate(prediction, target, class_names, capture_target))
     except Exception as exc:
         # Evaluation failure must not discard a valid model prediction/preview.
         result = {"status": "error", "reason": f"정답 비교 불가: {exc}"}
@@ -47,11 +49,19 @@ def evaluate_segmentation(prediction, image_path, original_shape, class_names, p
     return result
 
 
-def _evaluate(prediction, image_path, original_shape, class_names, project, crop_box, capture_target):
+def load_segmentation_target(image_path, original_shape, class_names, project, crop_box=None):
+    """Read one native-resolution target and its provenance for all predictions of an image."""
+    try:
+        return _read_target(image_path, original_shape, class_names, project, crop_box)
+    except Exception as exc:
+        return None, {"status": "error", "reason": f"정답 비교 불가: {exc}"}
+
+
+def _read_target(image_path, original_shape, class_names, project, crop_box):
     from core.dataset_editor import sidecars
     snapshot = project_snapshot(project)
     if snapshot["task"] != "segment":
-        return {"status": "unavailable", "reason": "정답 마스크 없음: 세그멘테이션 프로젝트를 열어 주세요"}
+        return None, {"status": "unavailable", "reason": "정답 마스크 없음: 세그멘테이션 프로젝트를 열어 주세요"}
     project = SimpleNamespace(task="segment", data=SimpleNamespace(**snapshot["data"]))
     image = Path(image_path).resolve()
     split = None
@@ -62,10 +72,10 @@ def _evaluate(prediction, image_path, original_shape, class_names, project, crop
             setattr(project.data, candidate + "_dir", str(Path(root).resolve()))
             break
     if split is None:
-        return {"status": "unavailable", "reason": "정답 마스크 없음: 프로젝트 데이터셋 밖의 이미지"}
+        return None, {"status": "unavailable", "reason": "정답 마스크 없음: 프로젝트 데이터셋 밖의 이미지"}
     related = sidecars(project, image, split)
     if not related:
-        return {"status": "unavailable", "reason": "정답 마스크 없음 (미라벨 이미지는 평가 제외)"}
+        return None, {"status": "unavailable", "reason": "정답 마스크 없음 (미라벨 이미지는 평가 제외)"}
     names = list(class_names or [])
     if not names or names != project.data.class_names or len(set(names)) != len(names):
         raise ValueError("모델과 프로젝트의 클래스 이름·순서가 다릅니다. 학습 당시 프로젝트를 사용하세요")
@@ -92,7 +102,11 @@ def _evaluate(prediction, image_path, original_shape, class_names, project, crop
     x1, y1, x2, y2 = box
     if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
         raise ValueError("평가 영역이 원본 이미지 범위를 벗어났습니다")
-    target = target[y1:y2, x1:x2]
+    return target[y1:y2, x1:x2], {"sources": [str(path) for _, path in related],
+                                 "split": split, "crop_box": list(box), "original_size": [width, height]}
+
+
+def _evaluate(prediction, target, names, capture_target):
     pred = np.asarray(prediction)
     if (pred.ndim != 2 or not pred.size or pred.dtype.kind not in "iu"
             or pred.min() < 0 or pred.max() >= len(names)):
@@ -106,8 +120,7 @@ def _evaluate(prediction, image_path, original_shape, class_names, project, crop
     metrics.update(pred, target)
     if capture_target is not None:
         capture_target(target)
-    return {**_report(metrics), "sources": [str(path) for _, path in related],
-            "split": split, "crop_box": list(box), "original_size": [width, height]}
+    return segmentation_report(metrics)
 
 
 def aggregate_evaluations(evaluations):
@@ -126,7 +139,7 @@ def aggregate_evaluations(evaluations):
             getattr(metrics, field)[:] += np.asarray(row[field], dtype=np.int64)
         metrics.correct_pixels += int(row["correct_pixels"])
         metrics.total_pixels += int(row["total_pixels"])
-    return {**_report(metrics), "evaluated": len(accepted), "total": len(evaluations)}
+    return {**segmentation_report(metrics), "evaluated": len(accepted), "total": len(evaluations)}
 
 
 def percent(value):

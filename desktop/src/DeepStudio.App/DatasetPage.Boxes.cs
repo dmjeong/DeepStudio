@@ -108,7 +108,6 @@ public partial class DatasetPage
         DeleteBoxButton.IsEnabled = ready && selected;
         ChangeBoxClassButton.IsEnabled = ready && selected && Classes.SelectedItem is Label;
         BoxList.IsEnabled = ready;
-        Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox;
     }
 
     private void SetImageClassLabel(DatasetImage image)
@@ -153,7 +152,7 @@ public partial class DatasetPage
         }, "원본과 정답을 대상 분할로 이동했습니다.");
     }
 
-    private async Task ApplyDatasetEditAsync(object edit, string message)
+    private async Task ApplyDatasetEditAsync(object edit, string? message = null)
     {
         if (workspace is null || loading || WorkspaceBusy())
             return;
@@ -169,7 +168,8 @@ public partial class DatasetPage
         }
         finally { SetLoading(false); }
         await ReadImagesAsync(false);
-        Note.Text = message;
+        if (message is not null)
+            Note.Text = message;
     }
 
     private void BoxToolChanged(object sender, RoutedEventArgs e)
@@ -377,30 +377,6 @@ public partial class DatasetPage
         RedrawBoxes();
     }
 
-    private async Task<bool> SaveBoxesAsync(bool reviewed = false)
-    {
-        if (workspace is null || loadedImage is null || boxEditing is null || loading || WorkspaceBusy() ||
-            IsDrawingBox || (!reviewed && !boxEditing.IsDirty))
-            return false;
-        SetLoading(true);
-        try
-        {
-            var record = await workspace.RequestAsync("boxes_save", new
-            {
-                project_path = loadedProject, split = loadedSplit, path = loadedImage.Path, revision,
-                project_digest = workspace.DatasetDigest,
-                annotations = boxEditing.Rows.Select(row => new { class_id = row.ClassId, coordinates = row.Coordinates }), reviewed,
-            });
-            revision = Text(record, "revision");
-            workspace.AcceptDatasetRevision(record);
-            boxEditing.MarkSaved();
-            await FinishDraftAsync();
-            return ApplySavedReview(record, reviewed);
-        }
-        catch (Exception error) { Note.Text = error.Message; return false; }
-        finally { SetLoading(false); }
-    }
-
     internal async Task VerifyBoxesAsync()
     {
         await ActivateAsync();
@@ -428,7 +404,7 @@ public partial class DatasetPage
         Undo(this, new RoutedEventArgs());
         Redo(this, new RoutedEventArgs());
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");
-        await SaveBoxesAsync();
+        await SaveAnnotationAsync();
         if (editing.IsDirty)
             throw new InvalidDataException(Note.Text);
         await ReadAnnotationAsync(image);

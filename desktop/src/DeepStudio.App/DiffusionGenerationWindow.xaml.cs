@@ -101,8 +101,6 @@ public partial class DiffusionGenerationWindow : Window
                 TrainingLog.ScrollToEnd();
             }
         });
-        if (result.Status == "cancelled")
-            throw new OperationCanceledException("작업을 중지했습니다.");
         return result.Output;
     }
 

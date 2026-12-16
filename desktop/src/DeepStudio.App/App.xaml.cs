@@ -74,7 +74,7 @@ public partial class ApplicationHost : Application
             }
 
             string import = Path.Combine(data, "images", "val", "0.png");
-            await workspace.ImportSegmentationImagesAsync("test", [import]);
+            await workspace.EditDatasetAsync(new { action = "import", target_split = "test", paths = new[] { import } });
             Require(File.Exists(Path.Combine(project, "data", "images", "test", "0.png")), workspace);
             await window.VerifyDatasetEditorAsync();
             DatasetPage.VerifyShortcutConfiguration();
@@ -94,9 +94,7 @@ public partial class ApplicationHost : Application
             await window.CaptureSmokePageAsync(SmokePage.Training);
             WriteSmokeLog("WPF live training dashboard: epoch duration, learning rate, losses and persisted Best metrics");
             await workspace.TrainSegmentationAsync(new(1, 2, 48, "cpu", false));
-            var history = new TrainingHistoryWindow(workspace) { Owner = window };
-            await history.VerifyAsync(Path.Combine(project, "training-history.csv"));
-            history.Close();
+            await window.Analysis.VerifyHistoryAsync(Path.Combine(project, "training-history.csv"));
             WriteSmokeLog("WPF training analysis: two runs, epoch curves, archived logs and statistics CSV");
             await workspace.InferSegmentationAsync(Path.Combine(project, "data", "images", "val", "0.png"));
             Require(File.Exists(workspace.PreviewPath) && workspace.InferenceSummary.Length > 0, workspace);
@@ -179,7 +177,11 @@ public partial class ApplicationHost : Application
                 await window.CaptureSmokePageAsync(SmokePage.Analysis, "12-analysis-metrics.png");
                 window.Analysis.Tabs.SelectedIndex = 2;
                 await window.CaptureSmokePageAsync(SmokePage.Analysis, "13-analysis-settings.png");
-                WriteSmokeLog("WPF model analysis: U-Net Lite and CrackSegNet, three real runs, baseline, settings, curves and comparison CSV");
+                window.Analysis.Tabs.SelectedIndex = 3;
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "14-analysis-epochs.png");
+                window.Analysis.Tabs.SelectedIndex = 4;
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "15-analysis-logs.png");
+                WriteSmokeLog("WPF model analysis: U-Net Lite and CrackSegNet, three real runs, baseline, settings, paired loss curves, log selection and comparison CSV");
             }
             var copyDirectory = Path.Combine(root, "검증 복사본");
             await window.VerifyProjectCopyAsync(copyDirectory);

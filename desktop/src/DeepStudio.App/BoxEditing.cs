@@ -11,6 +11,29 @@ internal sealed record BoxLabel(int ClassId, ImmutableArray<double> Coordinates)
 {
     internal bool Rotated => Coordinates.Length == 8;
 
+    // Deserializing a draft allocates new coordinate arrays even for unchanged boxes.
+    public bool Equals(BoxLabel? other) => ReferenceEquals(this, other) || other is not null &&
+        ClassId == other.ClassId && Coordinates.AsSpan().SequenceEqual(other.Coordinates.AsSpan());
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(ClassId);
+        foreach (double value in Coordinates)
+            hash.Add(value);
+        return hash.ToHashCode();
+    }
+
+    internal bool SameGridPosition(BoxLabel other)
+    {
+        if (ClassId != other.ClassId || Coordinates.Length != other.Coordinates.Length)
+            return false;
+        for (int i = 0; i < Coordinates.Length; i++)
+            if (Math.Abs(Coordinates[i] - other.Coordinates[i]) >= 1e-9)
+                return false;
+        return true;
+    }
+
     internal ImmutableArray<BoxPoint> Corners
     {
         get
@@ -131,7 +154,7 @@ internal sealed class BoxEditing
     }
 
     internal ImmutableArray<BoxLabel> Rows { get; private set; }
-    internal bool IsDirty => !Rows.SequenceEqual(saved);
+    internal bool IsDirty => Rows != saved && !Rows.SequenceEqual(saved);
     internal bool CanUndo => undo.Count != 0;
     internal bool CanRedo => redo.Count != 0;
 
@@ -141,18 +164,9 @@ internal sealed class BoxEditing
         return Rows.Length - 1;
     }
 
-    internal bool AddCopies(IEnumerable<BoxLabel> copies)
+    internal bool ApplyGrid(IEnumerable<BoxLabel> copies, int? replaceIndex = null)
     {
-        var next = Rows.AddRange(copies);
-        if (next.Length == Rows.Length)
-            return false;
-        ReplaceRows(next);
-        return true;
-    }
-
-    internal bool ApplyGrid(int seedIndex, bool replaceSeed, IEnumerable<BoxLabel> copies)
-    {
-        var next = replaceSeed ? Rows.RemoveAt(seedIndex).AddRange(copies) : Rows.AddRange(copies);
+        var next = (replaceIndex is int index ? Rows.RemoveAt(index) : Rows).AddRange(copies);
         if (next.SequenceEqual(Rows))
             return false;
         ReplaceRows(next);
@@ -161,7 +175,7 @@ internal sealed class BoxEditing
 
     internal void Replace(int index, BoxLabel label)
     {
-        if (Rows[index].ClassId == label.ClassId && Rows[index].Coordinates.SequenceEqual(label.Coordinates))
+        if (Rows[index] == label)
             return;
         ReplaceRows(Rows.SetItem(index, label));
     }

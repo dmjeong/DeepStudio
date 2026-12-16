@@ -12,6 +12,11 @@ internal sealed record ExportOptions(string Precision = "float32", int Opset = 1
 
 internal sealed record StudioJobResult(string Id, string Status, JsonElement Output, string? ResultDirectory);
 
+internal sealed class StudioJobCancelledException(string jobId) : OperationCanceledException("작업을 취소했습니다.")
+{
+    internal string JobId { get; } = jobId;
+}
+
 internal sealed class SegmentationWorkflow(EngineConnection engine, Action<bool>? activeChanged = null)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(150);
@@ -97,10 +102,12 @@ internal sealed class SegmentationWorkflow(EngineConnection engine, Action<bool>
                 }
                 if (events.GetArrayLength() == 250)
                     continue; // The worker buffer may still contain complete terminal events.
+                if (state == "cancelled")
+                    throw new StudioJobCancelledException(id);
                 if (state != "completed")
                     throw new InvalidOperationException(job.TryGetProperty("error", out var detail) &&
                         !string.IsNullOrWhiteSpace(detail.GetString()) ? detail.GetString() :
-                        state == "cancelled" ? "작업을 취소했습니다." : $"작업 종료 상태: {state}");
+                        $"작업 종료 상태: {state}");
                 if (job.TryGetProperty("project_error", out var projectError) &&
                     !string.IsNullOrWhiteSpace(projectError.GetString()))
                     throw new InvalidOperationException(projectError.GetString());

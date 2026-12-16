@@ -55,10 +55,10 @@
         <DockPanel Margin="2,0,0,10">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button x:Name="Refresh" Click="Reload" Content="새로 고침" Margin="0,0,6,0"/>
-                <Button x:Name="Details" Click="OpenDetails" Content="상세 기록" Margin="0,0,6,0" IsEnabled="False"
-                        ToolTip="학습 기록 창에서 원문 로그, Best CSV, 전체 에폭 CSV 확인"/>
+                <Button x:Name="EpochCsv" Click="SaveEpochCsv" Content="전체 CSV 저장" Margin="0,0,6,0" IsEnabled="False"
+                        ToolTip="선택과 관계없이 프로젝트의 전체 학습 실행과 모든 에폭을 저장합니다."/>
                 <Button x:Name="Tracking" Click="OpenTracking" Content="MLflow 열기" Margin="0,0,6,0" IsEnabled="False"/>
-                <Button x:Name="SaveReport" Click="ExportComparison" Content="비교 CSV 저장" IsEnabled="False"
+                <Button x:Name="SaveReport" Click="ExportComparison" Content="비교 CSV 저장" IsEnabled="False" ToolTip="선택한 실행의 지표 차이, 설정, 에폭 기록만 저장합니다."
                         Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="SaveComparisonCsv"/>
             </StackPanel>
             <TextBlock Text="모델 분석" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0"/>
@@ -74,7 +74,7 @@
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource Panel}" Padding="12">
                         <DockPanel>
-                            <StackPanel DockPanel.Dock="Top">
+                            <StackPanel DockPanel.Dock="Top" x:Name="SelectionTools">
                                 <DockPanel Margin="0,0,0,11">
                                     <TextBlock x:Name="SelectedCount" DockPanel.Dock="Right" Foreground="{StaticResource Accent}"
                                                FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -200,7 +200,7 @@
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                                         <DockPanel Margin="0,0,0,6">
-                                            <ComboBox x:Name="CurveMetric" DisplayMemberPath="Title" Width="165" Margin="0,0,12,0"
+                                            <ComboBox x:Name="CurveMetric" DisplayMemberPath="Title" Width="190" Margin="0,0,12,0"
                                                       SelectionChanged="ChangeCurve" AutomationProperties.Name="에폭별 그래프 지표"/>
                                             <TextBlock x:Name="Legend" Style="{StaticResource Tiny}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                                         </DockPanel>
@@ -230,7 +230,22 @@
                                     </DockPanel>
                                 </TabItem>
                                 <TabItem Header="평가 조건 · 로그">
-                                    <TextBox x:Name="Logs" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                                    <DockPanel>
+                                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                                            <ComboBox x:Name="LogRun" DisplayMemberPath="Title" Width="180" Margin="0,0,6,4"
+                                                      SelectionChanged="ChangeLogRun" AutomationProperties.Name="기록을 볼 실행"/>
+                                            <ComboBox x:Name="LogView" Width="155" Margin="0,0,6,4" SelectedIndex="0"
+                                                      SelectionChanged="ChangeLogRun" AutomationProperties.Name="학습 기록 종류">
+                                                <ComboBoxItem Content="평가 조건 · 로그"/>
+                                                <ComboBoxItem Content="설정 · 레이어 관찰"/>
+                                            </ComboBox>
+                                            <Button x:Name="BestCsv" IsEnabled="False" Content="Best CSV 열기" Click="OpenRunFile"
+                                                    Padding="8,4" Margin="0,0,6,4" ToolTip="이 실행의 best_result.csv가 있을 때 열 수 있습니다."/>
+                                            <Button x:Name="Journal" IsEnabled="False" Content="로그 폴더 열기" Click="OpenRunFile"
+                                                    Padding="8,4" Margin="0,0,0,4" ToolTip="이 실행의 보관 기록이 있을 때 열 수 있습니다."/>
+                                        </WrapPanel>
+                                        <TextBox x:Name="Logs" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                                    </DockPanel>
                                 </TabItem>
                             </TabControl>
                         </Border>

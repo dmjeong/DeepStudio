@@ -15,10 +15,6 @@ public partial class ReviewPage : UserControl
     private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
     private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
                               double? Milliseconds, BitmapImage? Thumbnail);
-    private sealed record Saved(string Id, string Time, int Count)
-    {
-        public string Label => $"{Time} · {Count}장";
-    }
 
     private Workspace? workspace;
     private BitmapImage? originalImage, truthImage;
@@ -29,6 +25,7 @@ public partial class ReviewPage : UserControl
     private string[] segmentClasses = [];
     private string selectedModel = "", resultModel = "";
     private double? anomalyThreshold;
+    private bool normalizedScores;
     private int sam2Grid = 16;
     private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
     private int offset, count, pageRevision, imageRevision;
@@ -83,6 +80,7 @@ public partial class ReviewPage : UserControl
         segmentClasses = [];
         resultModel = "";
         anomalyThreshold = null;
+        normalizedScores = false;
         ClearPage();
         Note.Text = "";
     }
@@ -131,6 +129,11 @@ public partial class ReviewPage : UserControl
     private void DisplayModel(string path)
     {
         selectedModel = path;
+        bool checkpoint = Workspace.IsExportCheckpoint(path);
+        Device.IsEnabled = checkpoint;
+        Runtime.IsEnabled = !checkpoint;
+        if (checkpoint)
+            Runtime.SelectedValue = "auto";
         Model.Text = path.Length == 0 ? "모델 선택" : Path.GetFileName(path);
         Model.ToolTip = path.Length == 0 ? "모델 선택" : path;
     }
@@ -147,7 +150,7 @@ public partial class ReviewPage : UserControl
 
     private void ChooseModel(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.onnx;*.json;*.dvsenc|모든 파일|*.*" };
+        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.pth;*.onnx;*.json;*.dvsenc|모든 파일|*.*" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
             SelectModel(picker.FileName);
     }
@@ -259,7 +262,7 @@ public partial class ReviewPage : UserControl
             {
                 kind = "infer", project_path = attachedProject, weights = selectedModel, images,
                 runtime = Runtime.SelectedValue, threads,
-                device = selectedModel.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ? Device.SelectedValue : "cpu",
+                device = Workspace.IsExportCheckpoint(selectedModel) ? Device.SelectedValue : "cpu",
                 gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
@@ -296,7 +299,8 @@ public partial class ReviewPage : UserControl
             return;
         }
         var panel = new StackPanel { Margin = new Thickness(14) };
-        var threshold = Add("이상검출 임계값 (비워두면 모델 설정)", anomalyThreshold?.ToString(CultureInfo.InvariantCulture) ?? "");
+        var threshold = Add(normalizedScores ? "이상검출 임계값 0~1 (비워두면 모델 설정)" : "이상검출 임계값 (비워두면 모델 설정)",
+                            anomalyThreshold?.ToString(CultureInfo.InvariantCulture) ?? "");
         var notice = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
         var ok = new Button { Content = "적용", IsDefault = true };
         panel.Children.Add(notice);
@@ -310,6 +314,11 @@ public partial class ReviewPage : UserControl
                 (!double.TryParse(threshold.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || !double.IsFinite(parsed)))
             {
                 notice.Text = "이상검출 임계값을 숫자로 입력하세요.";
+                return;
+            }
+            if (normalizedScores && parsed is < 0 or > 1)
+            {
+                notice.Text = "정규화된 이상검출 임계값은 0~1로 입력하세요.";
                 return;
             }
             anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
@@ -419,15 +428,22 @@ public partial class ReviewPage : UserControl
             return;
         try
         {
-            var result = await workspace.RequestAsync("inference_runs", new { project_path = attachedProject });
-            var runs = result.GetProperty("runs").EnumerateArray().Select(row =>
-                new Saved(Text(row, "id"), Text(row, "finished_at"), row.GetProperty("output").GetProperty("completed").GetInt32())).ToArray();
+            string project = attachedProject;
+            var result = await workspace.RequestAsync("inference_runs", new { project_path = project });
+            if (project != workspace.ProjectPath || !workspace.CanEdit)
+                return;
+            var runs = SavedInferenceRun.Read(result);
+            if (runs.Length == 0)
+            {
+                Note.Text = "프로젝트에 보관된 추론 결과가 없습니다.";
+                return;
+            }
             var list = new ListBox { ItemsSource = runs, DisplayMemberPath = "Label", Margin = new Thickness(12), SelectedIndex = 0 };
             var dialog = new Window { Owner = Window.GetWindow(this), Title = "보관된 추론", Width = 420, Height = 350,
                 Content = list, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is Saved) dialog.DialogResult = true; };
-            list.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && list.SelectedItem is Saved) dialog.DialogResult = true; };
-            if (dialog.ShowDialog() == true && list.SelectedItem is Saved saved)
+            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is SavedInferenceRun) dialog.DialogResult = true; };
+            list.KeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem is SavedInferenceRun) dialog.DialogResult = true; };
+            if (dialog.ShowDialog() == true && list.SelectedItem is SavedInferenceRun saved)
             {
                 ClearReview();
                 openedFromHistory = archived = true;
@@ -535,6 +551,7 @@ public partial class ReviewPage : UserControl
             if (revision != pageRevision)
                 return;
             resultModel = Text(page, "result_model");
+            normalizedScores = page.GetProperty("score_normalized").GetBoolean();
             if (page.TryGetProperty("segment_rules", out var rules))
             {
                 savedRules = rules.Deserialize<SegmentRules>();

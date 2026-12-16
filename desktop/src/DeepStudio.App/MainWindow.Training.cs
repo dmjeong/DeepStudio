@@ -54,6 +54,16 @@ public partial class MainWindow
         if (!RecipeKeys().IsSupersetOf(["optimizer", "scheduler", "warmup_epochs", "early_stop_patience",
             "class_weights", "segmentation_loss", "freeze_backbone", "backbone_lr_mult"]))
             throw new InvalidOperationException("U-Net Lite 학습 상세 설정 일부가 누락되었습니다.");
+        // The worker uses the anomaly method even for legacy projects without a model ID.
+        var patchcore = new TrainingRecipeWindow(recipeDefaults, JsonSerializer.SerializeToElement(new
+        {
+            patchcore = true, augmentation = new[] { "horizontal_flip", "rotation", "color_jitter" }
+        }), new Dictionary<string, object?>(), "anomaly", "", false);
+        var fitKeys = patchcore.EditableKeys.ToHashSet();
+        patchcore.Close();
+        if (!fitKeys.IsSupersetOf(["patchcore_weights", "patchcore_append", "patchcore_sampling_ratio", "rotation"]) ||
+            fitKeys.Overlaps(["optimizer", "learning_rate", "scheduler", "freeze_backbone"]))
+            throw new InvalidOperationException("PatchCore 특징 수집과 학습 상세 설정 항목이 다릅니다.");
         TrainingCrop.IsChecked = true;
         ApplyMode();
         if (!TrainingCrop.IsEnabled || !TrainingCropWidth.IsEnabled || !TryAddTrainingCrop(options) ||
@@ -168,8 +178,14 @@ public partial class MainWindow
     private void ApplyMode()
     {
         var mode = TrainingMode.SelectedItem as ModeOption;
+        bool patchcore = mode is not null && Enabled(mode.Capabilities, "patchcore");
+        EpochsInput.IsEnabled = AmpInput.IsEnabled = !patchcore;
         TrainingHelp.Text = mode?.Help ?? "이 프로젝트에서 사용할 학습 모드를 확인하세요.";
-        if (mode is not null && mode.MissingAsset.Length != 0)
+        if (patchcore)
+            TrainingHelp.Text = "고정된 백본으로 정상 이미지의 특징을 한 번 수집합니다. 학습 상세 설정에서 가중치 소스를 선택하세요.";
+        bool localWeights = patchcore && recipeOverrides.TryGetValue("patchcore_weight_source", out var source)
+            && source is "backbone" or "patchcore";
+        if (!localWeights && mode is not null && mode.MissingAsset.Length != 0)
             TrainingHelp.Text += $" 사전학습 파일이 없으면 학습을 시작할 때 자동으로 받습니다 · {mode.MissingAsset}";
         OriginalSize.IsEnabled = mode is not null && Enabled(mode.Capabilities, "original_size_training");
         PatchTraining.IsEnabled = mode is not null && Enabled(mode.Capabilities, "patch_training");
@@ -270,8 +286,6 @@ public partial class MainWindow
             {
                 kind = "training_advice", project_path = workspace.ProjectPath, draft
             }, "데이터셋 결함 크기 분석 중");
-            if (job.Status == "cancelled")
-                return;
             if (!Enabled(job.Output, "ok"))
             {
                 MessageBox.Show(this, Get(job.Output, "message"), "데이터에 맞게 자동 설정");
@@ -342,7 +356,10 @@ public partial class MainWindow
     private void OpenRecipe(object sender, RoutedEventArgs e)
     {
         if (CreateRecipeWindow() is { } window && window.ShowDialog() == true)
+        {
             recipeOverrides = window.Values;
+            ApplyMode();
+        }
     }
 
     private void ChooseCheckpoint(object sender, RoutedEventArgs e) => ChooseWeight(CheckpointInput);

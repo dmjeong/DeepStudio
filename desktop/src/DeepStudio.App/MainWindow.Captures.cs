@@ -116,7 +116,10 @@ public partial class MainWindow
                         if (Analysis.Chart.ActualHeight < 80 || Analysis.Chart.SeriesCount < 2)
                             throw new InvalidDataException($"Missing or clipped model analysis curves: {Analysis.Chart.RenderSize}.");
                     }
-                    else CheckVisible(Analysis.Tabs.SelectedIndex == 1 ? Analysis.Scores : Analysis.Settings, Analysis);
+                    else CheckVisible(Analysis.Tabs.SelectedIndex switch
+                    {
+                        1 => Analysis.Scores, 2 => Analysis.Settings, 3 => Analysis.EpochTable, _ => (FrameworkElement)Analysis.Logs
+                    }, Analysis);
                 }
                 if (page == SmokePage.Dataset)
                     Dataset.CheckEditorLayout();

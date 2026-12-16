@@ -54,7 +54,11 @@ public partial class ModelAnalysisPage
         foreach (var score in result.GetProperty("score_rows").EnumerateArray())
             Row("Best", Text(score, "label"), score.GetProperty("numbers").EnumerateArray().Select(v => Real(Numeric(v))));
         foreach (var row in result.GetProperty("setting_rows").EnumerateArray())
-            Row("설정", Text(row, "label"), Values(row).Select(CsvText));
+        {
+            var recorded = row.GetProperty("recorded");
+            Row("설정", Text(row, "label"), Values(row).Select((value, i) =>
+                recorded[i].GetBoolean() ? CsvText(value) : ""));
+        }
         foreach (string metric in Map(result, "metric_labels").Keys.Order())
         {
             var series = result.GetProperty("comparison").EnumerateArray().Select(run => Points(run, metric)).ToArray();

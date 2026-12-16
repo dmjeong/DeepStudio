@@ -22,42 +22,6 @@ public partial class DatasetPage
         ReviewNextButton.IsEnabled = ReviewButton.IsEnabled;
     }
 
-    private bool ApplySavedReview(JsonElement response, bool requestedReview)
-    {
-        if (loadedImage is not { } previous)
-            return false;
-        var updated = previous with { Annotated = true, Reviewed = IsReviewed(response) };
-        loadedImage = updated;
-        int index = FindImage(previous.Path);
-        bool matches = annotationFilter switch
-        {
-            "unlabeled" => false,
-            "reviewed" => updated.Reviewed,
-            "needs_review" => !updated.Reviewed,
-            _ => true,
-        };
-        if (index >= 0)
-        {
-            if (matches)
-            {
-                source[index] = updated;
-                Images.SelectedItem = updated;
-            }
-            else
-            {
-                source.RemoveAt(index);
-                totalImages--;
-            }
-        }
-        if (response.TryGetProperty("review_error", out var error))
-        {
-            Note.Text = $"정답은 저장됐습니다. 검수 상태를 저장하지 못했습니다. {error.GetString()}";
-            return false;
-        }
-        Note.Text = updated.Reviewed ? $"{updated.Name} 검수를 완료했습니다." : $"{updated.Name} 정답을 저장했습니다.";
-        return !requestedReview || updated.Reviewed;
-    }
-
     private int FindImage(string path)
     {
         for (int i = 0; i < source.Count; i++)
@@ -74,23 +38,93 @@ public partial class DatasetPage
 
     internal async Task<bool> SaveAnnotationAsync(bool reviewed = false, bool advance = false)
     {
-        if (loadedImage is not { } current)
+        if (workspace is null || loadedImage is not { } image || loading || WorkspaceBusy() ||
+            stroking || IsDrawingBox || polygonPoints.Count != 0 || (!reviewed && !IsDirty))
             return false;
-        int currentIndex = FindImage(current.Path);
-        bool saved = IsBoxTask ? await SaveBoxesAsync(reviewed) : await SaveMaskAsync(reviewed);
-        bool removed = currentIndex >= 0 && FindImage(current.Path) < 0;
+        SetLoading(true);
+        try
+        {
+            JsonElement record;
+            if (boxEditing is { } boxes)
+            {
+                record = await workspace.RequestAsync("boxes_save", new
+                {
+                    project_path = loadedProject, split = loadedSplit, path = image.Path, revision,
+                    project_digest = workspace.DatasetDigest, reviewed,
+                    annotations = boxes.Rows.Select(row => new { class_id = row.ClassId, coordinates = row.Coordinates }),
+                });
+            }
+            else if (mask is { } editor)
+            {
+                record = await workspace.RequestAsync("mask_save", new
+                {
+                    project_path = loadedProject, split = loadedSplit, path = image.Path, revision,
+                    project_digest = workspace.DatasetDigest, reviewed, indices_b64 = Convert.ToBase64String(editor.Pixels.Span),
+                });
+            }
+            else return false;
+
+            revision = Text(record, "revision");
+            workspace.AcceptDatasetRevision(record);
+            boxEditing?.MarkSaved();
+            if (mask is not null)
+            {
+                mask.MarkSaved();
+                LoadMaskObjects(record, replaceEditor: false);
+            }
+            await FinishDraftAsync();
+            return await ApplySavedReviewAsync(record, reviewed, advance);
+        }
+        catch (Exception error) { Note.Text = error.Message; return false; }
+        finally { SetLoading(false); }
+    }
+
+    private async Task<bool> ApplySavedReviewAsync(JsonElement response, bool requestedReview = false,
+        bool advance = false, string? confirmation = null)
+    {
+        if (loadedImage is not { } previous)
+            return false;
+        var updated = previous with { Annotated = true, Reviewed = IsReviewed(response) };
+        loadedImage = updated;
+        int index = FindImage(previous.Path);
+        bool matches = annotationFilter switch
+        {
+            "unlabeled" => false,
+            "reviewed" => updated.Reviewed,
+            "needs_review" => !updated.Reviewed,
+            _ => true,
+        };
+        bool removed = index >= 0 && !matches;
+        if (removed)
+        {
+            source.RemoveAt(index);
+            totalImages--;
+            ClearMask();
+        }
+        else if (index >= 0)
+        {
+            source[index] = updated;
+            Images.SelectedItem = updated;
+        }
+
+        bool saved = !requestedReview || updated.Reviewed;
+        if (response.TryGetProperty("review_error", out var error))
+        {
+            confirmation = $"정답은 저장됐습니다. 검수 상태를 저장하지 못했습니다. {error.GetString()}";
+            saved = false;
+        }
+        confirmation ??= updated.Reviewed ? $"{updated.Name} 검수를 완료했습니다." : $"{updated.Name} 정답을 저장했습니다.";
+        Note.Text = confirmation;
         if (!removed && (!saved || !advance))
             return saved;
 
         // A completed item drops out of e.g. '검수 대기'. The next item now has
         // the same index, even when it has to be fetched from another page.
-        string confirmation = Note.Text;
-        int target = removed ? currentIndex : currentIndex + 1;
-        if (removed)
-            ClearMask();
+        int target = removed ? index : index + 1;
         if (target >= source.Count && More.Visibility == Visibility.Visible)
         {
             int count = source.Count;
+            SetLoading(false);
             await ReadImagesAsync(true);
             if (count == source.Count && More.Visibility == Visibility.Visible)
                 return saved;
@@ -106,7 +140,6 @@ public partial class DatasetPage
         loading = true;
         Images.SelectedItem = next;
         Images.ScrollIntoView(next);
-        loading = false;
         await ReadAnnotationAsync(next);
         if (mask is not null || boxEditing is not null)
             Note.Text = confirmation;

@@ -130,7 +130,7 @@ public partial class DatasetPage : UserControl
 
         var expected = edited.Pixels.ToArray();
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");
-        await SaveMaskAsync();
+        await SaveAnnotationAsync();
         if (edited.IsDirty)
             throw new InvalidDataException(Note.Text);
         await ReadAnnotationAsync(image);
@@ -170,31 +170,19 @@ public partial class DatasetPage : UserControl
     {
         if (workspace is null || loading || WorkspaceBusy() || Split.SelectedValue is not string split)
             return;
+        var label = Classes.SelectedItem as Label;
+        if (IsImageClassTask && label is null)
+        {
+            Note.Text = "이미지를 가져올 클래스를 선택하세요.";
+            return;
+        }
         var choose = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
         if (choose.ShowDialog(Window.GetWindow(this)) != true || !CanLeaveImage())
             return;
-        await ImportImagesAsync(split, choose.FileNames);
-    }
-
-    private async Task ImportImagesAsync(string split, string[] paths)
-    {
-        if (workspace is null)
-            return;
-        SetLoading(true);
-        try
+        await ApplyDatasetEditAsync(new
         {
-            var label = Classes.SelectedItem as Label;
-            if (workspace.DatasetTask is "classify" or "anomaly" && label is null)
-                throw new InvalidOperationException("이미지를 가져올 클래스를 선택하세요.");
-            await workspace.EditDatasetAsync(new { action = "import", target_split = split, class_name = label?.Name ?? "", paths });
-        }
-        catch (Exception error)
-        {
-            Note.Text = error.Message;
-            return;
-        }
-        finally { SetLoading(false); }
-        await ReadImagesAsync(false);
+            action = "import", target_split = split, class_name = label?.Name ?? "", paths = choose.FileNames,
+        });
     }
 
     private async void MoreImages(object sender, RoutedEventArgs e) => await ReadImagesAsync(true);
@@ -363,30 +351,6 @@ public partial class DatasetPage : UserControl
             }
             Note.Text = error.Message;
         }
-        finally { SetLoading(false); }
-    }
-
-    private async Task<bool> SaveMaskAsync(bool reviewed = false)
-    {
-        if (workspace is null || loadedImage is null || mask is null || loading || stroking || WorkspaceBusy() ||
-            polygonPoints.Count != 0 || (!reviewed && !mask.IsDirty))
-            return false;
-        SetLoading(true);
-        try
-        {
-            var record = await workspace.RequestAsync("mask_save", new
-            {
-                project_path = loadedProject, split = loadedSplit, path = loadedImage.Path, revision,
-                project_digest = workspace.DatasetDigest, indices_b64 = Convert.ToBase64String(mask.Pixels.Span), reviewed,
-            });
-            revision = Text(record, "revision");
-            mask.MarkSaved();
-            workspace.AcceptDatasetRevision(record);
-            LoadMaskObjects(record, replaceEditor: false);
-            await FinishDraftAsync();
-            return ApplySavedReview(record, reviewed);
-        }
-        catch (Exception error) { Note.Text = error.Message; return false; }
         finally { SetLoading(false); }
     }
 

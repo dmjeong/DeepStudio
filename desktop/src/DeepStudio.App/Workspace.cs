@@ -94,7 +94,7 @@ internal sealed partial class Workspace(EngineConnection connection) : INotifyPr
         foreach (var run in project.GetProperty("runs").EnumerateArray().Reverse())
         {
             var path = run.GetProperty("checkpoint_path").GetString();
-            if (path?.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) != true || !System.IO.File.Exists(path))
+            if (!IsExportCheckpoint(path))
                 continue;
             ShowBest(run, saved);
             break;

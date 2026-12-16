@@ -10,8 +10,8 @@ from core.annotation_journal import guarded_dataset
 from core.comparison_evaluation import evaluate_predictions
 from core.dataset_editor import read_annotations, sidecars, split_root
 from core.inference_review import finite
-from core.metrics import AnomalyMetrics
-from core.segmentation_evaluation import aggregate_evaluations, evaluate_segmentation
+from core.metrics import AnomalyMetrics, SegmentationMetrics
+from core.segmentation_evaluation import load_segmentation_target, segmentation_report
 from dataset.center_crop import center_crop_box, validate_center_crop
 from dataset.patchcore_data import NORMAL_NAMES
 from studio_bridge.inference import archived_results
@@ -186,7 +186,7 @@ def _read_labels(run, index):
 
 def _segmentation(project, runs, data, crop):
     names = project.data.class_names
-    reports = [[] for _ in runs]
+    meters = [SegmentationMetrics(len(names), names) for _ in runs]
     labeled = 0
     for index, rows in data:
         path, sha256 = runs[0]["inputs"][index]
@@ -195,32 +195,31 @@ def _segmentation(project, runs, data, crop):
         size = _image_size(path, sha256) if _split(project, path) else None
         if size is None:
             continue
-        labels = [_read_labels(run, index) for run in runs]
-        if any(value is None for value in labels):
-            continue
         # Original-sized labels are the archived maps; use height/width to
         # derive the effective crop for each prediction, not the resized model shape.
         width, height = size
-        box = center_crop_box((width, height), crop)
+        box = center_crop_box(size, crop)
+        target, _ = load_segmentation_target(path, (height, width), names, project, crop_box=box)
+        if target is None or not np.any(target != 255):
+            continue
+        labels = [_read_labels(run, index) for run in runs]
+        if any(value is None for value in labels):
+            continue
         xmin, ymin, xmax, ymax = box
-        image_reports = []
-        for row, label in zip(rows, labels):
+        for meter, row, label in zip(meters, rows, labels):
             mapping = _class_lookup(names, row)
             if label.ndim != 2 or label.shape != (height, width) or label.dtype.kind not in "iu" or (
                 label.size and (label.min() < 0 or label.max() >= len(mapping))
             ):
                 raise ValueError("보관된 예측 마스크가 원본 크기 또는 클래스 계약과 다릅니다.")
             mapped = np.asarray(mapping, dtype=np.int32)[label[ymin:ymax, xmin:xmax]]
-            image_reports.append(evaluate_segmentation(mapped, path, (height, width), names, project, crop_box=box))
-        if any(result.get("status") != "ok" for result in image_reports):
-            continue
+            meter.update(mapped, target)
         labeled += 1
-        for collection, result in zip(reports, image_reports):
-            collection.append(result)
-    evaluated = [aggregate_evaluations(values) if labeled else {} for values in reports]
+    evaluated = [segmentation_report(meter) if labeled else {} for meter in meters]
     for metrics in evaluated:
         if not metrics:
             continue
+        metrics.update(evaluated=labeled, total=labeled)
         for current, pixels in zip(metrics["per_class"], metrics["gt_area"]):
             current["gt_pixels"] = pixels
         foreground = [row["iou"] for row in metrics["per_class"][1:] if row["iou"] is not None]

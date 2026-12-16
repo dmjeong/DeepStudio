@@ -7,7 +7,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
-from core.inference_review import review_page
+from core.inference_review import mask_classes, review_page
 from webapp.storage import read_json, write_json
 
 
@@ -156,12 +156,18 @@ def review(root, project, data):
     if manifest.is_file():
         page["result_model"] = read_json(manifest).get("weights", "")
     columns = ("index", "filename", "source_class", "task", "summary", "decision", "display_score", "inference_sec", "elapsed_sec", "error")
-    page["results"] = [{key: row.get(key) for key in columns} for row in page["results"]]
-    if data.get("thumbnails"):
-        for row in page["results"]:
+    rows = []
+    for record in page["results"]:
+        row = {key: record.get(key) for key in columns}
+        if row["task"] == "segment":
+            evaluation = (record.get("details") or {}).get("segmentation_evaluation") or {}
+            row["source_class"] = ", ".join(mask_classes(evaluation))
+        if data.get("thumbnails"):
             thumb = root / f"{row['index']}.thumb.png"
             if thumb.is_file():
                 row["thumbnail_png"] = base64.b64encode(thumb.read_bytes()).decode("ascii")
+        rows.append(row)
+    page["results"] = rows
     return page
 
 

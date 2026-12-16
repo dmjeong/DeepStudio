@@ -5,9 +5,22 @@ using System.Windows.Controls;
 
 namespace DeepStudio.App;
 
+internal sealed record SavedInferenceRun(string Id, string Label)
+{
+    internal static SavedInferenceRun[] Read(JsonElement response) =>
+        response.GetProperty("runs").EnumerateArray().Select(row =>
+        {
+            string id = row.GetProperty("id").GetString()!;
+            var date = row.GetProperty("finished_at").GetString();
+            if (DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
+                date = timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture);
+            var total = row.GetProperty("output").GetProperty("completed").GetInt32();
+            return new SavedInferenceRun(id, $"{date} · {total:N0}장 · {id[..Math.Min(8, id.Length)]}");
+        }).ToArray();
+}
+
 public partial class InferenceCompareWindow : Window
 {
-    private sealed record SavedRun(string Id, string Label);
     private sealed record ModelRow(string Model, int Successful, string Measures, string ModelMs, string TotalMs, string Status);
     private sealed record ClassRow(string Model, string Name, string Measures, string Support);
     private readonly Workspace workspace;
@@ -28,15 +41,7 @@ public partial class InferenceCompareWindow : Window
         try
         {
             var response = await workspace.RequestAsync("inference_runs", new { project_path = projectPath });
-            var runs = response.GetProperty("runs").EnumerateArray().Select(row =>
-            {
-                string id = Text(row, "id");
-                var date = Text(row, "finished_at");
-                if (DateTimeOffset.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
-                    date = timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture);
-                var total = row.GetProperty("output").GetProperty("completed").GetInt32();
-                return new SavedRun(id, $"{date} · {total:N0}장 · {id[..Math.Min(8, id.Length)]}");
-            }).ToArray();
+            var runs = SavedInferenceRun.Read(response);
             SavedRuns.ItemsSource = runs;
             if (runs.Length < 2)
                 Status.Text = "프로젝트에 같은 시험셋으로 추론한 기록을 두 개 이상 보관하세요.";
@@ -46,17 +51,22 @@ public partial class InferenceCompareWindow : Window
 
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (CompareButton is not null)
-            CompareButton.IsEnabled = !comparing && SavedRuns.SelectedItems.Count is >= 2 and <= 8;
+        if (CompareButton is null || comparing)
+            return;
+        int count = SavedRuns.SelectedItems.Count;
+        CompareButton.IsEnabled = count is >= 2 and <= 8;
+        Models.ItemsSource = PerClass.ItemsSource = null;
+        Summary.Text = Policy.Text = "";
+        Status.Text = count > 8 ? "최대 8개 기록까지 비교할 수 있습니다." : "";
     }
 
     private async void Compare(object sender, RoutedEventArgs e)
     {
-        var ids = SavedRuns.SelectedItems.Cast<SavedRun>().Select(run => run.Id).ToArray();
+        var ids = SavedRuns.SelectedItems.Cast<SavedInferenceRun>().Select(run => run.Id).ToArray();
         if (comparing || ids.Length is < 2 or > 8)
             return;
         comparing = true;
-        CompareButton.IsEnabled = false;
+        SavedRuns.IsEnabled = CompareButton.IsEnabled = false;
         Models.ItemsSource = PerClass.ItemsSource = null;
         Summary.Text = Policy.Text = "";
         Status.Text = "보관 결과와 공통 정답을 비교 중입니다.";
@@ -76,6 +86,7 @@ public partial class InferenceCompareWindow : Window
         finally
         {
             comparing = false;
+            SavedRuns.IsEnabled = true;
             CompareButton.IsEnabled = SavedRuns.SelectedItems.Count is >= 2 and <= 8;
         }
     }

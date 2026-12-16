@@ -30,16 +30,17 @@ def _key(run):
     return run.config_snapshot.get("job_id") or "", run.run_id
 
 
+def _run_files(run, archives):
+    folder = archives.get((run.config_snapshot.get("job_id"), run.run_id))
+    csv = Path(run.checkpoint_path).parent / "best_result.csv" if run.checkpoint_path else None
+    return {"journal_path": str(folder) if folder else None,
+            "best_csv": str(csv) if csv and csv.is_file() else None}
+
+
 def history(project):
     tracks, archives, issues = analysis_history(project)
-    rows = []
-    for run in tracks[-HISTORY_LIMIT:][::-1]:
-        record = asdict(run)
-        location = archives.get((run.config_snapshot.get("job_id"), run.run_id))
-        csv = Path(run.checkpoint_path).parent / "best_result.csv" if run.checkpoint_path else None
-        rows.append({**record, "job_id": _key(run)[0], "model_name": run_model_name(run),
-                     "journal_path": str(location) if location else None,
-                     "best_csv": str(csv) if csv and csv.is_file() else None})
+    rows = [{**asdict(run), "job_id": _key(run)[0], "model_name": run_model_name(run),
+             **_run_files(run, archives)} for run in reversed(tracks[-HISTORY_LIMIT:])]
     return {"runs": rows, "issues": issues}
 
 
@@ -129,7 +130,9 @@ def history_analysis(project, selected):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             messages = f"로그를 읽을 수 없습니다. {exc}"
         labels.update({metric: metric_label(metric, project.task) for metric in series})
-        comparison.append({"summary": history_summary(run, series), "scope": evaluation_scope(run, project.task),
+        comparison.append({"run_id": run.run_id, "job_id": _key(run)[0],
+                           "config_snapshot": run.config_snapshot, **_run_files(run, archives),
+                           "summary": history_summary(run, series), "scope": evaluation_scope(run, project.task),
                            "series": {metric: sorted(points.items()) for metric, points in series.items()},
                            "best_epoch": run.best_epoch, "messages": messages})
         scores.append(best_results(run, project.task))
@@ -149,7 +152,8 @@ def history_analysis(project, selected):
     for key in sorted(set().union(*(value.keys() for value in settings))):
         same = len(settings) > 1 and all(key in value and value[key] == settings[0].get(key) for value in settings)
         setting_rows.append({"label": key, "same": same,
-                             "values": [value_text(value[key]) if key in value else "미기록" for value in settings]})
+                             "values": [value_text(value[key]) if key in value else "미기록" for value in settings],
+                             "recorded": [key in value for value in settings]})
     return {"comparison": comparison, "score_rows": score_rows, "setting_rows": setting_rows,
             "metric_labels": labels, "directions": {key: _direction(key) for key in labels}, "issues": issues}
 

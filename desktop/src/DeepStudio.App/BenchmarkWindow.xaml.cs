@@ -88,7 +88,7 @@ public partial class BenchmarkWindow : Window
         Status.Text = "비교 중";
         try
         {
-            var result = await workspace.RunPrecisionBenchmarkAsync(options, ReadEvent);
+            var result = await workspace.RunWorkspaceJobAsync(options, "CPU 실행기와 정밀도 비교 중", ReadEvent);
             SetReport(result.Output.GetProperty("report_path").GetString());
             Status.Text = $"{result.Output.GetProperty("passed_count").GetInt32()}개 완료 · " +
                 $"{result.Output.GetProperty("failed_count").GetInt32()}개 실패";

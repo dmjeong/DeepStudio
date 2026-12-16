@@ -102,13 +102,7 @@ public partial class DatasetPage
                 project_path = loadedProject, project_digest = workspace.DatasetDigest, split = loadedSplit, path = image.Path,
                 revision, object_ids = ids, flag, value,
             });
-            revision = Text(record, "revision");
-            workspace.AcceptDatasetRevision(record);
-            LoadMaskObjects(record, replaceEditor: true);
-            BeginDraftTracking();
-            ApplySavedReview(record, requestedReview: false);
-            Note.Text = $"선택한 객체 {ids.Length}개의 표시·잠금 상태를 저장했습니다.";
-            return true;
+            return await ApplyMaskObjectChangesAsync(record, $"선택한 객체 {ids.Length}개의 표시·잠금 상태를 저장했습니다.");
         }
         catch (Exception error) { Note.Text = error.Message; return false; }
         finally { SetLoading(false); }
@@ -163,18 +157,25 @@ public partial class DatasetPage
             var record = await Request(true);
             if (!record.GetProperty("split").GetBoolean())
                 return;
-            revision = Text(record, "revision");
-            workspace.AcceptDatasetRevision(record);
-            LoadMaskObjects(record, replaceEditor: true);
-            BeginDraftTracking();
-            ApplySavedReview(record, requestedReview: false);
-            var created = record.GetProperty("object_ids").EnumerateArray().Select(value => value.GetString()).ToHashSet();
-            foreach (var child in MaskObjectsList.Items.OfType<MaskObject>().Where(child => created.Contains(child.Id)))
-                MaskObjectsList.SelectedItems.Add(child);
-            Note.Text = $"{bounds.Length:N0}개 객체로 나눴습니다. 정답 마스크 픽셀은 같습니다.";
+            await ApplyMaskObjectChangesAsync(record, $"{bounds.Length:N0}개 객체로 나눴습니다. 정답 마스크 픽셀은 같습니다.");
         }
         catch (Exception error) { Note.Text = error.Message; }
         finally { SetLoading(false); }
+    }
+
+    private async Task<bool> ApplyMaskObjectChangesAsync(JsonElement record, string confirmation)
+    {
+        revision = Text(record, "revision");
+        workspace!.AcceptDatasetRevision(record);
+        LoadMaskObjects(record, replaceEditor: true);
+        BeginDraftTracking();
+        if (record.TryGetProperty("object_ids", out var ids))
+        {
+            var created = ids.EnumerateArray().Select(value => value.GetString()).ToHashSet();
+            foreach (var child in MaskObjectsList.Items.OfType<MaskObject>().Where(child => created.Contains(child.Id)))
+                MaskObjectsList.SelectedItems.Add(child);
+        }
+        return await ApplySavedReviewAsync(record, confirmation: confirmation);
     }
 
     private async Task VerifyMaskObjectFlagsAsync(int x, int y)

@@ -151,5 +151,14 @@ public partial class DatasetPage
         if (source.Count != 1 || !await SaveAnnotationAsync(reviewed: true) || source.Count != 0 ||
             ImageSource.Source is not null || loadedImage is not null || ReviewButton.IsEnabled)
             throw new System.IO.InvalidDataException($"마지막 검수 완료 후 필터와 화면이 다릅니다. {Note.Text}");
+
+        annotationFilter = "reviewed";
+        AnnotationFilter.SelectedValue = annotationFilter;
+        await ReadImagesAsync(false);
+        var ids = MaskObjectsList.Items.OfType<MaskObject>().Select(item => item.Id).ToArray();
+        if (source.Count != 1 || loadedImage is not { Reviewed: true } reviewed ||
+            !await SaveMaskObjectFlagAsync(reviewed, ids, "hidden", true) || source.Count != 0 ||
+            ImageSource.Source is not null || loadedImage is not null || ReviewButton.IsEnabled)
+            throw new System.IO.InvalidDataException($"객체 변경 후 검수 완료 필터와 화면이 다릅니다. {Note.Text}");
     }
 }

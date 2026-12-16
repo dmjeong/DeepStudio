@@ -107,9 +107,47 @@ def _configure_selection(project, model_id, spec):
         cfg.efficientnet_model = model_id
     if model_id in PATCHCORE_BACKBONES and (changed or cfg.anomaly_method != "reconstruction"):
         cfg.anomaly_method = "patchcore"
+        if cfg.patchcore_backbone != PATCHCORE_BACKBONES[model_id]:
+            # Loading a previous bank would silently restore the old backbone.
+            cfg.patchcore_weights = ""
+            cfg.patchcore_append = False
         cfg.patchcore_backbone = PATCHCORE_BACKBONES[model_id]
     if model_id == "dinomaly_vits14":
         cfg.anomaly_method = "dinomaly"
+
+
+def _configure_patchcore_fit(project):
+    # Legacy projects may have an empty model ID or a PatchCore ID with reconstruction.
+    cfg = project.training
+    if project.task != "anomaly" or cfg.anomaly_method != "patchcore":
+        return False
+    cfg.epochs, cfg.use_amp = 1, False
+    if cfg.patchcore_weight_source == "imagenet":
+        cfg.patchcore_weights = ""
+    return True
+
+
+def _validate_patchcore(cfg):
+    from dataset.center_crop import configured_center_crop
+
+    configured_center_crop(cfg)
+    if not 0 < cfg.patchcore_sampling_ratio <= 1:
+        raise ValueError("PatchCore 코어셋 비율은 0보다 크고 1 이하여야 합니다.")
+    if not 0 <= cfg.patchcore_augmentation_views <= 10 or cfg.patchcore_seed < 0:
+        raise ValueError("PatchCore 정상 증강 반복은 0~10, 시드는 0 이상의 정수여야 합니다.")
+    if cfg.patchcore_augmentation_views:
+        from dataset.patchcore_augmentation import augmentation_config
+
+        augmentation_config(cfg.augmentation)
+    source = cfg.patchcore_weight_source
+    if source not in ("imagenet", "backbone", "patchcore"):
+        raise ValueError("지원하지 않는 PatchCore 가중치 소스입니다.")
+    if cfg.patchcore_append and source != "patchcore":
+        raise ValueError("메모리 뱅크에 추가하려면 기존 PatchCore 체크포인트를 선택하세요.")
+    if source != "imagenet":
+        path = Path(cfg.patchcore_weights)
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError("PatchCore 학습 상세 설정에서 로컬 가중치 파일을 선택하세요.")
 
 
 def training_asset_id(project, mode):
@@ -149,9 +187,11 @@ def training_options(project, model_id=None):
     spec = registry.get(model_id) if model_id else None
     _configure_selection(project, model_id, spec)
     cfg, model = project.training, project.model
+    patchcore = _configure_patchcore_fit(project)
     modes = []
     for key in _native_modes(project.task, model_id) if selected["operation"] == "train" else ():
         capabilities = training_capabilities(project.task, key, cfg.anomaly_method, model_id=model_id)
+        capabilities["patchcore"] = patchcore
         needs_checkpoint = key.endswith(("_resume", "_transfer"))
         if key.endswith("_resume"):
             extensions = [".pt", ".pth", ".tar"]
@@ -160,8 +200,8 @@ def training_options(project, model_id=None):
         else:
             extensions = [".pt", ".pth", ".tar"] if needs_checkpoint else []
         label = MODE_LABELS[key]
-        if model_id in PATCHCORE_BACKBONES:
-            label = "정상 이미지의 PatchCore 특징 수집" if cfg.anomaly_method == "patchcore" else "재구성 기반 이상 탐지"
+        if project.task == "anomaly" and key == "custom":
+            label = "정상 이미지의 PatchCore 특징 수집" if patchcore else "재구성 기반 이상 탐지"
         modes.append({"id": key, "label": label, "help": MODE_HELP[key] if label == MODE_LABELS[key] else "",
                       "capabilities": capabilities,
                       "requires_checkpoint": needs_checkpoint, "pretrained_asset": _mode_asset(project, key),
@@ -231,6 +271,9 @@ def apply_training_options(project, options):
     if mode not in modes:
         raise ValueError("선택한 모델은 이 학습 모드를 지원하지 않습니다.")
     cfg.training_mode = mode
+    if checked.get("patchcore_weight_source", cfg.patchcore_weight_source) != cfg.patchcore_weight_source:
+        cfg.patchcore_weights = ""
+        cfg.patchcore_append = False
     for key, value in checked.items():
         if key == "augmentation":
             cfg.augmentation = AugmentationConfig(**{**asdict(cfg.augmentation), **value})
@@ -239,6 +282,8 @@ def apply_training_options(project, options):
             if not Path(value).is_absolute() or not Path(value).is_file():
                 raise ValueError(f"존재하는 모델 파일의 절대 경로가 필요합니다: {key}")
         setattr(project.model if key in MODEL_OPTIONS else cfg, key, value)
+    if _configure_patchcore_fit(project):
+        _validate_patchcore(cfg)
     if model_id in EFFICIENTNET_IDS and cfg.efficientnet_model != model_id:
         raise ValueError("EfficientNet 모델 ID와 백본 선택이 다릅니다.")
     if model_id in FIXED_INPUT_IDS and not cfg.original_size_training and cfg.input_size != spec.input_size[0]:
@@ -254,6 +299,7 @@ def apply_training_options(project, options):
     if cfg.training_mode.endswith(("_resume", "_transfer")) and not project.model.pretrained_weights:
         raise ValueError("선택한 학습 모드에 사용할 로컬 체크포인트를 지정하세요.")
     validate_training_options(project)
+
 
 def dashboard_selections(project):
     from core.best_metrics import best_epoch_metrics, selection_value_for_display

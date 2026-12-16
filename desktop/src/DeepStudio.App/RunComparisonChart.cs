@@ -6,7 +6,7 @@ using System.Windows.Media;
 
 namespace DeepStudio.App;
 
-internal sealed record AnalysisCurve(string Label, Brush Color, int Best, IReadOnlyList<(int Epoch, double Value)> Points);
+internal sealed record AnalysisCurve(string Label, Brush Color, int Best, IReadOnlyList<(int Epoch, double Value)> Points, bool Dashed = false);
 
 public sealed class RunComparisonChart : FrameworkElement
 {
@@ -149,7 +149,9 @@ public sealed class RunComparisonChart : FrameworkElement
             }
         }
         path.Freeze();
-        drawing.DrawGeometry(null, new Pen(run.Curve.Color, 2) { LineJoin = PenLineJoin.Round }, path);
+        var pen = new Pen(run.Curve.Color, 2) { LineJoin = PenLineJoin.Round };
+        if (run.Curve.Dashed) pen.DashStyle = DashStyles.Dash;
+        drawing.DrawGeometry(null, pen, path);
         var rim = new Pen(Brushes.White, 1);
         foreach (var point in markers)
             drawing.DrawEllipse(run.Curve.Color, rim, point, 3.3, 3.3);

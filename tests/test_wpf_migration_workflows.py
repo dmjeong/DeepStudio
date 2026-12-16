@@ -69,6 +69,29 @@ def test_mlflow_viewer_uses_loopback_and_closes_with_the_connection(tmp_path):
         urlopen(url, timeout=3)
 
 
+def test_segmentation_class_filter_uses_mask_pixels_before_paging(tmp_path):
+    from studio_bridge.inference import review
+    from webapp.storage import read_json, write_json
+
+    names = ["background", "흠집", "큰 흠집"]
+    for index, areas in enumerate(([10, 0, 2], [8, 3, 1], [0, 12, 0], None)):
+        evaluation = ({"status": "ok", "class_names": names, "gt_area": areas}
+                      if areas is not None else {"status": "unavailable"})
+        write_json(tmp_path / f"{index}.json", {
+            "index": index, "image_path": f"lot/{index}.png", "status": "ok", "task": "segment",
+            "source_class": "", "details": {"class_names": names, "segmentation_evaluation": evaluation},
+        })
+
+    page = review(tmp_path, None, {"class_name": "흠집", "limit": 1})
+    assert page["filtered_total"] == 2
+    assert page["results"][0]["index"] == 1
+    assert page["results"][0]["source_class"] == "background, 흠집, 큰 흠집"
+    assert review(tmp_path, None, {"class_name": "흠집", "offset": 1})["results"][0]["index"] == 2
+    unknown = review(tmp_path, None, {"class_name": "__unknown__"})
+    assert [row["index"] for row in unknown["results"]] == [3]
+    assert read_json(tmp_path / "1.json")["source_class"] == ""
+
+
 def test_selected_region_renders_one_original_component(tmp_path):
     import base64
     import io

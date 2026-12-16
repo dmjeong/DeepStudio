@@ -49,11 +49,10 @@ public partial class DatasetPage
             double width = (corners.Max(point => point.X) - corners.Min(point => point.X)) * imageWidth;
             double height = (corners.Max(point => point.Y) - corners.Min(point => point.Y)) * imageHeight;
             ShowGrid(width, height, (copy, _, _) => seed.GridCopy(copy.X, copy.Y, imageWidth, imageHeight) is { } label &&
-                !boxes.Rows.Any(row => row.ClassId == label.ClassId && row.Coordinates.Length == label.Coordinates.Length &&
-                    row.Coordinates.Zip(label.Coordinates).All(pair => Math.Abs(pair.First - pair.Second) < 1e-9)) ? label : null,
+                !boxes.Rows.Any(label.SameGridPosition) ? label : null,
                 copies =>
                 {
-                    if (!boxes.AddCopies(copies.Select(item => item.Outline)))
+                    if (!boxes.ApplyGrid(copies.Select(item => item.Outline)))
                         return 0;
                     RedrawBoxes();
                     return copies.Count;
@@ -145,13 +144,12 @@ public partial class DatasetPage
         var dialog = new AnchoredGridWindow(photo, null, imageWidth, imageHeight, center, width, height, seed, true,
             (cell, replace) => seed.AnchoredCopy(cell, center, imageWidth, imageHeight, classId) is { } label &&
                 !initialRows.Where((_, index) => !(cell.IsSeed && replace && index == seedIndex))
-                    .Any(row => row.ClassId == label.ClassId && row.Coordinates.Length == label.Coordinates.Length &&
-                        row.Coordinates.Zip(label.Coordinates).All(pair => Math.Abs(pair.First - pair.Second) < 1e-9))
+                    .Any(label.SameGridPosition)
                 ? new(cell, label) : null)
         { Owner = Window.GetWindow(this) };
         if (dialog.ShowDialog() != true || !ReferenceEquals(boxEditing, editor) || editor.Rows != initialRows)
             return;
-        if (editor.ApplyGrid(seedIndex, dialog.ReplaceSelectedSeed, dialog.Selected.Select(item => item.Outline)))
+        if (editor.ApplyGrid(dialog.Selected.Select(item => item.Outline), dialog.ReplaceSelectedSeed ? seedIndex : null))
         {
             selectedBox = editor.Rows.Length - dialog.Selected.Count;
             RedrawBoxes();

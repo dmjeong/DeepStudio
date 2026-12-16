@@ -139,57 +139,6 @@ internal sealed partial class Workspace
         Status = "내보내기를 완료했습니다.";
     });
 
-    internal async Task ImportSegmentationImagesAsync(string split, string[] paths)
-    {
-        if (!CanEdit || !IsSegmentationProject)
-            throw new InvalidOperationException("분할 프로젝트를 열고 진행 중인 작업을 먼저 완료하세요.");
-        busy = true;
-        NotifyWorkflowOptions();
-        try
-        {
-            BeginJob("분할 이미지 가져오는 중");
-            await Workflow.RunJobAsync(new
-            {
-                kind = "dataset_edit", project_path = ProjectPath, project_digest = projectDigest,
-                edit = new { action = "import", target_split = split, paths },
-            }, ReadEvent);
-            var latest = await RequestAsync("project_open", new { path = ProjectPath });
-            projectDigest = RequiredString(latest, "project_digest");
-            JobProgress = 100;
-            Status = "이미지 가져오기를 완료했습니다.";
-        }
-        finally
-        {
-            busy = false;
-            NotifyWorkflowOptions();
-        }
-    }
-
-    internal async Task<StudioJobResult> RunPrecisionBenchmarkAsync(object options, Action<JsonElement> onEvent)
-    {
-        if (!CanEdit)
-            throw new InvalidOperationException("실행 중인 작업을 먼저 완료하세요.");
-        busy = true;
-        NotifyWorkflowOptions();
-        try
-        {
-            BeginJob("CPU 실행기와 정밀도 비교 중");
-            var result = await Workflow.RunJobAsync(options, onEvent);
-            Status = "정밀도 비교를 완료했습니다.";
-            return result;
-        }
-        catch (Exception error)
-        {
-            Status = error.Message;
-            throw;
-        }
-        finally
-        {
-            busy = false;
-            NotifyWorkflowOptions();
-        }
-    }
-
     internal Task CreateKeyAsync(string path) => RunAsync(async () =>
     {
         await Workflow.CreateKeyAsync(path);

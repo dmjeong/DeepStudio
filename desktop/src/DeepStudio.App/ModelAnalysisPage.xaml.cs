@@ -65,7 +65,7 @@ public partial class ModelAnalysisPage : UserControl
     private string preferred = "", issues = "";
     private JsonElement? comparison;
     private int generation;
-    private bool updating;
+    private bool updating, loadingHistory, savingHistory;
     private CancellationTokenSource? trackingRequest;
 
     public ModelAnalysisPage()
@@ -104,6 +104,7 @@ public partial class ModelAnalysisPage : UserControl
         trackingRequest?.Cancel();
         project = "";
         history = [];
+        loadingHistory = false;
         selected.Clear();
         labels.Clear();
         directions.Clear();
@@ -128,9 +129,9 @@ public partial class ModelAnalysisPage : UserControl
         bool ready = workspace?.CanEdit == true && project.Length > 0;
         Refresh.IsEnabled = workspace?.CanEdit == true;
         Tracking.IsEnabled = ready && trackingRequest is null;
-        Details.IsEnabled = ready && history.Length > 0;
-        RunList.IsEnabled = ready;
-        SaveReport.IsEnabled = ready && comparison.HasValue;
+        EpochCsv.IsEnabled = ready && !savingHistory && history.Length > 0;
+        SelectionTools.IsEnabled = RunList.IsEnabled = ready && !loadingHistory;
+        SaveReport.IsEnabled = ready && !loadingHistory && comparison.HasValue;
     }
 
     private void ShowEmpty(string title, string detail)
@@ -177,7 +178,8 @@ public partial class ModelAnalysisPage : UserControl
         var previous = selected.Select(r => r.Key).ToArray();
         bool first = history.Length == 0;
         Note.Text = "프로젝트의 학습 기록을 불러오는 중입니다.";
-        RunList.IsEnabled = SaveReport.IsEnabled = false;
+        loadingHistory = true;
+        UpdateAvailability();
         try
         {
             var result = await workspace.RequestAsync("training_history", new { project_path = project, overview = true });
@@ -200,6 +202,7 @@ public partial class ModelAnalysisPage : UserControl
             int total = result.GetProperty("total").GetInt32();
             RunCount.Text = $"{history.Select(r => r.Model).Distinct().Count()}개 모델  ·  " +
                 (total > history.Length ? $"전체 {total:N0}회 중 최근 {history.Length}회" : $"학습 {history.Length}회");
+            loadingHistory = false;
             await SelectionChangedAsync();
         }
         catch (Exception error)
@@ -289,6 +292,8 @@ public partial class ModelAnalysisPage : UserControl
         Scores.ItemsSource = Settings.ItemsSource = EpochTable.ItemsSource = null;
         CurveMetric.ItemsSource = null;
         Chart.SetCurves([]);
+        LogRun.ItemsSource = null;
+        Journal.IsEnabled = BestCsv.IsEnabled = false;
         Logs.Text = Legend.Text = "";
     }
 
@@ -296,6 +301,7 @@ public partial class ModelAnalysisPage : UserControl
     {
         int stamp = ++generation;
         var reference = (Reference.SelectedItem as Choice)?.Run.Key;
+        var logKey = (LogRun.SelectedItem as Choice)?.Run.Key;
         string metric = ScoreKey;
         var curve = (CurveMetric.SelectedItem as Metric)?.Id;
         ClearDetails();
@@ -337,13 +343,16 @@ public partial class ModelAnalysisPage : UserControl
             var result = await workspace.RequestAsync("training_history", new { project_path = project, selected = keys });
             if (stamp != generation) return;
             var data = result.GetProperty("comparison").EnumerateArray().ToArray();
-            if (data.Length != selected.Count)
+            if (!data.Select(run => new Key(Text(run, "job_id"), Text(run, "run_id")))
+                .SequenceEqual(selected.Select(run => run.Key)))
                 throw new InvalidDataException("선택한 실행과 응답이 일치하지 않습니다. 새로 고침을 누르세요.");
             comparison = result;
-            Logs.Text = string.Join("\n\n", data.Select((item, i) =>
-                $"{Pick(selected[i]).Title}   ·   {selected[i].Time}\n{selected[i].Key.Id}\n{Text(item, "summary")}\n{Text(item, "scope")}\n\n{Text(item, "messages")}"));
+            LogRun.ItemsSource = Reference.ItemsSource;
+            LogRun.SelectedIndex = Math.Max(0, selected.FindIndex(r => r.Key == logKey));
             var options = Map(result, "metric_labels").OrderBy(pair => pair.Key switch { "val_loss" => 0, "train_loss" => 1, _ => 2 })
-                .ThenBy(pair => pair.Key).Select(pair => new Metric(pair.Key, pair.Value)).ToArray();
+                .ThenBy(pair => pair.Key).Select(pair => new Metric(pair.Key, pair.Value)).ToList();
+            if (options.Any(m => m.Id == "val_loss") && options.Any(m => m.Id == "train_loss"))
+                options.Insert(1, new Metric(BothLosses, "학습 · 검증 손실 함께 보기"));
             CurveMetric.ItemsSource = options;
             CurveMetric.SelectedItem = options.FirstOrDefault(m => m.Id == curve) ?? options.FirstOrDefault();
             RefreshSheets();
@@ -391,7 +400,7 @@ public partial class ModelAnalysisPage : UserControl
                 : "같은 검증 데이터로 평가한 실행입니다.";
     }
 
-    private void SetSheet(DataGrid grid, string header, IEnumerable<SheetRow> rows)
+    private void SetSheet(DataGrid grid, string header, IEnumerable<SheetRow> rows, string[]? titles = null)
     {
         grid.Columns.Clear();
         var style = (Style)FindResource("Cell");
@@ -400,10 +409,11 @@ public partial class ModelAnalysisPage : UserControl
             Header = header, Binding = new Binding("Label"), ElementStyle = style,
             Width = grid == EpochTable ? new DataGridLength(76) : new DataGridLength(220), MinWidth = 50
         });
-        for (int i = 0; i < selected.Count; i++)
+        titles ??= selected.Select(r => Pick(r).Title).ToArray();
+        for (int i = 0; i < titles.Length; i++)
             grid.Columns.Add(new DataGridTextColumn
             {
-                Header = Pick(selected[i]).Title, Binding = new Binding($"Cells[{i}]"), ElementStyle = style,
+                Header = titles[i], Binding = new Binding($"Cells[{i}]"), ElementStyle = style,
                 MinWidth = 130, Width = new DataGridLength(1, DataGridLengthUnitType.Star)
             });
         grid.FrozenColumnCount = 1;
@@ -433,7 +443,8 @@ public partial class ModelAnalysisPage : UserControl
         SetSheet(Scores, "Best 지표 · 클래스", result.GetProperty("score_rows").EnumerateArray().Select(ScoreRow));
         var rows = result.GetProperty("setting_rows").EnumerateArray()
             .Where(row => OnlyChanges.IsChecked != true || !row.GetProperty("same").GetBoolean())
-            .Select(row => new SheetRow(Text(row, "label"), Values(row)));
+            .OrderBy(row => SettingOrder(Text(row, "label")))
+            .Select(row => new SheetRow(SettingLabel(Text(row, "label")), Values(row)));
         SetSheet(Settings, "학습 설정", rows);
     }
 
@@ -441,27 +452,32 @@ public partial class ModelAnalysisPage : UserControl
         run.GetProperty("series").TryGetProperty(id, out var points)
             ? points.EnumerateArray().ToDictionary(p => p[0].GetInt32(), p => Numeric(p[1])) : [];
 
+    private const string BothLosses = "train+validation";
+
     private void ChangeCurve(object sender, SelectionChangedEventArgs e)
     {
         if (comparison is not { } result || CurveMetric.SelectedItem is not Metric metric) return;
-        var points = result.GetProperty("comparison").EnumerateArray().Select(run => Points(run, metric.Id)).ToArray();
-        var curves = selected.Select((run, index) =>
+        bool both = metric.Id == BothLosses;
+        string[] keys = both ? ["val_loss", "train_loss"] : [metric.Id];
+        var columns = result.GetProperty("comparison").EnumerateArray().SelectMany((run, i) =>
         {
-            var choice = Pick(run);
-            return new AnalysisCurve(choice.Title, choice.Color, run.Best,
-                points[index].Where(p => p.Value.HasValue).Select(p => (p.Key, p.Value!.Value)).ToArray());
+            var choice = Pick(selected[i]);
+            return keys.Select(key =>
+            {
+                bool train = both && key == "train_loss";
+                string title = both ? $"{choice.Letter} · {(train ? "학습" : "검증")}" : choice.Title;
+                var points = Points(run, key);
+                var curve = new AnalysisCurve(title, choice.Color, choice.Run.Best,
+                    points.Where(p => p.Value.HasValue).Select(p => (p.Key, p.Value!.Value)).ToArray(), train);
+                return (curve, points);
+            });
         }).ToArray();
-        Chart.SetCurves(curves);
-        Legend.Text = "○  Best 에폭    ·    점에 마우스를 올려 값을 비교하세요." +
-            (Chart.SeriesCount < selected.Count ? $"    {selected.Count - Chart.SeriesCount}개 실행 미기록" : "");
-        SetSheet(EpochTable, "에폭", points.SelectMany(p => p.Keys).Distinct().Order()
-            .Select(epoch => new SheetRow(epoch.ToString(), points.Select(p => Number(p.GetValueOrDefault(epoch))).ToArray())));
-    }
-
-    private void OpenDetails(object sender, RoutedEventArgs e)
-    {
-        if (workspace is not null)
-            new TrainingHistoryWindow(workspace) { Owner = Window.GetWindow(this) }.ShowDialog();
+        Chart.SetCurves(columns.Select(c => c.curve).ToArray());
+        Legend.Text = (both ? "실선 검증   ┄  학습    ·    " : "") + "○  Best 에폭    ·    마우스를 올려 값을 비교하세요." +
+            (Chart.SeriesCount < columns.Length ? $"    {columns.Length - Chart.SeriesCount}개 곡선 미기록" : "");
+        SetSheet(EpochTable, "에폭", columns.SelectMany(c => c.points.Keys).Distinct().Order()
+            .Select(epoch => new SheetRow(epoch.ToString(), columns.Select(c => Number(c.points.GetValueOrDefault(epoch))).ToArray())),
+            columns.Select(c => c.curve.Label).ToArray());
     }
 
     private async void OpenTracking(object sender, RoutedEventArgs e)
@@ -473,7 +489,7 @@ public partial class ModelAnalysisPage : UserControl
         Note.Text = "현재 프로젝트의 MLflow를 준비합니다.";
         try
         {
-            await TrainingHistoryWindow.LaunchTrackingAsync(workspace, project, request.Token);
+            await LaunchTrackingAsync(workspace, project, request.Token);
             Note.Text = "로컬 MLflow를 열었습니다.";
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }

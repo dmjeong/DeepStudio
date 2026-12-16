@@ -64,6 +64,59 @@ def test_model_mode_and_input_constraints(tmp_path):
     assert not disabled["runnable"] and not disabled["modes"]
 
 
+def test_patchcore_single_fit_profile_matches_worker_and_preserves_other_engines(tmp_path):
+    current = project(tmp_path, "anomaly")
+    current.training.epochs = 18
+    current.training.use_amp = True
+    for model_id in (current.model.model_id, ""):  # Legacy projects can have no model ID.
+        current.model.model_id = model_id
+        profile = training_options(current)
+        assert profile["modes"][0]["capabilities"]["patchcore"]
+        assert profile["defaults"]["epochs"] == 1 and not profile["defaults"]["use_amp"]
+        assert current.training.epochs == 18 and current.training.use_amp
+        submitted = deepcopy(current)
+        apply_training_options(submitted, {"epochs": 18, "use_amp": True})
+        assert submitted.training.epochs == 1 and not submitted.training.use_amp
+
+    current.model.model_id = "patchcore_resnet18"
+    current.training.anomaly_method = "reconstruction"
+    for model_id in (current.model.model_id, "dinomaly_vits14"):
+        profile = training_options(current, model_id)
+        assert not profile["modes"][0]["capabilities"]["patchcore"]
+        assert profile["defaults"]["epochs"] == 18 and profile["defaults"]["use_amp"]
+
+
+def test_patchcore_source_changes_do_not_reuse_incompatible_weights(tmp_path):
+    current = project(tmp_path, "anomaly")
+    weights = tmp_path / "bank.pt"
+    weights.touch()
+    apply_training_options(current, {"patchcore_weight_source": "patchcore",
+                                     "patchcore_weights": str(weights), "patchcore_append": True})
+    assert training_options(current)["defaults"]["patchcore_append"]
+    other = training_options(current, "patchcore_resnet18")["defaults"]
+    assert not other["patchcore_weights"] and not other["patchcore_append"]
+    with pytest.raises(ValueError, match="가중치"):
+        apply_training_options(deepcopy(current), {"model_id": "patchcore_resnet18"})
+    weights.unlink()
+    apply_training_options(current, {"patchcore_weight_source": "imagenet"})
+    assert current.training.patchcore_weights == "" and not current.training.patchcore_append
+
+
+@pytest.mark.parametrize(("options", "message"), [
+    ({"patchcore_weight_source": "backbone"}, "가중치"),
+    ({"patchcore_weight_source": "unknown"}, "가중치"),
+    ({"patchcore_append": True}, "추가"),
+    ({"patchcore_sampling_ratio": 1.1}, "비율"),
+    ({"patchcore_seed": -1}, "시드"),
+    ({"patchcore_augmentation_views": 11}, "증강"),
+    ({"patchcore_augmentation_views": 1, "augmentation": {"horizontal_flip": 1.2}}, "증강"),
+    ({"patchcore_crop_enabled": True, "patchcore_crop_width": 65537}, "중앙 크롭"),
+])
+def test_invalid_patchcore_options_rejected_before_weight_download(tmp_path, options, message):
+    with pytest.raises(ValueError, match=message):
+        apply_training_options(project(tmp_path, "anomaly"), options)
+
+
 def test_fixed_input_sizes_match_native_workers(tmp_path):
     from core.model_registry import ModelRegistry
     from core.training_modes import SAM2_ADAPTER_IDS

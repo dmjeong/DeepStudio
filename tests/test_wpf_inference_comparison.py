@@ -92,7 +92,7 @@ def test_classification_requires_same_images_and_counts_only_shared_success_and_
         write_json(path, original)
 
 
-def test_segmentation_recalculates_with_current_gt_on_common_captured_original_pixels(tmp_path):
+def test_segmentation_recalculates_with_current_gt_on_common_captured_original_pixels(tmp_path, monkeypatch):
     value = project(tmp_path, "segment", ["흠집"])
     inputs = [image(Path(value.data.test_dir) / name) for name in ["annotated.png", "unlabeled.png"]]
     masks = Path(value.data.root) / "masks" / "test"
@@ -107,7 +107,17 @@ def test_segmentation_recalculates_with_current_gt_on_common_captured_original_p
     crop = {"width": 6, "height": 4}
     archive(value, FIRST, inputs, rows, crop=crop, captured={0: a, 1: a})
     saved = archive(value, SECOND, inputs, rows, crop=crop, captured={0: b, 1: b})
+    opened = []
+    open_image = Image.open
+
+    def track_target(path, *args, **kwargs):
+        if path == masks / inputs[0].name:
+            opened.append(path)
+        return open_image(path, *args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", track_target)
     output = compare_archived(value, [FIRST, SECOND])
+    assert len(opened) == 1
     assert output["ground_truth_count"] == 1 and output["roi"] == crop
     assert output["rows"][0]["metrics"]["mIoU"] == 1.
     assert output["rows"][1]["metrics"]["mIoU"] < .5
@@ -116,6 +126,31 @@ def test_segmentation_recalculates_with_current_gt_on_common_captured_original_p
     output = compare_archived(value, [FIRST, SECOND])
     assert output["ground_truth_count"] == 0
     assert all(row["status"] == "unavailable" and row["metrics"] == {} for row in output["rows"])
+
+
+def test_segmentation_pools_common_pixels_and_remaps_each_model_before_scoring(tmp_path):
+    value = project(tmp_path, "segment", ["흠집"])
+    inputs = [image(Path(value.data.test_dir) / name) for name in ("clear.png", "nick.png", "ignore.png")]
+    masks = Path(value.data.root) / "masks" / "test"
+    background = np.zeros((6, 8), np.uint8)
+    ignored = np.full_like(background, 255)
+    nick = ignored.copy()
+    nick[:, 0] = 1
+    for path, truth in zip(inputs, (background, nick, ignored)):
+        Image.fromarray(truth).save(masks / path.name)
+    names = value.data.class_names
+    archive(value, FIRST, inputs, [{"details": {"class_names": names}}] * 3,
+            captured={0: background, 1: background, 2: background})
+    archive(value, SECOND, inputs, [{"details": {"class_names": names[::-1]}}] * 3,
+            captured={0: 1 - background, 1: background, 2: background})
+
+    result = compare_archived(value, [FIRST, SECOND])
+    assert result["ground_truth_count"] == 2
+    first, second = (row["metrics"] for row in result["rows"])
+    assert first["gt_area"] == second["gt_area"] == [48, 6]
+    assert first["pixel_accuracy"] == pytest.approx(48 / 54)
+    assert first["foreground_miou"] == 0
+    assert second["pixel_accuracy"] == second["foreground_miou"] == 1
 
 
 def test_detection_treats_explicit_empty_label_as_background_but_excludes_unlabeled(tmp_path):

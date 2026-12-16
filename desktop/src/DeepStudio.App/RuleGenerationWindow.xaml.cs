@@ -185,9 +185,17 @@ public partial class RuleGenerationWindow : Window
         options["project_path"] = workspace.ProjectPath;
         options["preview"] = sender is Button { Tag: "preview" };
         Notice.Text = "규칙 기반 생성 중";
-        var result = await workspace.RunWorkspaceJobAsync(options, Notice.Text);
-        await Refresh(result.Id);
-        Notice.Text = result.Status == "cancelled" ? $"생성 중지 · 검수 가능 {count}장" : $"검수 가능 {count}장";
+        try
+        {
+            var result = await workspace.RunWorkspaceJobAsync(options, Notice.Text);
+            await Refresh(result.Id);
+            Notice.Text = $"검수 가능 {count}장";
+        }
+        catch (StudioJobCancelledException stopped)
+        {
+            await Refresh(stopped.JobId);
+            Notice.Text = $"생성 중지 · 검수 가능 {count}장";
+        }
     });
 
     private async void SelectRun(object sender, SelectionChangedEventArgs e)
@@ -260,8 +268,7 @@ public partial class RuleGenerationWindow : Window
             kind = "defect_publish", project_path = workspace.ProjectPath, source_job = run.Id,
             sample_ids = selected.Order().ToArray(), output = OutputFolder.Text.Trim()
         }, "선택 후보 저장 중");
-        Notice.Text = result.Status == "cancelled" ? "저장 중지" :
-            $"저장 {result.Output.GetProperty("saved").GetInt32()}장 · {Text(result.Output, "output_dir")}";
+        Notice.Text = $"저장 {result.Output.GetProperty("saved").GetInt32()}장 · {Text(result.Output, "output_dir")}";
     });
 
     private async void CancelJob(object sender, RoutedEventArgs e)

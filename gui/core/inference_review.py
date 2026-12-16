@@ -56,6 +56,13 @@ def normalized_patchcore(record):
     return details.get("engine") in {"patchcore", "dinomaly"} and details.get("score_space") == "normalized_0_1"
 
 
+def mask_classes(evaluation):
+    """A segmentation image can have multiple GT classes within the evaluated ROI."""
+    if evaluation.get("status") != "ok":
+        return []
+    return [name for name, count in zip(evaluation.get("class_names", []), evaluation.get("gt_area", [])) if count > 0]
+
+
 def classification_decision(record):
     """Read the predicted label from model output, never split a display summary."""
     details = record.get("details") or {}
@@ -211,8 +218,14 @@ def review_page(records, *, threshold=None, class_name="", decision="", search="
     counts = {key: sum(row["decision"] == key for row in rows) for key in ("OK", "NG", "미보정", "ERROR")}
     needle = search.casefold().strip()
     chosen = set(selected or ())
+    def matches_class(row):
+        if row.get("task") == "segment":
+            classes = mask_classes((row.get("details") or {}).get("segmentation_evaluation") or {})
+            return not classes if class_name == "__unknown__" else class_name in classes
+        return row["source_class"] == ("" if class_name == "__unknown__" else class_name)
+
     rows = [row for row in rows if
-            (not class_name or row["source_class"] == ("" if class_name == "__unknown__" else class_name)) and
+            (not class_name or matches_class(row)) and
             (not decision or row["decision"] == decision) and
             (not needle or needle in row["filename"].casefold()) and
             (not selected_only or row["index"] in chosen)]

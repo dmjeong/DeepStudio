@@ -51,6 +51,10 @@ def test_wpf_compare_real_epoch_coordinates_and_export_archive(tmp_path):
         selected = [{"job_id": "job-a", "run_id": "saved-a"}, {"job_id": "job-b", "run_id": "saved-b"}]
         _, compare = request("training_history", project_path=path, selected=selected)
         a, b = compare["comparison"]
+        assert [a["job_id"], b["job_id"]] == ["job-a", "job-b"]
+        assert a["run_id"] == "saved-a" and b["run_id"] == "saved-b"
+        assert a["journal_path"] is None and b["journal_path"] == str(journal.directory)
+        assert b["config_snapshot"]["training"]["batch_size"] == 4
         assert a["series"]["val_loss"] == [[2, .8], [4, None], [7, .6]]
         assert b["series"]["class/크랙/iou"] == [[7, .75]]
         assert "한글 원문 로그" in b["messages"]
@@ -116,6 +120,8 @@ def test_model_analysis_across_architectures_preserves_best_gaps_and_reference_o
         assert scores["크랙", "iou"]["numbers"] == [.625, .75, .5, None]
         assert scores["크랙", "iou"]["deltas"] == [0., .125, -.125, None]
         assert scores["", "dice_score"]["deltas"] == [None] * 4
+        assert [row["job_id"] for row in detail["comparison"]] == [row["job_id"] for row in ids]
+        assert next(row for row in detail["setting_rows"] if row["label"] == "training.batch_size")["recorded"] == [True, True, True, False]
         assert len(detail["comparison"]) == 4 and not detail["comparison"][-1]["series"]
         three = json.loads(read(selected=ids[2::-1]).payload)
         settings = {row["label"]: row for row in three["setting_rows"]}

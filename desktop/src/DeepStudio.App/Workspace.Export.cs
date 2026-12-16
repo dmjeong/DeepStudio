@@ -28,7 +28,7 @@ internal sealed partial class Workspace
         return path;
     }
 
-    private static bool IsExportCheckpoint(string path) => File.Exists(path) &&
+    internal static bool IsExportCheckpoint(string? path) => File.Exists(path) &&
         (path.EndsWith(".pt", StringComparison.OrdinalIgnoreCase) ||
          path.EndsWith(".pth", StringComparison.OrdinalIgnoreCase));
 }

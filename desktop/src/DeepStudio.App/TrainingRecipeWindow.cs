@@ -40,9 +40,12 @@ internal sealed class TrainingRecipeWindow : Window
         root.Children.Add(new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         Content = root;
 
+        bool patchcore = Capable("patchcore");
         bool sam2 = capabilities.TryGetProperty("engine", out var engine) && engine.GetString() == "sam2";
-        Header(sam2 ? "SAM2 학습 설정" : "학습 레시피");
-        if (sam2)
+        Header(patchcore ? "PatchCore" : sam2 ? "SAM2 학습 설정" : "학습 레시피");
+        if (patchcore)
+            AddPatchCore();
+        else if (sam2)
         {
             form.Children.Add(new TextBlock
             {
@@ -56,8 +59,11 @@ internal sealed class TrainingRecipeWindow : Window
             Choices("optimizer", "옵티마이저", "adamw", "adam", "sgd");
             Choices("scheduler", "스케줄러", "cosine", "step", "none");
         }
-        Add("learning_rate", "기준 학습률"); Add("weight_decay", "Weight decay");
-        if (!sam2)
+        if (!patchcore)
+        {
+            Add("learning_rate", "기준 학습률"); Add("weight_decay", "Weight decay");
+        }
+        if (!sam2 && !patchcore)
         {
             Add("warmup_epochs", "워밍업 에폭"); Add("early_stop_patience", "조기 종료 대기 에폭");
             if (task == "classify")
@@ -103,18 +109,33 @@ internal sealed class TrainingRecipeWindow : Window
             Add("layer_debug_enabled", "레이어 관찰 사용"); Add("layer_debug_patterns", "관찰 레이어 패턴");
             Add("layer_debug_batches", "관찰할 배치 수");
         }
-        if (model.StartsWith("patchcore_", StringComparison.Ordinal))
+    }
+
+    private void AddPatchCore()
+    {
+        var source = Choices("patchcore_weight_source", "가중치 소스", "imagenet", "backbone", "patchcore");
+        if (source is null)
+            return;
+        var weights = new TextBox();
+        var weightRow = AddRow("patchcore_weights", "로컬 가중치", weights, JsonValueKind.String, "", picker: true);
+        var append = new CheckBox { VerticalAlignment = VerticalAlignment.Center };
+        AddRow("patchcore_append", "메모리 뱅크 이어서 추가", append, JsonValueKind.False, "");
+        var initial = source.SelectedItem;
+        void UpdateSource()
         {
-            Header("PatchCore");
-            Choices("patchcore_weight_source", "가중치 소스", "imagenet", "backbone", "patchcore");
-            Add("patchcore_weights", "로컬 가중치", picker: true);
-            Add("patchcore_append", "메모리 뱅크 이어서 추가");
-            Add("patchcore_sampling_ratio", "코어셋 비율"); Add("patchcore_n_neighbors", "이웃 수");
-            Add("patchcore_max_candidates", "후보 수 한도"); Add("patchcore_max_memory_bank", "메모리 뱅크 한도");
-            Add("patchcore_seed", "시드"); Add("patchcore_augmentation_views", "정상 증강 반복");
-            Add("patchcore_crop_enabled", "중앙 판정 영역 사용"); Add("patchcore_crop_width", "판정 영역 가로");
-            Add("patchcore_crop_height", "판정 영역 세로");
+            bool original = Equals(source.SelectedItem, initial);
+            weightRow.IsEnabled = source.SelectedItem is "backbone" or "patchcore";
+            weights.Text = original && weightRow.IsEnabled ? Value("patchcore_weights", "").GetString() ?? "" : "";
+            append.IsEnabled = source.SelectedItem is "patchcore";
+            append.IsChecked = original && append.IsEnabled && Value("patchcore_append", "").ValueKind == JsonValueKind.True;
         }
+        source.SelectionChanged += (_, _) => UpdateSource();
+        UpdateSource();
+        Add("patchcore_sampling_ratio", "코어셋 비율"); Add("patchcore_n_neighbors", "이웃 수");
+        Add("patchcore_max_candidates", "후보 수 한도"); Add("patchcore_max_memory_bank", "메모리 뱅크 한도");
+        Add("patchcore_seed", "시드"); Add("patchcore_augmentation_views", "정상 증강 반복 (0~10)");
+        Add("patchcore_crop_enabled", "중앙 판정 영역 사용"); Add("patchcore_crop_width", "판정 영역 가로");
+        Add("patchcore_crop_height", "판정 영역 세로");
     }
 
     private bool Capable(string key) => capabilities.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
@@ -134,17 +155,18 @@ internal sealed class TrainingRecipeWindow : Window
         return parent.TryGetProperty(key, out var item) ? item : default;
     }
 
-    private void Choices(string key, string label, params string[] choices)
+    private ComboBox? Choices(string key, string label, params string[] choices)
     {
         var value = Value(key, "");
-        if (value.ValueKind != JsonValueKind.String) return;
+        if (value.ValueKind != JsonValueKind.String) return null;
         string current = value.GetString() ?? "";
         var combo = new ComboBox { ItemsSource = choices.Contains(current) ? choices : choices.Append(current).ToArray(),
             SelectedItem = current };
         AddRow(key, label, combo, value.ValueKind, "");
+        return combo;
     }
 
-    private void Add(string key, string label, string group = "", bool picker = false)
+    private void Add(string key, string label, string group = "")
     {
         var value = Value(key, group);
         if (value.ValueKind == JsonValueKind.Undefined) return;
@@ -155,10 +177,10 @@ internal sealed class TrainingRecipeWindow : Window
             return;
         }
         var text = new TextBox { Text = value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.GetRawText() };
-        AddRow(key, label, text, value.ValueKind, group, picker);
+        AddRow(key, label, text, value.ValueKind, group);
     }
 
-    private void AddRow(string key, string label, Control control, JsonValueKind kind, string group, bool picker = false)
+    private DockPanel AddRow(string key, string label, Control control, JsonValueKind kind, string group, bool picker = false)
     {
         var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
         var caption = new TextBlock { Text = label, Width = 190, VerticalAlignment = VerticalAlignment.Center };
@@ -172,6 +194,7 @@ internal sealed class TrainingRecipeWindow : Window
         }
         row.Children.Add(control); form.Children.Add(row);
         fields.Add(new(key, control, kind, group));
+        return row;
     }
 
     private void Accept(object sender, RoutedEventArgs e)
@@ -200,7 +223,7 @@ internal sealed class TrainingRecipeWindow : Window
                     break;
                 case TextBox text:
                     value = text.Text.Trim();
-                    if (field.Key == "patchcore_weights" && (string)value != "")
+                    if (field.Key == "patchcore_weights" && text.IsEnabled)
                         valid = Path.IsPathFullyQualified((string)value) && File.Exists((string)value);
                     break;
                 default: value = null; valid = false; break;
@@ -208,6 +231,8 @@ internal sealed class TrainingRecipeWindow : Window
             if (!valid)
             {
                 validation.Text = $"{System.Windows.Automation.AutomationProperties.GetName(field.Input)} 값을 확인하세요.";
+                field.Input.BringIntoView();
+                field.Input.Focus();
                 return;
             }
             if (field.Group.Length == 0)

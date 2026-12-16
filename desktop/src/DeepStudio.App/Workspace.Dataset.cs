@@ -11,51 +11,29 @@ internal sealed partial class Workspace
 
     internal async Task<string> DeleteDatasetClassAsync(string name, string previewDigest)
     {
-        if (!CanEdit || string.IsNullOrWhiteSpace(ProjectPath))
-            throw new InvalidOperationException("프로젝트를 열고 진행 중인 작업을 먼저 완료하세요.");
-        busy = true;
-        NotifyWorkflowOptions();
-        try
+        RequireDataset();
+        var result = await RunWorkspaceJobAsync(new
         {
-            BeginJob("클래스 삭제 중");
-            var result = await Workflow.RunJobAsync(new
-            {
-                kind = "delete_class", project_path = ProjectPath, project_digest = projectDigest,
-                class_name = name, preview_digest = previewDigest, keep_drawings = true,
-            }, ReadEvent);
-            AcceptDatasetRevision(await RequestAsync("project_open", new { path = ProjectPath }));
-            JobProgress = 100;
-            Status = "클래스 변경을 저장했습니다.";
-            return RequiredString(result.Output, "archive");
-        }
-        finally
-        {
-            busy = false;
-            NotifyWorkflowOptions();
-        }
+            kind = "delete_class", project_path = ProjectPath, project_digest = projectDigest,
+            class_name = name, preview_digest = previewDigest, keep_drawings = true,
+        }, "클래스 삭제 중", reloadProjectRevision: true);
+        Status = "클래스 변경을 저장했습니다.";
+        return RequiredString(result.Output, "archive");
     }
 
     internal async Task EditDatasetAsync(object edit)
     {
-        if (!CanEdit || string.IsNullOrWhiteSpace(ProjectPath))
-            throw new InvalidOperationException("프로젝트를 열고 진행 중인 작업을 먼저 완료하세요.");
-        busy = true;
-        NotifyWorkflowOptions();
-        try
+        RequireDataset();
+        await RunWorkspaceJobAsync(new
         {
-            BeginJob("데이터셋 변경 중");
-            await Workflow.RunJobAsync(new
-            {
-                kind = "dataset_edit", project_path = ProjectPath, project_digest = projectDigest, edit,
-            }, ReadEvent);
-            AcceptDatasetRevision(await RequestAsync("project_open", new { path = ProjectPath }));
-            JobProgress = 100;
-            Status = "데이터셋을 저장했습니다.";
-        }
-        finally
-        {
-            busy = false;
-            NotifyWorkflowOptions();
-        }
+            kind = "dataset_edit", project_path = ProjectPath, project_digest = projectDigest, edit,
+        }, "데이터셋 변경 중", reloadProjectRevision: true);
+        Status = "데이터셋을 저장했습니다.";
+    }
+
+    private void RequireDataset()
+    {
+        if (string.IsNullOrWhiteSpace(ProjectPath))
+            throw new InvalidOperationException("프로젝트를 먼저 여세요.");
     }
 }

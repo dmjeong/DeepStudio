@@ -39,7 +39,7 @@ public partial class ExportOptionsWindow : Window
 
     private void PickMerge(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFileDialog { Filter = "분할 체크포인트 (*.pt)|*.pt" };
+        var picker = new OpenFileDialog { Filter = "분할 체크포인트 (*.pt;*.pth)|*.pt;*.pth" };
         if (picker.ShowDialog(this) == true) Merge.Text = picker.FileName;
     }
 
@@ -78,7 +78,7 @@ public partial class ExportOptionsWindow : Window
             Note.Text = "실제 검증 폴더를 확인하세요.";
             return;
         }
-        if (Optional(Merge) is string merge && (!File.Exists(merge) || precision != "float32" || Dynamic.IsChecked == true))
+        if (Optional(Merge) is string merge && (!Workspace.IsExportCheckpoint(merge) || precision != "float32" || Dynamic.IsChecked == true))
         {
             Note.Text = "분할 병합에는 두 번째 체크포인트와 고정 배치 FP32가 필요합니다.";
             return;
