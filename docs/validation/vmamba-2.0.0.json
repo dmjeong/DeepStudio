@@ -317,6 +317,78 @@
       ],
       "fp32_boxes_on_calibration_inputs": 4,
       "int8_boxes_on_calibration_inputs": 4
+    },
+    "vmamba_tiny_detect": {
+      "epochs": 24,
+      "frozen_pretrained_backbone": true,
+      "best_epoch": 24,
+      "validation_f1_at_025_iou_05": 1.0,
+      "test_pt_boxes": [
+        1,
+        1
+      ],
+      "test_onnx_boxes": [
+        1,
+        1
+      ],
+      "test_pt_class_ids": [
+        0,
+        1
+      ],
+      "test_onnx_class_ids": [
+        0,
+        1
+      ],
+      "fp32_boxes_on_calibration_inputs": 4,
+      "int8_boxes_on_calibration_inputs": 4
+    },
+    "vmamba_small_detect": {
+      "epochs": 24,
+      "frozen_pretrained_backbone": true,
+      "best_epoch": 24,
+      "validation_f1_at_025_iou_05": 1.0,
+      "test_pt_boxes": [
+        1,
+        1
+      ],
+      "test_onnx_boxes": [
+        1,
+        1
+      ],
+      "test_pt_class_ids": [
+        0,
+        1
+      ],
+      "test_onnx_class_ids": [
+        0,
+        1
+      ],
+      "fp32_boxes_on_calibration_inputs": 4,
+      "int8_boxes_on_calibration_inputs": 4
+    },
+    "vmamba_base_detect": {
+      "epochs": 24,
+      "frozen_pretrained_backbone": true,
+      "best_epoch": 24,
+      "validation_f1_at_025_iou_05": 1.0,
+      "test_pt_boxes": [
+        1,
+        1
+      ],
+      "test_onnx_boxes": [
+        1,
+        1
+      ],
+      "test_pt_class_ids": [
+        0,
+        1
+      ],
+      "test_onnx_class_ids": [
+        0,
+        1
+      ],
+      "fp32_boxes_on_calibration_inputs": 4,
+      "int8_boxes_on_calibration_inputs": 4
     }
   },
   "local_tests": {
@@ -330,5 +402,37 @@
       "OpenVINO",
       "MLflow viewer"
     ]
+  },
+  "encrypted_roundtrip": {
+    "models": [
+      "vmamba_cnn_cls",
+      "vmamba_cnn_detect",
+      "vmamba_cnn_seg",
+      "vmamba_cnn_anomaly"
+    ],
+    "input_channels": 1,
+    "source_size_px": 96,
+    "input_size_px": 64,
+    "segmentation_patch_training": true,
+    "raw_ort_outputs_exact_match": true,
+    "test_images_per_task": 2,
+    "decision_and_score_match": true
+  },
+  "windows_cpu": {
+    "code_commit": "29acbe42659807f0c970fccc0f1f285cf1d2cfd6",
+    "model_matrix": "https://github.com/dmjeong/DeepStudio/actions/runs/49913921157",
+    "desktop": "https://github.com/dmjeong/DeepStudio/actions/runs/49913921285",
+    "models_passed": 60,
+    "vmamba_models_passed": 16,
+    "vmamba_train": "scratch",
+    "vmamba_fp32_onnx_inference": 16,
+    "vmamba_anomaly_score_and_decision_parity": 4,
+    "native_sdk_contract_smoke": "passed",
+    "python_tests": {
+      "passed": 301,
+      "skipped": 2
+    },
+    "installer": "https://github.com/dmjeong/DeepStudio/actions/runs/49913921192",
+    "install_upgrade_train_infer_export_and_rollback": "passed"
   }
 }
