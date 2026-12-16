@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/DeepStudio.App/EngineEnvironment.cs" Link="EngineEnvironment.cs" />
     <ProjectReference Include="../../src/DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
   </ItemGroup>
 </Project>

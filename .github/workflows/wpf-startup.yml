@@ -1,0 +1,44 @@
+name: WPF source setup
+
+on:
+  push:
+    branches: [wpf]
+    paths:
+      - ".github/workflows/wpf-startup.yml"
+      - "desktop/Setup-Python.bat"
+      - "desktop/scripts/setup_python.py"
+      - "desktop/tests/verify_source_launch.py"
+      - "desktop/src/DeepStudio.App/EngineEnvironment.cs"
+      - "desktop/src/DeepStudio.App/PythonSetupWindow.*"
+      - "gui/requirements*.txt"
+      - "gui/prepare_torch_runtime.py"
+      - "webapp/bootstrap.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare-and-launch:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_NO_CACHE_DIR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: desktop/global.json
+      - name: Build the source solution
+        run: python desktop/scripts/wpf.py build
+      - name: Run optional developer setup from a clean checkout
+        shell: cmd
+        run: call desktop\Setup-Python.bat cpu
+      - name: Run built EXE without interpreter overrides
+        run: python desktop/tests/verify_source_launch.py --prepared

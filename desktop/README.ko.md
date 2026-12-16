@@ -1,4 +1,4 @@
-# DeepStudio WPF 1.4.1v
+# DeepStudio WPF 1.4.2v
 
 ## 모델 분석
 
@@ -46,14 +46,28 @@ WPF 앱 버전은 [DeepStudio.App.csproj](src/DeepStudio.App/DeepStudio.App.cspr
 
 Visual Studio 2026에서 `desktop/DeepStudio.slnx`를 열어 개발합니다. 현재 기준 SDK는 .NET 11.0.101입니다. [이식 계획](../docs/01-plan/features/wpf-migration.ko.md)
 
-개발 PC에서 저장소의 기존 Python 환경을 준비한 뒤 `DEEPSTUDIO_PYTHON`을 해당 환경의 `python.exe` 전체 경로로 지정합니다. 앱은 저장소 내부에서 실행할 때 엔진 루트를 자동으로 찾습니다. 게시 폴더 등 다른 위치에서 실행할 때는 `DEEPSTUDIO_ROOT`에 저장소의 전체 경로를 지정합니다. 실행 중 프로젝트를 열면 WPF가 기존 엔진에서 프로젝트와 모델 카탈로그를 읽습니다.
+### Visual Studio에서 실행
+
+1. `desktop\DeepStudio.slnx`를 열고 `DeepStudio.App`을 시작 프로젝트로 지정합니다.
+2. **F5**를 누릅니다. 바로 연결되면 추가 설정이 필요 없습니다.
+3. **Python 연결** 창이 뜨면 다음 중 하나를 선택합니다.
+   - 기존에 `gui\main.py`를 실행하던 PC에서는 **기존 python.exe 선택**을 누릅니다. PyCharm에서 쓰던 인터프리터 파일을 고르면 됩니다. 기존 앱을 실행하던 터미널에서 `python -c "import sys; print(sys.executable)"`을 실행해 실제 위치를 확인할 수 있습니다.
+   - 처음 사용하는 PC에서는 Python 3.11 x64와 Git을 설치한 뒤 **전용 환경 준비**를 누릅니다. 설치 창에서 완료 후 아무 키나 누르면 앱이 이어서 연결합니다. 패키지 다운로드에 인터넷 연결이 필요합니다.
+
+직접 고른 경로는 엔진 연결에 성공한 뒤 현재 사용자와 저장소에 한해 기억합니다. 다른 환경을 지정하려면 Visual Studio를 시작하기 전에 `DEEPSTUDIO_PYTHON`에 사용할 python.exe의 절대 경로를 지정하세요. 경로를 직접 지정하면 그 환경이 우선입니다.
+
+### 명령 프롬프트에서 실행
+
+기존 Python 환경이 있다면 저장소 최상위 폴더에서 다음 한 줄을 실행합니다.
 
 ```bat
-set "DEEPSTUDIO_PYTHON=C:\DeepStudio\.venv\Scripts\python.exe"
-set "DEEPSTUDIO_ROOT=C:\DeepStudio"
-cd /d "%DEEPSTUDIO_ROOT%\desktop"
-dotnet run --project src\DeepStudio.App -c Release
+python desktop\scripts\wpf.py run
 ```
+
+전용 환경을 만들 때는 `desktop\Setup-Python.bat`을 한 번 실행해도 됩니다. 기본은 NVIDIA GPU 자동 감지입니다. GPU를 필수로 하려면 `desktop\Setup-Python.bat gpu`, CPU를 쓰려면 `desktop\Setup-Python.bat cpu`를 실행합니다. 준비 위치는 `desktop\artifacts\python-env`이며 다른 Python 환경이나 모델 가중치는 변경하지 않습니다.
+
+- 소스 빌드는 저장한 인터프리터, 전용 환경, 저장소와 `gui`·`desktop`·`python` 아래의 `.venv` 또는 `venv`, 활성 가상환경과 Conda, PATH에서 사용할 환경을 찾습니다. 다른 폴더에 게시한 EXE는 `DEEPSTUDIO_ROOT`에 저장소 최상위 경로를 지정합니다.
+- **빌드는 WPF와 C# 코드를 컴파일합니다.** Python 없이 사용할 PC에는 [전용 런타임이 포함된 Windows 설치본](installer/INSTALL.ko.md)을 사용하세요. 설치본은 자체 엔진으로 실행됩니다.
 
 Windows에서 WPF 시작 시험을 실행할 때는 `DeepStudio.App.exe --smoke-test`를 사용합니다. `DEEPSTUDIO_SMOKE_LOG` 환경 변수에 파일 경로를 지정하면 연결 성공 또는 오류가 기록됩니다. [Windows 검증 워크플로](../.github/workflows/wpf.yml)
 

@@ -19,21 +19,7 @@ public partial class ApplicationHost : Application
                 return;
             }
 
-            var settings = EngineEnvironment.Resolve();
-            await using (var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory))
-            {
-                var workspace = new Workspace(session);
-                var window = new MainWindow(workspace);
-                MainWindow = window;
-                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                window.Closed += (_, _) => closed.TrySetResult();
-                window.Show();
-                await workspace.ConnectAsync();
-                if (e.Args is [var input] && Path.IsPathFullyQualified(input) &&
-                    string.Equals(Path.GetExtension(input), ".dvproj", StringComparison.OrdinalIgnoreCase))
-                    await workspace.OpenProjectAsync(input);
-                await closed.Task;
-            }
+            await StartInteractiveAsync(e.Args);
             Shutdown();
         }
         catch (Exception error)
@@ -46,10 +32,62 @@ public partial class ApplicationHost : Application
         }
     }
 
+    private async Task StartInteractiveAsync(string[] args)
+    {
+        var engine = EngineEnvironment.Locate();
+        string? selected = null;
+        while (true)
+        {
+            string error;
+            try
+            {
+                string python = await engine.FindPythonAsync(selected);
+                await using var session = EngineConnection.Start(python, engine.Root, engine.StateDirectory);
+                var workspace = new Workspace(session);
+                var window = new MainWindow(workspace);
+                MainWindow = window;
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                window.Closed += (_, _) => closed.TrySetResult();
+                window.Show();
+                await workspace.ConnectAsync();
+                if (closed.Task.IsCompleted) return;
+                if (workspace.Connected)
+                {
+                    if (selected is not null)
+                    {
+                        try { engine.Remember(python); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            MessageBox.Show(window, "이번 실행은 연결됐지만 Python 경로를 저장하지 못했습니다.\n" + ex.Message,
+                                "DeepStudio", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        }
+                    }
+                    if (args is [var input] && Path.IsPathFullyQualified(input) &&
+                        string.Equals(Path.GetExtension(input), ".dvproj", StringComparison.OrdinalIgnoreCase))
+                        await workspace.OpenProjectAsync(input);
+                    await closed.Task;
+                    return;
+                }
+                error = $"{python}\n{workspace.Status}";
+                window.Close();
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
+            {
+                error = ex.Message;
+            }
+            if (engine.IsInstalled) throw new IOException(error);
+            var dialog = new PythonSetupWindow(engine, error);
+            if (dialog.ShowDialog() != true) return;
+            selected = dialog.SelectedPython;
+        }
+    }
+
     private static async Task RunSmokeAsync(string[] args)
     {
-        var settings = EngineEnvironment.Resolve();
-        await using var session = EngineConnection.Start(settings.PythonExecutable, settings.Root, settings.StateDirectory);
+        var settings = EngineEnvironment.Locate();
+        string python = await settings.FindPythonAsync();
+        WriteSmokeLog("Python executable: " + python);
+        await using var session = EngineConnection.Start(python, settings.Root, settings.StateDirectory);
         var workspace = new Workspace(session);
         var window = new MainWindow(workspace, smokeTest: true);
         if (args is ["--smoke-test-e2e", _])

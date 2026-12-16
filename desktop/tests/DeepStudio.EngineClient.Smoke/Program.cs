@@ -9,6 +9,7 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 CancellationToken token = deadline.Token;
 try
 {
+    await PythonChecks.RunAsync(args[0], temp);
     await RunAsync(args[0], temp, token);
     Console.WriteLine("DVW1 transport checks passed.");
 
