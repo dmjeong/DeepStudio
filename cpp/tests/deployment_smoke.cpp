@@ -288,6 +288,11 @@ int main(int argc, char** argv)
         require(anomaly.anomaly_map.type() == CV_32FC1 && anomaly.anomaly_map.size() == gray.size(),
                 "Anomaly map shape mismatch.");
         require(anomaly.score == 0.0f && !anomaly.anomalous, "Anomaly reconstruction score mismatch.");
+        require(engine.InitializeFromJson((root / "anomaly_mse.json").u8string()), "MSE model load failed.");
+        const auto mse = engine.Anomaly(gray);
+        const float mid = 128.f / 255.f;
+        require(std::abs(mse.score - (1.f + mid * mid) / 3.f) < 1e-6f && !mse.anomalous &&
+                std::abs(mse.anomaly_map.at<float>(0, 1) - mid * mid) < 1e-6f, "MSE calibration mismatch.");
         require(engine.InitializeFromJson((root / "patchcore.json").u8string()), "PatchCore load failed.");
         const auto patchcore = engine.Anomaly(gray);
         require(patchcore.anomaly_map.type() == CV_32FC1 && patchcore.score == 0.75f && patchcore.anomalous,

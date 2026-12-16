@@ -133,6 +133,13 @@ def _verify(reference_config, reference, model_path, validation_dir):
         if reference["task"] == "classify":
             if not np.array_equal(expected[0].argmax(axis=1), actual[0].argmax(axis=1)):
                 raise ValueError(f"FP16 검증 실패 ({label}): FP32와 분류 top-1이 다릅니다.")
+        if reference.get("schema_version") == 9:
+            from runtime.dense_deployment import reconstruction_mse_map
+            threshold = reference["postprocessing"]["threshold"]
+            decisions = [reconstruction_mse_map(reference, tensor, outputs[0]).mean(dtype=np.float64) >= threshold
+                         for outputs in (expected, actual)]
+            if decisions[0] != decisions[1]:
+                raise ValueError(f"FP16 검증 실패 ({label}): FP32와 재구성 이상 판정이 다릅니다.")
         return expected, actual
 
     for probe, tensor in _probes(reference):

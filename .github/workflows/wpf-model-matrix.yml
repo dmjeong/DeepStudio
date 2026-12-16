@@ -47,6 +47,14 @@ jobs:
             group: standard
             partitions: 4
             partition: 3
+          - name: vmamba-1
+            group: vmamba
+            partitions: 2
+            partition: 0
+          - name: vmamba-2
+            group: vmamba
+            partitions: 2
+            partition: 1
           - name: anomaly
             group: anomaly
             partitions: 1

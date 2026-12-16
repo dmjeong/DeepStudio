@@ -602,7 +602,8 @@ class CustomCSP(nn.Module):
                  backbone_channels: List[int] = None,
                  csp_depth: List[int] = None,
                  dropout: float = 0.2,
-                 detection_box_encoding: str = "grid_sigmoid_xywh"):
+                 detection_box_encoding: str = "grid_sigmoid_xywh",
+                 vmamba_model_id: str = ""):
         super().__init__()
 
         if backbone_channels is None:
@@ -615,12 +616,18 @@ class CustomCSP(nn.Module):
         self.num_classes = num_classes
         self.detection_box_encoding = detection_box_encoding
 
-        # 공유 백본 (모든 태스크가 동일한 백본 사용)
-        self.backbone = CustomCSPBackbone(
-            in_channels=in_channels,
-            channels=backbone_channels,
-            depths=csp_depth
-        )
+        self.vmamba_model_id = vmamba_model_id
+        if vmamba_model_id:
+            from models.vmamba import make_backbone
+            from models.vmamba_catalog import DENSE_IDS, MODELS
+            if vmamba_model_id not in DENSE_IDS or MODELS[vmamba_model_id][1] != task:
+                raise ValueError("VMamba 백본과 탐지·이상 탐지 헤드가 일치하지 않습니다.")
+            self.backbone = make_backbone(vmamba_model_id, in_channels)
+            feature_channels = self.backbone.widths
+        else:
+            self.backbone = CustomCSPBackbone(in_channels=in_channels, channels=backbone_channels, depths=csp_depth)
+            feature_channels = backbone_channels[1:]
+        self.p2_channels = feature_channels[0]
 
         # ── 태스크별 헤드 선택 ──
         if task == "classify":
@@ -631,20 +638,20 @@ class CustomCSP(nn.Module):
             )
         elif task == "segment":
             self.head = SegmentationHead(
-                backbone_channels=backbone_channels[1:],
+                backbone_channels=feature_channels,
                 num_classes=num_classes,
                 fpn_channels=128
             )
         elif task == "detect":
             self.head = DetectionHead(
-                backbone_channels=backbone_channels[1:],
+                backbone_channels=feature_channels,
                 num_classes=num_classes,
                 fpn_channels=128,
                 box_encoding=detection_box_encoding,
             )
         elif task == "anomaly":
             self.head = AnomalyHead(
-                backbone_channels=backbone_channels[1:],
+                backbone_channels=feature_channels,
                 in_channels=in_channels,
                 fpn_channels=128
             )
@@ -655,10 +662,33 @@ class CustomCSP(nn.Module):
             )
 
         # 가중치 초기화
+        if vmamba_model_id:
+            # Small batches and a shared detection tower at three scales make
+            # running batch statistics unreliable. Normalize each sample instead.
+            for module in self.head.modules():
+                if isinstance(module, ConvBNSiLU):
+                    module.bn = nn.GroupNorm(8, module.conv.out_channels)
+            if task == "anomaly":
+                # Targets are pixels in [0, 1], before ImageNet normalization.
+                self.head.reconstruct.append(nn.Sigmoid())
         self._init_weights()
 
     def _init_weights(self):
         """Kaiming 초기화 (SiLU 활성화에 적합)"""
+        if self.vmamba_model_id:
+            # Leave the backbone's own initialization alone. A fan-out of 1
+            # would amplify the 128-channel features in a scalar predictor.
+            for layer in self.head.modules():
+                if isinstance(layer, nn.Conv2d):
+                    nn.init.kaiming_normal_(layer.weight, mode="fan_in", nonlinearity="relu")
+                    if layer.bias is not None:
+                        nn.init.zeros_(layer.bias)
+            if self.task == "detect":
+                for layer in (self.head.cls_pred, self.head.obj_pred, self.head.bbox_pred):
+                    nn.init.normal_(layer.weight, std=0.01)
+                # Focal loss starts with sparse foreground, as in RetinaNet.
+                nn.init.constant_(self.head.obj_pred.bias, -4.59512)
+            return
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
                 nn.init.kaiming_normal_(m.weight, mode='fan_out',
@@ -675,9 +705,7 @@ class CustomCSP(nn.Module):
         if self.task != "detect":
             raise ValueError("전경 보조 학습은 객체 탐지에서만 지원합니다.")
         if self.head.foreground_aux is None:
-            first_projection = self.backbone.stage1[0].conv
-            self.head.foreground_aux = nn.Conv2d(first_projection.out_channels, 1, 1).to(
-                device=first_projection.weight.device, dtype=first_projection.weight.dtype)
+            self.head.foreground_aux = nn.Conv2d(self.p2_channels, 1, 1).to(self.head.obj_pred.weight)
 
     def forward_with_detection_foreground(self, x: torch.Tensor):
         if self.task != "detect" or self.head.foreground_aux is None:

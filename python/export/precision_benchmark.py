@@ -367,6 +367,9 @@ class _Runner:
                 raise ValueError("이상 탐지 ONNX 출력 크기가 설정과 다릅니다.")
             return float(outputs[0][0])
         if cfg["backend"] == "custom" and outputs[0].shape == tensor.shape:
+            if cfg.get("schema_version") == 9:
+                from runtime.dense_deployment import reconstruction_mse_map
+                return float(reconstruction_mse_map(cfg, tensor, outputs[0]).mean(dtype=np.float64))
             return float(np.abs(tensor - outputs[0]).mean())
         raise ValueError("지원하지 않는 이상 탐지 출력 형식입니다.")
 

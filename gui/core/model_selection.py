@@ -10,6 +10,7 @@ LABELS = {
     "accuracy": "정확도 (Top-1)",
     "f1_macro": "Macro F1 (클래스별 F1 평균)",
     "recall_macro": "Macro Recall (클래스별 검출률 평균)",
+    "detection_f1": "탐지 F1 (점수 0.25, IoU 0.5)",
     "mAP_50": "박스 mAP50",
     "mAP_50_95": "박스 mAP50-95",
     "mIoU": "mIoU (클래스별 영역 일치도)",
@@ -50,6 +51,12 @@ class SelectionPolicy:
         return f"검증 {self.formula} {direction} | 동점: {self.tie} 에폭"
 
 
+def detection_f1(counts):
+    tp = counts["detection_tp"]
+    denom = 2 * tp + counts["detection_fp"] + counts["detection_fn"]
+    return 2 * tp / denom if denom else 0.0
+
+
 def selection_policy(config, engine, task):
     if task == "obb":
         raise ValueError("OBB 학습 엔진은 제공하지 않습니다")
@@ -64,6 +71,10 @@ def selection_policy(config, engine, task):
         metric = "val_loss"
     if engine == "upstream" and task == "detect" and requested == "engine_default":
         metric = "mAP_50_95"
+    if (task == "detect" and requested == "engine_default"
+            and getattr(config, "training_mode", "").startswith("vmamba_")):
+        # AP can already be perfect with every confidence below the deployment cutoff.
+        return SelectionPolicy("detection_f1", "max", LABELS["detection_f1"], "검증 손실이 가장 낮은 최초")
     formula = LABELS[metric]
     return SelectionPolicy(metric, "min" if metric in {"recon_loss", "val_loss"} else "max",
                            formula, "최초")

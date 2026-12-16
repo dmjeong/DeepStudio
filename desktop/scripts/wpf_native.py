@@ -59,13 +59,19 @@ def prepare_native(output):
     sdk_build = output / "sdk-build"
     run(["cmake", "-S", "desktop/tests/DeepStudio.Deployment.Smoke", "-B", sdk_build,
          "-G", GENERATOR, "-A", "x64", f"-DOpenCV_DIR={opencv_sdk / 'lib'}",
-         f"-DONNXRUNTIME_ROOT={ort}", "-DVISION_BUILD_DEMO=OFF", "-DBUILD_TESTING=OFF"])
-    run(["cmake", "--build", sdk_build, "--config", "Release", "--target", "vision_runtime", "--parallel", "2"])
+         f"-DONNXRUNTIME_ROOT={ort}", "-DVISION_BUILD_DEMO=OFF", "-DBUILD_TESTING=ON"])
+    run(["cmake", "--build", sdk_build, "--config", "Release", "--target", "vision_runtime", "deployment_smoke", "--parallel", "2"])
     native = output / "sdk-native"
     native.mkdir(exist_ok=True)
     for path in (sdk_build / "runtime/Release/vision_runtime.dll", ort / "lib/onnxruntime.dll",
                  opencv_sdk / "bin/opencv_world4120.dll"):
         shutil.copy2(path, native)
+
+    # Run the native model contracts with the exact DLLs staged for the WPF smoke test.
+    fixtures = output / "test-models"
+    run([sys.executable, "cpp/tests/make_models.py", fixtures])
+    shutil.copy2(sdk_build / "runtime/Release/deployment_smoke.exe", native)
+    run([native / "deployment_smoke.exe", fixtures])
 
 
 if __name__ == "__main__":

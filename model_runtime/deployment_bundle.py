@@ -9,6 +9,7 @@ SAM2 companion graph, PatchCore assets, or external tensor data.
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 from pathlib import Path, PurePosixPath
 import shutil
@@ -46,8 +47,8 @@ def _read_config(path: Path) -> dict[str, Any]:
         raise DeploymentBundleError(f"cannot read deployment config: {path}") from exc
     if not isinstance(value, dict):
         raise DeploymentBundleError("deployment config must be a JSON object")
-    if type(value.get("schema_version")) is not int or value["schema_version"] not in (5, 6, 7, 8):
-        raise DeploymentBundleError("deployment config schema_version 5, 6, 7 or 8 is required")
+    if type(value.get("schema_version")) is not int or value["schema_version"] not in (5, 6, 7, 8, 9):
+        raise DeploymentBundleError("deployment config schema_version 5, 6, 7, 8 or 9 is required")
     if value["schema_version"] == 6:
         settings = value.get("onnxruntime")
         if (not isinstance(settings, dict) or
@@ -58,6 +59,13 @@ def _read_config(path: Path) -> dict[str, Any]:
     task = value.get("task")
     if not isinstance(backend, str) or not backend or not isinstance(task, str) or not task:
         raise DeploymentBundleError("deployment config requires backend and task")
+    if value["schema_version"] == 9:
+        post = value.get("postprocessing")
+        if (task != "anomaly" or backend != "custom" or not isinstance(post, dict)
+                or post.get("score") != "reconstruction_mse_mean" or post.get("map") != "per_pixel_channel_mse"
+                or post.get("comparator") != ">=" or type(post.get("threshold")) not in (int, float)
+                or not math.isfinite(post["threshold"]) or post["threshold"] <= 0):
+            raise DeploymentBundleError("schema 9 requires a calibrated reconstruction MSE model")
     if value.get("cpp_supported") is not True:
         raise DeploymentBundleError("deployment config is not supported by the native SDK")
     return value

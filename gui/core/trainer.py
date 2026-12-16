@@ -220,6 +220,8 @@ class TrainWorker(TrainingEngine):
         # 예: Classification_custom_224_260907_10h47m
         pretrained_name = (cfg.efficientnet_model if self.engine_name == "efficientnet"
                            else os.path.basename(weights_path) if weights_path else "custom")
+        if getattr(model, "vmamba_model_id", ""):
+            pretrained_name = model.vmamba_model_id
         run_id = ProjectManager.new_run_id(
             task=task,
             model_name=pretrained_name,
@@ -243,6 +245,9 @@ class TrainWorker(TrainingEngine):
             best_metric_name=primary_metric_name,
         )
 
+        if getattr(model, "vmamba_model_id", ""):
+            run_record.config_snapshot.update(model_id=model.vmamba_model_id,
+                                              weight_provenance=model.backbone.weight_provenance)
         if getattr(self, "_class_weight_details", None) is not None:
             run_record.config_snapshot["class_weight_details"] = self._class_weight_details
         if self._distiller is not None:
@@ -339,11 +344,21 @@ class TrainWorker(TrainingEngine):
             is_better = (best_epoch == 0 or
                          (current_metric < best_metric if minimize_metric
                           else current_metric > best_metric))
+            if primary_metric_name == "detection_f1" and best_epoch and current_metric == best_metric:
+                is_better = val_loss < metrics_history["val_loss"][best_epoch - 1]
             if is_better:
                 best_metric, best_epoch, patience_counter = current_metric, epoch, 0
             else:
                 patience_counter += 1
             checkpoint = self._checkpoint_metadata()
+            if task == "anomaly" and getattr(model, "vmamba_model_id", ""):
+                peak = epoch_metrics["normal_peak_mse"]
+                # Comparator >= needs a positive guard for FP32 round-off at the observed maximum.
+                threshold = peak + max(1e-7, peak * 1e-5)
+                checkpoint.update(anomaly_threshold=threshold, calibration={
+                    "method": "max_normal_mse_v1", "count": len(val_loader.dataset), "max_mse": peak})
+                self.signals.log_message.emit(
+                    f"  정상 검증 {len(val_loader.dataset)}장 · 재구성 MSE 예비 임계값 {threshold:.8g} · 독립 시험 필요")
             model_state = model.state_dict()
             if task == "detect" and model.head.foreground_aux is not None:
                 # Save the deployable detector schema. Custom CSP supports transfer
@@ -499,12 +514,21 @@ class TrainWorker(TrainingEngine):
 
     def _build_model(self):
         cfg, model_cfg = self.project.training, self.project.model
+        from models.vmamba_catalog import DENSE_IDS
+        mid = getattr(model_cfg, "model_id", "")
         return CustomCSP(task=self.project.task, in_channels=cfg.in_channels,
+                      vmamba_model_id=mid if mid in DENSE_IDS else "",
                       num_classes=self.project.data.num_classes,
                       backbone_channels=model_cfg.backbone_channels,
                       csp_depth=model_cfg.csp_depth, dropout=model_cfg.dropout)
 
     def _initialize_model(self, model, weights_path, task):
+        if getattr(model, "vmamba_model_id", ""):
+            from models.vmamba import initialize_dense
+            loaded = initialize_dense(model, self.project.training.training_mode, weights_path,
+                                      self.project.data.class_names)
+            self.signals.log_message.emit(f"  {model.vmamba_model_id} · {model.backbone.weight_provenance}")
+            return loaded
         if weights_path:
             if not os.path.isfile(weights_path):
                 raise FileNotFoundError(f"사전학습 가중치 파일 없음: {weights_path}")
@@ -526,7 +550,7 @@ class TrainWorker(TrainingEngine):
             if crop and region:
                 # 크롭한 데이터로 학습했으니 판정 영역도 크롭 크기다 (원본 크기를 쓰면 내보낸 고정 입력이 어긋난다)
                 region = [crop["width"], crop["height"]]
-        return make_checkpoint_metadata(self.project.task, data.num_classes, data.class_names,
+        metadata = make_checkpoint_metadata(self.project.task, data.num_classes, data.class_names,
             getattr(self, "_padded_input_size", None) or cfg.input_size, cfg.in_channels,
             {"backbone_channels": list(model.backbone_channels),
              "csp_depth": list(model.csp_depth), "dropout": model.dropout},
@@ -534,6 +558,14 @@ class TrainWorker(TrainingEngine):
             original_size_region=getattr(self, "_original_size_region", None),
             tiling=tiling_contract(cfg.input_size if patch else 0,
                                    float(getattr(cfg, "patch_scale", 1.0)) if patch else 1.0, region))
+
+        from models.vmamba_catalog import DENSE_IDS
+        if getattr(model, "model_id", "") in DENSE_IDS:
+            metadata.update(model_id=model.model_id, architecture_name=model.model_id)
+            metadata["model_config"] = {"vmamba_model_id": model.model_id}
+            if self.project.task == "detect":
+                metadata["model_config"]["detection_box_encoding"] = "grid_sigmoid_xywh"
+        return metadata
 
     def _restore_training_state(self, model, optimizer, scheduler, scaler, run_dir):
         return {}
@@ -687,7 +719,8 @@ class TrainWorker(TrainingEngine):
         if model_cfg.freeze_backbone:
             # 백본 동결 시 → 헤드 파라미터만
             params = [p for p in model.head.parameters() if p.requires_grad]
-        elif (model_cfg.pretrained_weights or self.engine_name == "efficientnet") and model_cfg.backbone_lr_mult < 1.0:
+        elif (model_cfg.pretrained_weights or self.engine_name == "efficientnet"
+              or getattr(cfg, "training_mode", "") == "vmamba_finetune") and model_cfg.backbone_lr_mult < 1.0:
             # 차등 학습률: 백본 낮은 LR, 헤드 높은 LR
             params = [
                 {"params": model.backbone.parameters(),
@@ -957,6 +990,7 @@ class TrainWorker(TrainingEngine):
                     "  Anomaly 데이터 로더 (정상 이미지 재구성)"
                 )
                 loaders = create_anomaly_loaders(
+                    prefer_validation_good=getattr(cfg, "training_mode", "").startswith("vmamba_"),
                     data_root=data_root,
                     input_size=input_size,
                     batch_size=cfg.batch_size,
@@ -1110,6 +1144,7 @@ class TrainWorker(TrainingEngine):
         model.eval()
         total_loss = 0.0
         metrics = {}
+        validation_peak = 0.0
 
         if loader is None:
             return 0.0, {"val_metric": 0.0}
@@ -1170,6 +1205,7 @@ class TrainWorker(TrainingEngine):
                 # 재구성 오차를 이상 스코어로 사용 (원본 타겟 기준)
                 recon_error = (outputs - targets).pow(2).mean(dim=(1, 2, 3))
                 scores = recon_error.cpu().numpy()
+                validation_peak = max(validation_peak, float(scores.max()))
                 # anomaly 데이터 로더가 (image, label) 형태인 경우
                 if isinstance(targets, torch.Tensor) and targets.ndim == 1:
                     labels = targets.cpu().numpy()
@@ -1203,6 +1239,9 @@ class TrainWorker(TrainingEngine):
             }
         elif task == "detect":
             operating_point = meter.operating_point()
+            if getattr(model, "vmamba_model_id", ""):
+                from core.model_selection import detection_f1
+                operating_point["detection_f1"] = detection_f1(operating_point)
             operating_point.pop("per_class")
             metrics = {
                 "mAP_50": computed.get("mAP_50", 0.0),
@@ -1218,6 +1257,8 @@ class TrainWorker(TrainingEngine):
                 "recall": computed.get("recall"),
                 "recon_loss": avg_loss,
             }
+            if getattr(model, "vmamba_model_id", ""):
+                metrics["normal_peak_mse"] = validation_peak
 
         return avg_loss, metrics
 
@@ -1283,6 +1324,9 @@ class TrainWorker(TrainingEngine):
         results = meter.compute()
         if task == "detect":
             operating_point = meter.operating_point()
+            if getattr(model, "vmamba_model_id", ""):
+                from core.model_selection import detection_f1
+                operating_point["detection_f1"] = detection_f1(operating_point)
             for row, counts in zip(results["per_class"], operating_point.pop("per_class")):
                 row.update(counts)
             results.update(operating_point)

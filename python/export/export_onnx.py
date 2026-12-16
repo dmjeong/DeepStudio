@@ -9,6 +9,7 @@ if __name__ == "__main__" and not __package__:
 
 import argparse
 import inspect
+import math
 import json
 import os
 from pathlib import Path
@@ -482,6 +483,8 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                         "input_size": [spec["input_height"], spec["input_width"]],
                         "in_channels": spec["in_channels"], "class_names": spec["class_names"],
                         "preprocessing": spec["preprocessing"]}
+            if backend == "custom" and spec["model_config"].get("vmamba_model_id"):
+                metadata["architecture"] = spec["model_config"]["vmamba_model_id"]
             if backend == "efficientnet":
                 metadata["architecture"] = spec["model_config"]["architecture"]
                 metadata["model_config"] = model.checkpoint_config()
@@ -529,6 +532,16 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                 manifest["num_threads"] = runtime_settings["num_threads"]
                 manifest["export"]["verified_runtime_settings"] = runtime_settings
                 manifest["export"]["runtime_attempts"] = runtime_attempts
+        if backend == "custom" and spec["task"] == "anomaly" and spec["model_config"].get("vmamba_model_id"):
+            threshold = checkpoint.get("anomaly_threshold")
+            if (checkpoint.get("score_definition") != "reconstruction_mse_mean"
+                    or checkpoint.get("threshold_comparator") != ">="
+                    or type(threshold) not in (float, int) or not math.isfinite(threshold) or threshold <= 0):
+                raise ValueError("VMamba 재구성 모델의 정상 검증 임계값이 없습니다.")
+            # Old SDKs compute peak absolute error on normalized input. Force rejection.
+            manifest["schema_version"] = 9
+            manifest["postprocessing"] = {"score": "reconstruction_mse_mean", "threshold": threshold,
+                                          "map": "per_pixel_channel_mse", "comparator": ">="}
         if backend in {"custom", "builtin"} and spec["task"] == "segment":
             if spec["preprocessing"].get("tiling") and "whole_image" not in spec["preprocessing"]:
                 manifest["schema_version"] = 8

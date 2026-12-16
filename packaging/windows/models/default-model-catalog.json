@@ -1580,6 +1580,550 @@
           }
         }
       }
+    },
+    {
+      "model_id": "vmamba_tiny_cls",
+      "family": "VMamba",
+      "variant": "Tiny",
+      "task": "classify",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm1_tiny_0230s_ckpt_epoch_264.pth",
+      "notes": "분류 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_tiny"
+      }
+    },
+    {
+      "model_id": "vmamba_small_cls",
+      "family": "VMamba",
+      "variant": "Small",
+      "task": "classify",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_small_0229_ckpt_epoch_222.pth",
+      "notes": "분류 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_small"
+      }
+    },
+    {
+      "model_id": "vmamba_base_cls",
+      "family": "VMamba",
+      "variant": "Base",
+      "task": "classify",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_base_0229_ckpt_epoch_237.pth",
+      "notes": "분류 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_base"
+      }
+    },
+    {
+      "model_id": "vmamba_cnn_cls",
+      "family": "VMamba",
+      "variant": "CNN + VSS ×2 (Studio)",
+      "task": "classify",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "",
+      "notes": "분류 · Studio 자체 설계, 처음부터 학습 또는 학습 체크포인트 사용",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_cnn"
+      }
+    },
+    {
+      "model_id": "vmamba_tiny_seg",
+      "family": "VMamba",
+      "variant": "Tiny",
+      "task": "segment",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm1_tiny_0230s_ckpt_epoch_264.pth",
+      "notes": "U-Net 분할 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_tiny"
+      }
+    },
+    {
+      "model_id": "vmamba_small_seg",
+      "family": "VMamba",
+      "variant": "Small",
+      "task": "segment",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_small_0229_ckpt_epoch_222.pth",
+      "notes": "U-Net 분할 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_small"
+      }
+    },
+    {
+      "model_id": "vmamba_base_seg",
+      "family": "VMamba",
+      "variant": "Base",
+      "task": "segment",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_base_0229_ckpt_epoch_237.pth",
+      "notes": "U-Net 분할 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_base"
+      }
+    },
+    {
+      "model_id": "vmamba_cnn_seg",
+      "family": "VMamba",
+      "variant": "CNN + VSS ×2 (Studio)",
+      "task": "segment",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "",
+      "notes": "U-Net 분할 · Studio 자체 설계, 처음부터 학습 또는 학습 체크포인트 사용",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_cnn"
+      }
+    },
+    {
+      "model_id": "vmamba_tiny_detect",
+      "family": "VMamba",
+      "variant": "Tiny",
+      "task": "detect",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm1_tiny_0230s_ckpt_epoch_264.pth",
+      "notes": "다중 해상도 객체 탐지 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_tiny"
+      }
+    },
+    {
+      "model_id": "vmamba_small_detect",
+      "family": "VMamba",
+      "variant": "Small",
+      "task": "detect",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_small_0229_ckpt_epoch_222.pth",
+      "notes": "다중 해상도 객체 탐지 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_small"
+      }
+    },
+    {
+      "model_id": "vmamba_base_detect",
+      "family": "VMamba",
+      "variant": "Base",
+      "task": "detect",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_base_0229_ckpt_epoch_237.pth",
+      "notes": "다중 해상도 객체 탐지 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_base"
+      }
+    },
+    {
+      "model_id": "vmamba_cnn_detect",
+      "family": "VMamba",
+      "variant": "CNN + VSS ×2 (Studio)",
+      "task": "detect",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        448,
+        448
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "",
+      "notes": "다중 해상도 객체 탐지 · Studio 자체 설계, 처음부터 학습 또는 학습 체크포인트 사용",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_cnn"
+      }
+    },
+    {
+      "model_id": "vmamba_tiny_anomaly",
+      "family": "VMamba",
+      "variant": "Tiny",
+      "task": "anomaly",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm1_tiny_0230s_ckpt_epoch_264.pth",
+      "notes": "정상 이미지 재구성 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_tiny"
+      }
+    },
+    {
+      "model_id": "vmamba_small_anomaly",
+      "family": "VMamba",
+      "variant": "Small",
+      "task": "anomaly",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_small_0229_ckpt_epoch_222.pth",
+      "notes": "정상 이미지 재구성 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_small"
+      }
+    },
+    {
+      "model_id": "vmamba_base_anomaly",
+      "family": "VMamba",
+      "variant": "Base",
+      "task": "anomaly",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "vssm_base_0229_ckpt_epoch_237.pth",
+      "notes": "정상 이미지 재구성 · ImageNet-1K 백본, 처음부터 학습 가능",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_base"
+      }
+    },
+    {
+      "model_id": "vmamba_cnn_anomaly",
+      "family": "VMamba",
+      "variant": "CNN + VSS ×2 (Studio)",
+      "task": "anomaly",
+      "runtimes": [
+        "windows_native",
+        "onnx"
+      ],
+      "capabilities": [
+        "cpp",
+        "csharp",
+        "export_onnx",
+        "infer",
+        "train"
+      ],
+      "input_size": [
+        224,
+        224
+      ],
+      "input_channels": [
+        3,
+        1
+      ],
+      "release_status": "export_verified",
+      "pretrained_asset": "",
+      "notes": "정상 이미지 재구성 · Studio 자체 설계, 처음부터 학습 또는 학습 체크포인트 사용",
+      "metadata": {
+        "surfaces": [
+          "desktop"
+        ],
+        "backbone": "vmamba_cnn"
+      }
     }
   ]
 }

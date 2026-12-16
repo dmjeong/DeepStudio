@@ -11,6 +11,7 @@ from core.training_modes import (
     BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS, MODE_HELP, MODE_LABELS, SAM2_ADAPTER_IDS, UPSTREAM_ADAPTER_IDS,
     training_capabilities, validate_training_options,
 )
+from models.vmamba_catalog import DENSE_IDS, HYBRID_IDS, MODELS as VMAMBA_MODELS
 from models.builtin_assets import ASSET_FILES, builtin_asset_path, required_pretrained_asset
 
 
@@ -36,6 +37,9 @@ def _native_modes(task, model_id):
     if model_id in EFFICIENTNET_IDS or (not model_id and task == "classify"):
         modes = ("efficientnet_finetune", "efficientnet_transfer", "efficientnet_resume", "efficientnet_scratch")
         return modes if model_id else (*modes, "custom")
+    if model_id in DENSE_IDS:
+        modes = ("vmamba_scratch", "vmamba_transfer")
+        return modes if model_id in HYBRID_IDS else ("vmamba_finetune", *modes)
     if model_id in UPSTREAM_ADAPTER_IDS:
         return ("upstream_finetune", "upstream_transfer", "upstream_resume", "upstream_scratch")
     if model_id in SAM2_ADAPTER_IDS:
@@ -103,6 +107,12 @@ def _configure_selection(project, model_id, spec):
     model.model_id = model_id
     if spec and cfg.in_channels not in spec.input_channels:
         cfg.in_channels = spec.input_channels[0]
+    if model_id in VMAMBA_MODELS and changed:
+        # A batch of 16 from a small CNN can exhaust GPU memory with an SS2D encoder.
+        cfg.batch_size = min(cfg.batch_size, 2 if model_id not in HYBRID_IDS else 8)
+        model.freeze_backbone = False
+    if model_id in DENSE_IDS and project.task == "anomaly":
+        cfg.anomaly_method = "reconstruction"
     if model_id in EFFICIENTNET_IDS:
         cfg.efficientnet_model = model_id
     if model_id in PATCHCORE_BACKBONES and (changed or cfg.anomaly_method != "reconstruction"):
@@ -282,6 +292,8 @@ def apply_training_options(project, options):
             if not Path(value).is_absolute() or not Path(value).is_file():
                 raise ValueError(f"존재하는 모델 파일의 절대 경로가 필요합니다: {key}")
         setattr(project.model if key in MODEL_OPTIONS else cfg, key, value)
+    if model_id in DENSE_IDS and mode != "vmamba_transfer":
+        project.model.pretrained_weights = ""
     if _configure_patchcore_fit(project):
         _validate_patchcore(cfg)
     if model_id in EFFICIENTNET_IDS and cfg.efficientnet_model != model_id:

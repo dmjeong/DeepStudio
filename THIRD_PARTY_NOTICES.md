@@ -1,5 +1,20 @@
 # Third-party notices
 
+## VMamba
+
+The PyTorch implementation in `python/models/vmamba.py` follows the
+[VMamba architecture and checkpoint layout](https://github.com/MzeroMiko/VMamba)
+by MzeroMiko and contributors. The [upstream MIT notice](licenses/VMamba-MIT.txt)
+is included. DeepStudio uses standard tensor operations for the scan and provides
+its own task heads and CNN + VSS hybrid.
+
+The optional ImageNet-1K checkpoints are separate downloads from the authors'
+[v2 classification release](https://github.com/MzeroMiko/VMamba/releases/tag/%23v2cls).
+The Git repository and WPF installer do not include these weights. Review
+the terms for the chosen weights and training data before distribution.
+
+## CrackSegNet
+
 CrackSegNet Studio (`python/models/cracksegnet.py`) is an original paper-inspired
 implementation, not copied author code or an official reproduction. Reference:
 Yu, Mei and Zhu (2026), https://doi.org/10.3390/rs18213712. No author weights,

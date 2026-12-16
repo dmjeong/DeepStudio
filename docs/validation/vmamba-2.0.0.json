@@ -1,0 +1,334 @@
+{
+  "version": "2.0.0v",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "cpu_threads": 3,
+  "packages": {
+    "torch": "2.14.1",
+    "torchvision": "0.29.1",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.29.0"
+  },
+  "scope": "Python WPF worker on CPU. Synthetic smoke tests only. No production images or GPU measurements.",
+  "training": {
+    "command": "python tools/verify_wpf_models.py --group vmamba --pretrained --threads 3 --report results.json",
+    "split_counts": {
+      "train": 4,
+      "validation": 2,
+      "test": 2
+    },
+    "image": "64x64 RGB",
+    "batch_size": 2,
+    "epochs": 1,
+    "stages": [
+      "train",
+      "best checkpoint inference",
+      "verified FP32 ONNX export",
+      "ONNX inference"
+    ],
+    "validation_notes": "For anomaly detection only the normal validation image is used for the preliminary threshold."
+  },
+  "precision": "Separate conversion tests from trained FP32 exports using four synthetic training inputs for static QDQ calibration and default FP16 probes. Each conversion was loaded and run with ORT CPU. Not an independent accuracy check. The one-epoch detector test does not establish positive detection.",
+  "anomaly_note": "A Small INT8 conversion changed an anomaly decision and was blocked. A fresh training run passed. Each exported model needs its own validation. The retry test with a forced decision mismatch exercises mixed precision and rejection.",
+  "reference": "Original VMamba PyTorch CPU scan, official v2 ImageNet-1K checkpoints, same seeded RGB input (1x3x224x224) and original 1000-class heads.",
+  "reference_results": [
+    {
+      "variant": "vmamba_tiny",
+      "params": 30249064,
+      "max_logit_error": 3.8743019104003906e-07,
+      "max_probability_error": 5.820766091346741e-10,
+      "top1": [
+        644,
+        644
+      ]
+    },
+    {
+      "variant": "vmamba_small",
+      "params": 50147752,
+      "max_logit_error": 3.427267074584961e-07,
+      "max_probability_error": 3.4924596548080444e-10,
+      "top1": [
+        111,
+        111
+      ]
+    },
+    {
+      "variant": "vmamba_base",
+      "params": 88557800,
+      "max_logit_error": 7.152557373046875e-07,
+      "max_probability_error": 8.149072527885437e-10,
+      "top1": [
+        111,
+        111
+      ]
+    }
+  ],
+  "full_size": "Additional FP32 check at catalog input sizes with 1 grayscale channel, batch 1, seeded random input and newly initialized task heads. Per-element atol 0.001, rtol 0.0005.",
+  "models": [
+    {
+      "id": "vmamba_tiny_cls",
+      "task": "classify",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_tiny",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 3.725290298461914e-07,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_small_cls",
+      "task": "classify",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_small",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 1.296401023864746e-06,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_base_cls",
+      "task": "classify",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_base",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 5.62518835067749e-07,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_cnn_cls",
+      "task": "classify",
+      "mode": "builtin_scratch",
+      "pretrained_asset": null,
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 8.940696716308594e-08,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_tiny_seg",
+      "task": "segment",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_tiny",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 3.3080577850341797e-06,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_small_seg",
+      "task": "segment",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_small",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 4.5299530029296875e-06,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_base_seg",
+      "task": "segment",
+      "mode": "builtin_finetune",
+      "pretrained_asset": "vmamba_base",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 4.0531158447265625e-06,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_cnn_seg",
+      "task": "segment",
+      "mode": "builtin_scratch",
+      "pretrained_asset": null,
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 3.9031729102134705e-06,
+      "grayscale_argmax_agreement_fraction": 1.0
+    },
+    {
+      "id": "vmamba_tiny_detect",
+      "task": "detect",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_tiny",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 1.1064112186431885e-06
+    },
+    {
+      "id": "vmamba_small_detect",
+      "task": "detect",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_small",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 2.384185791015625e-06
+    },
+    {
+      "id": "vmamba_base_detect",
+      "task": "detect",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_base",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 1.5497207641601562e-06
+    },
+    {
+      "id": "vmamba_cnn_detect",
+      "task": "detect",
+      "mode": "vmamba_scratch",
+      "pretrained_asset": null,
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 448,
+      "grayscale_max_abs_error": 5.7220458984375e-06
+    },
+    {
+      "id": "vmamba_tiny_anomaly",
+      "task": "anomaly",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_tiny",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 1.1324882507324219e-06,
+      "score_and_decision_parity": "passed"
+    },
+    {
+      "id": "vmamba_small_anomaly",
+      "task": "anomaly",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_small",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 1.3709068298339844e-06,
+      "score_and_decision_parity": "passed"
+    },
+    {
+      "id": "vmamba_base_anomaly",
+      "task": "anomaly",
+      "mode": "vmamba_finetune",
+      "pretrained_asset": "vmamba_base",
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 1.1920928955078125e-06,
+      "score_and_decision_parity": "passed"
+    },
+    {
+      "id": "vmamba_cnn_anomaly",
+      "task": "anomaly",
+      "mode": "vmamba_scratch",
+      "pretrained_asset": null,
+      "train": "passed",
+      "pt_infer_images": 2,
+      "fp32_export": "passed",
+      "onnx_infer_images": 2,
+      "int8": "int8_compared",
+      "fp16": "fp16_compared",
+      "grayscale_size_px": 224,
+      "grayscale_max_abs_error": 2.4437904357910156e-06,
+      "score_and_decision_parity": "passed"
+    }
+  ],
+  "extended_detector_check": {
+    "scope": "Four synthetic training images, two validation and two test images. No estimate of production performance.",
+    "vmamba_cnn_detect": {
+      "epochs": 65,
+      "best_epoch": 9,
+      "validation_f1_at_025_iou_05": 1.0,
+      "test_pt_boxes": [
+        1,
+        1
+      ],
+      "test_onnx_boxes": [
+        1,
+        1
+      ],
+      "fp32_boxes_on_calibration_inputs": 4,
+      "int8_boxes_on_calibration_inputs": 4
+    }
+  },
+  "local_tests": {
+    "passed": 325,
+    "skipped": 19,
+    "failed": 0,
+    "skip_reasons": [
+      "Other model weights",
+      "Native SDK probes",
+      "CUDA",
+      "OpenVINO",
+      "MLflow viewer"
+    ]
+  }
+}

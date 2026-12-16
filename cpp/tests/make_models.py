@@ -239,6 +239,11 @@ anomaly_config.update({"model_path": "anomaly.onnx", "task": "anomaly", "num_cla
                        "postprocessing": {"score": "mean_absolute_reconstruction_error",
                                           "threshold": 0.1, "map": "per_pixel_mean_absolute_error"}})
 (root / "anomaly.json").write_text(json.dumps(anomaly_config, ensure_ascii=False), encoding="utf-8")
+# With identity output and normalize(x) = 2*x - 1, per-pixel MSE is (1-x)^2.
+mse_config = {**anomaly_config, "schema_version": 9, "normalize_mean": [0.5], "normalize_std": [0.5],
+              "postprocessing": {"score": "reconstruction_mse_mean", "threshold": 0.5,
+                                 "map": "per_pixel_channel_mse", "comparator": ">="}}
+(root / "anomaly_mse.json").write_text(json.dumps(mse_config), encoding="utf-8")
 
 # PatchCore-style two-output contract: score plus a single-channel anomaly map.
 patch_score = helper.make_tensor("anomaly_score_value", TensorProto.FLOAT, [1], [0.75])

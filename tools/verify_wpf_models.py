@@ -6,6 +6,7 @@ import argparse
 from hashlib import sha256
 import importlib.metadata
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -29,10 +30,12 @@ from webapp.storage import write_json
 
 NATIVE_SIZE = {"sam2_hiera_tiny", "sam2_hiera_small", "sam2_hiera_base_plus", "sam2_hiera_large"}
 HEAVY_ENCODERS = {"dinov2_vitl14_cls", "siglip2_so400m_cls"}
-SCRATCH = ("builtin_scratch", "efficientnet_scratch", "upstream_scratch", "sam2_finetune", "builtin_finetune", "custom")
+SCRATCH = ("vmamba_scratch", "builtin_scratch", "efficientnet_scratch", "upstream_scratch", "sam2_finetune", "builtin_finetune", "custom")
 
 
 def model_group(spec):
+    if spec.model_id.startswith("vmamba_"):
+        return "vmamba"
     if spec.task == "anomaly":
         return "anomaly"
     if spec.model_id in NATIVE_SIZE:
@@ -193,11 +196,13 @@ def check_inference(response, images, task):
 
     if response["job"]["output"]["completed"] != len(images) or response["job"]["output"]["errors"]:
         raise RuntimeError(f"추론 완료 이미지와 요청이 다릅니다: {response['job']['output']}")
+    records = []
     for index, path in enumerate(images):
         record = json.loads((Path(response["result_dir"]) / f"{index}.json").read_text(encoding="utf-8"))
         if (record["status"] != "ok" or record["task"] != task or Path(record["image_path"]) != Path(path)
                 or not (Path(response["result_dir"]) / f"{index}.thumb.png").is_file()):
             raise RuntimeError(f"추론 결과에 올바른 태스크·원본·미리보기가 없습니다: {record.get('error')}")
+        records.append(record)
         with Image.open(path) as source, np.load(Path(response["result_dir"]) / f"{index}.npz", allow_pickle=False) as cache:
             original = np.asarray(source.convert("RGB"))
             if not np.array_equal(original, cache["original"]):
@@ -207,6 +212,19 @@ def check_inference(response, images, task):
                 if (labels.shape != original.shape[:2] or labels.dtype.kind not in "iu"
                         or labels.min() < 0 or labels.max() > 1):
                     raise RuntimeError(f"이진 분할 마스크의 원본 크기 또는 클래스 ID가 다릅니다: {path.name}")
+    return records
+
+
+def check_reconstruction(original, exported, config):
+    if config.get("schema_version") != 9:
+        raise RuntimeError("VMamba 재구성 MSE 배포 규약이 누락됐습니다.")
+    threshold = config["postprocessing"]["threshold"]
+    for before, after in zip(original, exported):
+        if not (before["threshold"] == after["threshold"] == threshold and threshold > 0
+                and math.isclose(before["score"], after["score"], abs_tol=1e-5, rel_tol=1e-4)
+                and (before["score"] >= threshold) == (after["score"] >= threshold)):
+            raise RuntimeError(f"저장 모델과 ONNX의 이상 점수 또는 판정이 다릅니다. "
+                               f"{before['score']} / {after['score']}, 기준 {threshold}")
 
 
 def verify(spec, args, row):
@@ -246,7 +264,7 @@ def verify(spec, args, row):
             inspected = run_job(bridge, "infer", args.timeout, **shared, images=images, weights=checkpoint,
                                 device="cpu", runtime="auto", gradcam=False, **review,
                                 sam2={"grid": 1, "min_score": 0.0, "max_area_percent": 100.0})
-            check_inference(inspected, images, spec.task)
+            pt_records = check_inference(inspected, images, spec.task)
             row["checkpoint_inference"] = {"status": "passed", "images": len(images),
                                            "seconds": round(time.monotonic() - started, 3)}
             row["stage"] = "export"
@@ -268,7 +286,13 @@ def verify(spec, args, row):
             started = time.monotonic()
             deployed = run_job(bridge, "infer", args.timeout, **shared, images=images, weights=str(config_path),
                                device="cpu", runtime="onnxruntime", gradcam=False, **review)
-            check_inference(deployed, images, spec.task)
+            onnx_records = check_inference(deployed, images, spec.task)
+            if model_group(spec) == "vmamba":
+                if config.get("architecture") != spec.model_id:
+                    raise RuntimeError("선택한 VMamba 모델과 ONNX의 모델 ID가 다릅니다.")
+                if spec.task == "anomaly":
+                    check_reconstruction(pt_records, onnx_records, config)
+                    row["score_and_decision_parity"] = "passed"
             row["onnx_inference"] = {"status": "passed", "images": len(images),
                                      "seconds": round(time.monotonic() - started, 3)}
         finally:
@@ -280,7 +304,7 @@ def main():
     parser.add_argument("--report", type=Path, required=True, help="Persistent JSON report. Training artifacts are temporary.")
     parser.add_argument("--scratch", type=Path, help="Existing parent directory for per-model temporary files.")
     parser.add_argument("--model", action="append", help="Limit to a catalog ID. Repeat to select more.")
-    parser.add_argument("--group", choices=("standard", "anomaly", "sam2", "large"),
+    parser.add_argument("--group", choices=("standard", "anomaly", "sam2", "large", "vmamba"),
                         help="Run a subset with common runtime or resource needs.")
     parser.add_argument("--partitions", type=int, default=1)
     parser.add_argument("--partition", type=int, default=0, help="Zero-based partition index.")

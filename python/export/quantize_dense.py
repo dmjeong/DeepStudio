@@ -37,10 +37,12 @@ def quantize_dense(
     config = json.loads(config_path.read_text(encoding="utf-8"))
     detect = config["task"] == "detect"
     classify = config["task"] == "classify"
+    reconstruction = (config.get("schema_version") == 9 and config["backend"] == "custom"
+                      and config["task"] == "anomaly")
     if config["task"] not in {"classify", "detect", "segment", "anomaly"} or (
-        config["task"] == "anomaly" and config["backend"] != "dinomaly"
+        config["task"] == "anomaly" and config["backend"] != "dinomaly" and not reconstruction
     ):
-        raise ValueError("고정 입력 INT8은 분류·객체 탐지·분할·Dinomaly 모델을 지원합니다")
+        raise ValueError("고정 입력 INT8은 분류·객체 탐지·분할·Dinomaly·MSE 재구성 모델을 지원합니다")
     if detect and not config.get("cpp_supported"):
         raise ValueError("C++ 배포 계약이 있는 탐지 모델만 INT8을 지원합니다")
     if config.get("encryption"):
@@ -74,6 +76,17 @@ def quantize_dense(
         raise ValueError("분류 INT8 변환에는 FP32 원본 그래프가 필요합니다.")
     if classify and len(graph.graph.input) != 1:
         raise ValueError("분류 INT8 모델의 영상 입력은 한 개여야 합니다.")
+    # Keep complete groups together in a mixed retry. Do not change calibration
+    # inputs, the FP32 reference, or the normal/abnormal threshold.
+    retries = []
+    if reconstruction and not benchmark_only:
+        convs = [n.name for n in graph.graph.node if n.op_type == "Conv" and n.name]
+        for scope, names in (
+            ("conv_except_ss2d", [n for n in convs if "/op/" not in n]),
+            ("decoder_conv", [n for n in convs if n.startswith("/head/")]),
+        ):
+            if names and len(names) < len(convs) and (not retries or names != retries[-1][1]):
+                retries.append((scope, names))
     input_name = graph.graph.input[0].name
     del graph
     if input_name != config["input_name"]:
@@ -134,27 +147,32 @@ def quantize_dense(
         if cache:
             from export.ramp_blocks import calibration_options
             op_options = calibration_options(source)
-        # Fixed shapes preserve query masks, positions and attention domains.
-        quantize_static(
-            quantization_input(source),
-            str(staged),
-            reader,
-            **cache,
-            quant_format=QuantFormat.QDQ,
-            activation_type=QuantType.QUInt8,
-            weight_type=QuantType.QInt8,
-            per_channel=True,
-            reduce_range=reduce_range,
-            **op_options,
-            extra_options={"CalibStridedMinMax": 1},
-        )
-        quantized = onnx.load(str(staged))
-        onnx.checker.check_model(quantized)
-        if detect and [v.name for v in quantized.graph.output] != config["output_names"]:
-            raise ValueError("탐지 INT8 ONNX/JSON 출력 이름 또는 순서 불일치")
-        if not any(n.op_type == "QuantizeLinear" for n in quantized.graph.node):
-            raise ValueError("INT8로 변환된 연산이 없습니다")
-        del quantized
+        def build_candidate(options):
+            reader.rewind()
+            # Fixed shapes preserve query masks, positions and attention domains.
+            quantize_static(
+                quantization_input(source),
+                str(staged),
+                reader,
+                **cache,
+                quant_format=QuantFormat.QDQ,
+                activation_type=QuantType.QUInt8,
+                weight_type=QuantType.QInt8,
+                per_channel=True,
+                reduce_range=reduce_range,
+                **options,
+                extra_options={"CalibStridedMinMax": 1},
+            )
+            quantized = onnx.load(str(staged))
+            onnx.checker.check_model(quantized)
+            if detect and [v.name for v in quantized.graph.output] != config["output_names"]:
+                raise ValueError("탐지 INT8 ONNX/JSON 출력 이름 또는 순서 불일치")
+            if not any(n.op_type == "QuantizeLinear" for n in quantized.graph.node):
+                raise ValueError("INT8로 변환된 연산이 없습니다")
+            del quantized
+
+        build_candidate(op_options)
+        scope = "all_eligible"
         log("보정 완료 · FP32와 INT8 출력 비교 중")
         settings = ort.SessionOptions()
         settings.intra_op_num_threads = 2
@@ -177,6 +195,27 @@ def quantize_dense(
             report = compare_classification_sessions(config, fp, quant, paths, prepare, Path(calibration_dir))
         else:
             report = compare_sessions(config, fp, quant, paths, log=log)
+            if reconstruction:
+                attempts = []
+                while True:
+                    changed = sum(not item["decision_equal"] for item in report["per_image"])
+                    attempts.append({"scope": scope, "changed_decisions": changed})
+                    if not changed:
+                        break
+                    if not retries:
+                        message = "INT8 보정 영상에서 FP32와 재구성 이상 판정이 달라졌습니다."
+                        if not benchmark_only:
+                            raise ValueError(message)
+                        report["deployment_check_error"] = message
+                        log(message)
+                        break
+                    scope, nodes = retries.pop(0)
+                    log(f"이상 판정 {changed}장 변경 · 임계값 유지 · 혼합 정밀도 재검증 {scope}")
+                    del quant
+                    build_candidate({"nodes_to_quantize": nodes, "op_types_to_quantize": ["Conv"]})
+                    quant = ort.InferenceSession(str(staged), settings, providers=["CPUExecutionProvider"])
+                    report = compare_sessions(config, fp, quant, paths, log=log)
+                report.update(selected_scope=scope, attempts=attempts)
         result = copy.deepcopy(config)
         result["model_path"] = staged.name
         result.setdefault("export", {}).update(
@@ -204,6 +243,10 @@ def quantize_dense(
         result["verification"] = "benchmark_only" if benchmark_only else "int8_compared"
         result["export"]["verification_policy"] = ("int8_detection_calibration_decisions_v1" if detect
                                                    else "int8_finite_and_calibration_comparison_v1")
+        if reconstruction:
+            result["export"]["quantization"]["scope"] = scope
+            result["export"]["quantization"]["mixed_fp32"] = scope != "all_eligible"
+            result["export"]["verification_policy"] = "int8_reconstruction_calibration_decisions_v1"
         staged_json = Path(directory) / output.name
         from export.model_version import stamp_model_version
         stamp_model_version(result)
@@ -277,7 +320,10 @@ def compare_sessions(config, fp32, int8, paths, *, log=lambda text: None):
                 intersections[c] += ((a == c) & (b == c)).sum()
                 unions[c] += ((a == c) | (b == c)).sum()
         else:
-            scores = [float(v.max()) for v in values]
+            if config.get("schema_version") == 9:
+                scores = [float(v.mean(dtype=np.float64)) for v in values]
+            else:
+                scores = [float(v.max()) for v in values]
             threshold = config["postprocessing"]["threshold"]
             row.update(
                 fp32_score=scores[0],

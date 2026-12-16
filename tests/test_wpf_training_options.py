@@ -252,7 +252,9 @@ def test_every_built_in_model_has_a_native_training_profile(tmp_path):
     from core.model_registry import ModelRegistry
 
     models = ModelRegistry.builtin().list(surface="desktop")
-    assert len(models) == 44
+    from models.vmamba_catalog import MODELS
+    assert len(models) == 60
+    assert set(MODELS) <= {spec.model_id for spec in models}
     projects = {task: project(tmp_path, task) for task in {spec.task for spec in models}}
     for spec in models:
         current = projects[spec.task]
