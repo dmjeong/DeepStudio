@@ -117,9 +117,10 @@ public partial class ModelAnalysisPage : UserControl
         SelectedCount.Text = "0 / 6";
         ScoreMetric.ItemsSource = Reference.ItemsSource = Scoreboard.ItemsSource = null;
         Tabs.SelectedIndex = 0;
+        ClearDetails();
+        LogView.SelectedIndex = 0;
         OnlyChanges.IsChecked = ShowDelta.IsChecked = false;
         updating = false;
-        ClearDetails();
         ShowEmpty("프로젝트를 먼저 여세요.", "현재 프로젝트에 저장된 학습 기록을 비교합니다.");
         UpdateAvailability();
     }
@@ -289,7 +290,12 @@ public partial class ModelAnalysisPage : UserControl
     {
         comparison = null;
         SaveReport.IsEnabled = false;
-        Scores.ItemsSource = Settings.ItemsSource = EpochTable.ItemsSource = null;
+        // A run without a series never fires ChangeCurve. Remove the old run names too.
+        foreach (var grid in new[] { Scores, Settings, EpochTable })
+        {
+            grid.ItemsSource = null;
+            grid.Columns.Clear();
+        }
         CurveMetric.ItemsSource = null;
         Chart.SetCurves([]);
         LogRun.ItemsSource = null;
@@ -388,6 +394,7 @@ public partial class ModelAnalysisPage : UserControl
 
     private void UpdateBoard()
     {
+        LossColumn.Visibility = ScoreKey == "val_loss" ? Visibility.Collapsed : Visibility.Visible;
         MetricColumn.Header = (ScoreMetric.SelectedItem as Metric)?.Title ?? "미기록";
         DeltaColumn.Header = $"{(char)('A' + Baseline)} 대비";
         foreach (var column in Scoreboard.Columns) column.SortDirection = null;
@@ -448,9 +455,21 @@ public partial class ModelAnalysisPage : UserControl
         SetSheet(Settings, "학습 설정", rows);
     }
 
-    private static Dictionary<int, double?> Points(JsonElement run, string id) =>
-        run.GetProperty("series").TryGetProperty(id, out var points)
-            ? points.EnumerateArray().ToDictionary(p => p[0].GetInt32(), p => Numeric(p[1])) : [];
+    private static Dictionary<int, double?> Points(JsonElement run, string id)
+    {
+        Dictionary<int, double?> result = [];
+        if (!run.TryGetProperty("series", out var series) || series.ValueKind != JsonValueKind.Object ||
+            !series.TryGetProperty(id, out var points) || points.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (var pair in points.EnumerateArray())
+        {
+            if (pair.ValueKind != JsonValueKind.Array || pair.GetArrayLength() != 2 ||
+                pair[0].ValueKind != JsonValueKind.Number || !pair[0].TryGetInt32(out int epoch) || epoch < 1)
+                continue;
+            result[epoch] = Numeric(pair[1]);
+        }
+        return result;
+    }
 
     private const string BothLosses = "train+validation";
 

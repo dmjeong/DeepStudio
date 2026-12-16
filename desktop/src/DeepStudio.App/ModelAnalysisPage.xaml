@@ -184,7 +184,7 @@
                                                             MinWidth="85" Width="*" ElementStyle="{StaticResource Cell}"/>
                                         <DataGridTextColumn x:Name="DeltaColumn" Header="기준 대비" Binding="{Binding Delta}" SortMemberPath="RawDelta"
                                                             MinWidth="87" Width="*" ElementStyle="{StaticResource Cell}"/>
-                                        <DataGridTextColumn Header="검증 손실" Binding="{Binding Loss}" SortMemberPath="RawLoss"
+                                        <DataGridTextColumn x:Name="LossColumn" Header="검증 손실" Binding="{Binding Loss}" SortMemberPath="RawLoss"
                                                             MinWidth="80" Width="*" ElementStyle="{StaticResource Cell}"/>
                                         <DataGridTextColumn Header="학습 시간" Binding="{Binding Duration}" SortMemberPath="Seconds"
                                                             MinWidth="86" Width="*" ElementStyle="{StaticResource Cell}"/>

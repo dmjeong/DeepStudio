@@ -44,3 +44,21 @@ def test_vlm_worker_help_from_outside_the_project(tmp_path, package, as_module):
         env={**os.environ, "PYTHONPATH": str(ROOT / "python")},
     )
     assert b"{train,test,review}" in result.stdout
+
+
+@pytest.mark.parametrize("package", ["vlm", "vlm_review"])
+def test_isolated_vlm_worker_writes_utf8_to_legacy_windows_pipes(tmp_path, package):
+    # Simulate a non-Korean Windows pipe on all platforms, even under -I.
+    launcher = """
+import runpy, sys
+sys.stdout.reconfigure(encoding="cp1252", errors="strict")
+sys.stderr.reconfigure(encoding="cp1252", errors="strict")
+path = sys.argv.pop(1)
+runpy.run_path(path, run_name="__main__")
+"""
+    command = [sys.executable, "-I", "-c", launcher, str(ROOT / "python" / package / "runner.py")]
+    help_text = subprocess.run([*command, "--help"], capture_output=True, cwd=tmp_path, check=True)
+    assert "로컬 원본 가중치" in help_text.stdout.decode("utf-8")
+    missing = subprocess.run([*command, "review"], capture_output=True, cwd=tmp_path)
+    assert missing.returncode == 2
+    assert "이미지와 어댑터" in missing.stderr.decode("utf-8")
