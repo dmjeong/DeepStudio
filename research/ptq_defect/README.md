@@ -5,10 +5,12 @@
 
 ```
 prepare_ksdd2.py   KolektorSDD2 → 640×232 (축소 없음) 학습/검증/시험 + 보정 조건 4가지
+prepare_anomaly.py VisA · MVTec AD → 지도 학습용 재분할(결함 영상을 학습에도) + 한 크기로 맞춤 + 보정 조건 4가지
 train_models.py    train_builtin으로 학습 → FP32 ONNX + JSON 내보내기
 run_ptq.py         quant · ramp · scope · eval · latency · analyze
 pipeline.sh        모델 하나에 quant → ramp → eval → latency → analyze
 summarize.py       결과 표 + 게이트 판정 (평균 게이트 / 판정 게이트)
+resample_summary.py 보정 세트 반복 추출 결과 (조건별 판정 변화 평균 ± 표준편차, Kruskal–Wallis)
 margin.py          뒤집힌 판정이 면적 기준 근처였는지 (FP32·INT8 가장 큰 덩어리)
 results/           이 실험의 결과 (아래)
 ```
@@ -39,7 +41,29 @@ python research/ptq_defect/summarize.py exp/main/results/results.json
 python research/ptq_defect/margin.py exp/main/results unet_resnet18
 ```
 
-4코어 CPU 기준 전체 약 5~6시간입니다(ResNet18 학습이 가장 깁니다).
+4코어 CPU 기준 전체 약 5~6시간입니다(ResNet18 학습이 가장 깁니다). 학습이 중간에 끊기면 같은 명령을 다시 실행하세요. `last.pt`에서 이어 학습하고, 끝난 변환·평가는 건너뜁니다.
+
+### 보정 세트 반복 추출 (RQ1 반복성)
+
+```bash
+for M in vmamba_cnn_seg unet_mobilenetv2 unet_resnet18; do
+  python research/ptq_defect/run_ptq.py resample --model $M --draws 5 --data exp/ksdd2 --models-root exp/main/models --results exp/main/resample
+  python research/ptq_defect/run_ptq.py eval     --model $M --data exp/ksdd2 --models-root exp/main/models --results exp/main/resample
+done
+python research/ptq_defect/run_ptq.py analyze --data exp/ksdd2 --models-root exp/main/models --results exp/main/resample
+python research/ptq_defect/resample_summary.py exp/main/resample/results.json
+```
+
+### VisA · MVTec AD
+
+```bash
+# VisA (CC BY 4.0): https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar
+python research/ptq_defect/prepare_anomaly.py visa VisA exp/visa_data --width 384 --height 288
+# MVTec AD (CC BY-NC-SA 4.0): 공식 페이지(양식 제출) 또는 같은 라이선스의 사본.
+# 이 실험은 Hugging Face foersben/mvtec-ad 사본(원본 readme·license 포함, 영상 5,354장 · 마스크 1,258장 일치)을 썼다.
+python research/ptq_defect/prepare_anomaly.py mvtec mvtec_anomaly_detection exp/mvtec_data --width 384 --height 384
+# 이후 KolektorSDD2와 같은 pipeline.sh · run_ptq.py. VisA는 결함이 작아 analyze에 --min-area 8
+```
 
 ## 조건
 
