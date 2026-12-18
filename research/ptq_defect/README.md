@@ -6,8 +6,11 @@
 ```
 prepare_ksdd2.py   KolektorSDD2 → 640×232 (축소 없음) 학습/검증/시험 + 보정 조건 4가지
 train_models.py    train_builtin으로 학습 → FP32 ONNX + JSON 내보내기
-run_ptq.py         quant · ramp · eval · latency · analyze
-pipeline.sh        모델 하나에 위 단계를 차례로
+run_ptq.py         quant · ramp · scope · eval · latency · analyze
+pipeline.sh        모델 하나에 quant → ramp → eval → latency → analyze
+summarize.py       결과 표 + 게이트 판정 (평균 게이트 / 판정 게이트)
+margin.py          뒤집힌 판정이 면적 기준 근처였는지 (FP32·INT8 가장 큰 덩어리)
+results/           이 실험의 결과 (아래)
 ```
 
 ## 재현
@@ -25,8 +28,15 @@ python research/ptq_defect/prepare_ksdd2.py ksdd2 exp/ksdd2
 research/ptq_defect/pipeline.sh python exp/ksdd2 exp/main 40 vmamba_cnn_seg
 research/ptq_defect/pipeline.sh python exp/ksdd2 exp/main 25 unet_mobilenetv2 unet_resnet18
 
-# 3) 표
+# 3) 진단 변형: 네트워크 부분만 INT8 / RAMP 연결 연산 추가 (모델마다)
+python research/ptq_defect/run_ptq.py scope --model unet_resnet18 --data exp/ksdd2 --models-root exp/main/models --results exp/main/results
+python research/ptq_defect/run_ptq.py ramp  --model unet_resnet18 --extra-bridges Clip Concat Resize --data exp/ksdd2 --models-root exp/main/models --results exp/main/results
+python research/ptq_defect/run_ptq.py eval  --model unet_resnet18 --data exp/ksdd2 --models-root exp/main/models --results exp/main/results
+
+# 4) 표·게이트·여유 분석
 python research/ptq_defect/run_ptq.py analyze --data exp/ksdd2 --models-root exp/main/models --results exp/main/results
+python research/ptq_defect/summarize.py exp/main/results/results.json
+python research/ptq_defect/margin.py exp/main/results unet_resnet18
 ```
 
 4코어 CPU 기준 전체 약 5~6시간입니다(ResNet18 학습이 가장 깁니다).
@@ -50,6 +60,21 @@ RAMP는 `normal` 보정의 범위를 공유합니다(앱의 RAMP와 같은 공�
 예측 결함 = argmax 마스크의 8-연결 덩어리 중 32px 이상. 정답 덩어리와 겹치면 찾음, 어느 정답과도 겹치지 않으면 오검출.
 FP32 대비로는 영상 판정 뒤집힘, 결함 덩어리 추가·삭제, 픽셀 일치율을 셉니다. 게이트는 검증 분할에서, 결과는 시험 분할에서 봅니다.
 
-## 결과 파일
+## 결과 (`results/`, 2026-12-18 실행)
 
-`exp/main/results/results.json` (모델 × 변형 × 분할별 지표, 지연, RAMP 층별 민감도)와 `predictions/*.npz`(영상별 예측 마스크·결함 확률)입니다.
+| 파일 | 내용 |
+|---|---|
+| `summary.md` | 모델 × 변형별 결함 재현율·오검출·AP·IoU·FP32 대비 판정 변화·지연, 게이트 판정 |
+| `results.json` | 위 표의 원자료 (검증·시험 분할, 판정 변화 방향, RAMP 층별 민감도) |
+| `decisions_<모델>.csv` | 변형별·영상별 판정, 가장 큰 예측 덩어리 면적, 결함 확률 최댓값 |
+| `margin_<모델>.json` | 뒤집힌 판정의 FP32→변형 가장 큰 덩어리 면적 |
+| `sensitivity_<모델>_<RAMP>.json` | 층별 민감도 (JSD) |
+| `split.json`, `trained_<모델>.json`, `best_epoch_<모델>.txt` | 분할 목록, 학습 설정, Best 에폭 |
+
+요점 (시험 1,004장)
+- 전체 INT8 12개(3모델 × 보정 4조건)는 모두 픽셀 일치 0.9998 이상이지만 판정이 3~10장 바뀐다. 보정 조건에 따른 일관된 순서는 없다.
+- 판정 게이트(검증 분할)는 판정을 나쁘게 만든 19개 변환 중 18개를 거절, 평균 게이트는 18개를 통과시켰다.
+- 앱 RAMP는 Clip·Concat·Resize·SS2D에서 INT8 구간이 끊겨 MobileNetV2·CNN+VSS에서 2~3층에 그친다.
+- 판정 변화는 CNN 층에서 나오고, CNN+VSS의 SS2D 투영층만 INT8이면 1장만 바뀐다.
+
+예측 마스크(`predictions/*.npz`, 약 38MB)는 저장소에 넣지 않았다. 위 재현 명령으로 다시 만든다.
