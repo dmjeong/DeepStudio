@@ -1,6 +1,7 @@
 """RQ1~RQ4 실험: 앱의 INT8·RAMP 변환을 조건별로 만들고, 결함 단위로 평가한다.
 
     단계 (각각 따로 실행할 수 있다)
+      resample <model>  보정 조건마다 무작위로 다시 뽑은 보정 세트로 INT8 (반복성, 별도 결과 폴더에)
       quant   <model>   보정 조건 4가지(normal / natural / balanced / defect)로 INT8 모델 (앱 내보내기와 같은 quantize_segment)
       scope   <model>   네트워크 부분(SS2D / 인코더 / 디코더)만 INT8 → 어느 부분이 판정을 바꾸는지 (RQ3)
       ramp    <model>   민감도 측정 조건별 RAMP 혼합 정밀도 모델 (앱의 benchmark_ramp.create_candidate)
@@ -51,6 +52,45 @@ def stage_quant(args):
         quantize_segment(fp32, args.data / "calib" / name, count=16, output_json=target, benchmark_only=True,
                          log=lambda m: None)
         print(f"{args.model} int8_{name}: {time.perf_counter() - started:.0f}s", flush=True)
+
+
+COUNTS = {"normal": (0, 16), "natural": (2, 14), "balanced": (8, 8), "defect": (16, 0)}   # (결함, 정상) 장 수
+
+
+def stage_resample(args):
+    """보정 세트를 조건마다 args.draws번 무작위로 다시 뽑아 INT8을 만든다 (RQ1 반복성).
+
+    같은 조건 안에서의 판정 변화 흩어짐(뽑기 사이)과 조건 사이의 차이를 비교하기 위한 것.
+    영상은 학습 분할에서만 뽑고, 결과는 args.results(본 실험과 다른 폴더)에 rs_<조건>_<k>로 둔다.
+    """
+    import random
+    from export.quantize_onnx import quantize_segment
+    fp32 = args.models_root / args.model / "fp32" / "model.json"
+    images = sorted((args.data / "app" / "images" / "train").glob("*.png"))
+    masks = args.data / "app" / "masks" / "train"
+    defect, normal = [], []
+    for path in images:
+        (defect if cv2.imread(str(masks / path.name), cv2.IMREAD_GRAYSCALE).any() else normal).append(path)
+    for name in args.calibs:
+        bad, good = COUNTS[name]
+        for k in range(args.draws):
+            target = args.results / args.model / f"rs_{name}_{k}" / "model.json"
+            if target.is_file() and not args.force:
+                continue
+            rng = random.Random(f"{args.resample_seed}-{name}-{k}")
+            chosen = rng.sample(defect, bad) + rng.sample(normal, good)
+            folder = args.results / args.model / "_rs_calib" / f"{name}_{k}"
+            if folder.exists():
+                shutil.rmtree(folder)
+            folder.mkdir(parents=True)
+            for path in chosen:                      # 원본을 복사하지 않고 연결만 한다
+                (folder / path.name).symlink_to(path)
+            if target.parent.exists():
+                shutil.rmtree(target.parent)
+            target.parent.mkdir(parents=True)
+            quantize_segment(fp32, folder, count=16, output_json=target, benchmark_only=True, log=lambda m: None)
+            (target.parent / "calibration.txt").write_text("\n".join(p.name for p in chosen), encoding="utf-8")
+            print(f"{args.model} rs_{name}_{k}: 결함 {bad} + 정상 {good}", flush=True)
 
 
 PROBES = {
@@ -396,7 +436,7 @@ def stage_analyze(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["quant", "ramp", "scope", "eval", "latency", "analyze"])
+    parser.add_argument("stage", choices=["quant", "resample", "ramp", "scope", "eval", "latency", "analyze"])
     parser.add_argument("--model", default="unet_resnet18")
     parser.add_argument("--data", type=Path, required=True, help="prepare_ksdd2.py 출력 폴더")
     parser.add_argument("--models-root", type=Path, required=True, help="train_models.py 출력 폴더")
@@ -404,6 +444,8 @@ def main():
     parser.add_argument("--calibs", nargs="+", default=list(CALIBRATIONS))
     parser.add_argument("--probes", nargs="+", default=list(PROBES))
     parser.add_argument("--ramp-calib", default="normal")
+    parser.add_argument("--draws", type=int, default=5, help="resample: 조건마다 보정 세트를 다시 뽑는 횟수")
+    parser.add_argument("--resample-seed", default="0")
     parser.add_argument("--extra-bridges", nargs="*", default=[], help="RAMP 구간 연결 연산 추가 (실험용)")
     parser.add_argument("--scopes", nargs="+", default=["no_ss2d", "ss2d_only", "encoder_only", "decoder_only"])
     parser.add_argument("--threads", type=int, default=4)
@@ -411,7 +453,7 @@ def main():
     parser.add_argument("--min-area", type=int, default=32)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
-    {"quant": stage_quant, "ramp": stage_ramp, "scope": stage_scope, "eval": stage_eval, "latency": stage_latency,
+    {"quant": stage_quant, "resample": stage_resample, "ramp": stage_ramp, "scope": stage_scope, "eval": stage_eval, "latency": stage_latency,
      "analyze": stage_analyze}[args.stage](args)
 
 

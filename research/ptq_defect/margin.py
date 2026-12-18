@@ -2,7 +2,7 @@
 
     영상마다 FP32의 '판정 여유'를 두 가지로 잰다
       확률 여유  결함 확률 최댓값이 0.5에서 얼마나 떨어져 있나   |max p - 0.5|
-      면적 여유  가장 큰 예측 덩어리 면적이 최소 면적(32px)에서 얼마나 떨어져 있나 (배 단위, log2)
+      면적 여유  가장 큰 예측 덩어리 면적이 최소 면적(기본 32px, 세 번째 인자)에서 얼마나 떨어져 있나 (배 단위, log2)
     → 뒤집힌 영상과 나머지 영상의 여유 분포를 비교한다.
 """
 import json, sys
@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 results, model = Path(sys.argv[1]), sys.argv[2]
-min_area = 32
+min_area = int(sys.argv[3]) if len(sys.argv) > 3 else 32      # VisA(작은 결함)는 8
 fp = np.load(results / model / "predictions" / "fp32.npz")
 shape = tuple(fp["shape"])
 
