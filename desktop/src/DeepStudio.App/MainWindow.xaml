@@ -1,0 +1,444 @@
+<Window x:Class="DeepStudio.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DeepStudio.App"
+        Style="{StaticResource {x:Type Window}}" Title="DeepStudio"
+        Width="1360" Height="850" MinWidth="840" MinHeight="620" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style x:Key="NavItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="#CED2EF" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border Background="{TemplateBinding Background}">
+                            <Grid>
+                                <Border x:Name="Bar" VerticalAlignment="Top" Height="3" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center"/>
+                                    <ContentPresenter Margin="0,4,0,0" HorizontalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#353965" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="#4945BF" />
+                                <Setter Property="Foreground" Value="White" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter TargetName="Bar" Property="Background" Value="#ADAFFF" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="White" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Background="{StaticResource WindowBackground}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="52" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="36" />
+            <RowDefinition Height="66" />
+        </Grid.RowDefinitions>
+        <Border Background="{StaticResource ShellBackground}" Padding="19,0">
+            <DockPanel>
+                <Path Data="M0,0 H12 A13,13 0 0 1 12,26 H0 V20 H12 A7,7 0 0 0 12,6 H0 Z M0,10 H12 V16 H0 Z"
+                      Fill="#A5ADFF" VerticalAlignment="Center" />
+                <TextBlock Text="DeepStudio" Margin="9,0,10,0" VerticalAlignment="Center" Foreground="White" FontSize="21" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding VersionLabel}" VerticalAlignment="Center" FontSize="12" Foreground="#B5BDDF" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="8" Height="8" Margin="12,0,8,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#FFBE68" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Connected}" Value="True">
+                                        <Setter Property="Fill" Value="#65E7C3" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding ConnectionStatus}" Foreground="#DFE3FC" FontSize="13" AutomationProperties.AutomationId="EngineStatus" />
+                </StackPanel>
+                <Border Width="1" Background="#484E7A" Margin="21,14" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding TaskLabel}" Foreground="#C3C6FF" Margin="12,0,20,0" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding ProjectName}" ToolTip="{Binding ProjectPath}" VerticalAlignment="Center" Foreground="White"
+                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+            </DockPanel>
+        </Border>
+        <ListBox Grid.Row="4" x:Name="Navigation" SelectedIndex="0" SelectionChanged="Navigate"
+                 Background="{StaticResource ShellBackground}" BorderThickness="0" Padding="0"
+                 ItemContainerStyle="{StaticResource NavItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
+                 AutomationProperties.Name="작업 메뉴" FontSize="13">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBoxItem Content="프로젝트" AutomationProperties.AutomationId="NavProject"
+                         Tag="M2 6 Q2 4 4 4 H9 L12 7 H20 Q22 7 22 9 V18 Q22 20 20 20 H4 Q2 20 2 18 Z M2 10 H22" />
+            <ListBoxItem Content="데이터셋" AutomationProperties.AutomationId="NavDataset"
+                         Tag="M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z" />
+            <ListBoxItem Content="학습" AutomationProperties.AutomationId="NavTrain"
+                         Tag="M3 3 V21 H22 M6 15 L11 10 L15 13 L22 5 M16 5 H22 V11" />
+            <ListBoxItem Content="추론" AutomationProperties.AutomationId="NavInfer"
+                         Tag="M3 9 V3 H9 M15 3 H21 V9 M21 15 V21 H15 M9 21 H3 V15 M8 12 A4 4 0 1 0 16 12 A4 4 0 1 0 8 12" />
+            <ListBoxItem Content="내보내기" AutomationProperties.AutomationId="NavExport"
+                         Tag="M12 15 V2 M6 8 L12 2 L18 8 M3 13 V20 Q3 21 5 21 H19 Q21 21 21 20 V13" />
+            <ListBoxItem Content="불량 생성" AutomationProperties.AutomationId="NavGeneration"
+                         Tag="M10 4 Q11 12 19 13 Q11 14 10 22 Q9 14 1 13 Q9 12 10 4 Z M19 1 V7 M16 4 H22 M20 18 V22 M18 20 H22" />
+            <ListBoxItem Content="모델·환경" AutomationProperties.AutomationId="NavModels"
+                         Tag="M2 6 H5 M10 6 H22 M2 13 H14 M19 13 H22 M2 20 H8 M13 20 H22 M5 4 H10 V8 H5 Z M14 11 H19 V15 H14 Z M8 18 H13 V22 H8 Z" />
+            <ListBoxItem Content="VLM 검사" ToolTip="이미지와 텍스트를 함께 처리하는 모델로 불량 유형과 관찰 근거를 확인합니다." AutomationProperties.AutomationId="NavVlm"
+                         Tag="M2 4 H22 V18 H11 L5 22 V18 H2 Z M7 9 H17 M7 13 H13" />
+            <ListBoxItem x:Name="AnalysisLink" Content="모델 분석" AutomationProperties.AutomationId="NavAnalysis"
+                         ToolTip="학습 실행별 Best 지표, 학습 곡선, 클래스별 결과와 설정을 비교합니다."
+                         Tag="M2 2 V22 H23 M6 17 V12 H9 V17 Z M12 17 V4 H15 V17 Z M18 17 V8 H21 V17 Z"/>
+        </ListBox>
+        <Grid Grid.Row="1" Margin="14,14,14,12">
+            <Grid x:Name="ProjectPage">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.38*" MinWidth="300" MaxWidth="416" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Panel}" Padding="20">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="새 프로젝트" Style="{StaticResource Heading}" />
+                            <TextBlock Text="프로젝트 이름" Style="{StaticResource FieldLabel}" />
+                            <TextBox x:Name="ProjectNameInput" AutomationProperties.Name="프로젝트 이름" />
+                            <TextBlock Text="검사 유형" Style="{StaticResource FieldLabel}" />
+                            <ComboBox x:Name="ProjectTaskInput" SelectedValuePath="Tag" SelectedIndex="2" AutomationProperties.Name="Task">
+                                <ComboBoxItem Content="Classification" Tag="classify" />
+                                <ComboBoxItem Content="Object Detection" Tag="detect" />
+                                <ComboBoxItem Content="Segmentation" Tag="segment" />
+                                <ComboBoxItem Content="Anomaly Detection" Tag="anomaly" />
+                                <ComboBoxItem Content="Oriented Bounding Box" Tag="obb" />
+                            </ComboBox>
+                            <TextBlock Text="클래스" Style="{StaticResource FieldLabel}" />
+                            <TextBox x:Name="ProjectClassesInput" AutomationProperties.Name="결함 클래스" />
+                            <TextBlock Text="여러 클래스는 쉼표로 구분하세요." FontSize="13" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
+                            <Button Style="{StaticResource PrimaryButton}" Content="폴더 선택 및 만들기" Margin="0,20,0,0" Height="39"
+                                    Click="CreateProject" IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="CreateProject" />
+                            <Border Background="#F5F5FE" Padding="14" CornerRadius="6" Margin="0,22,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedItem.Content, ElementName=ProjectTaskInput}" Foreground="{StaticResource Accent}" FontWeight="SemiBold" />
+                                    <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="21" Foreground="#535B78">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                <Setter Property="Text" Value="데이터셋에서 이미지마다 클래스를 지정하세요." />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="segment">
+                                                        <Setter Property="Text" Value="이미지를 가져온 뒤 결함 영역을 그려 클래스를 지정하세요. 표시하지 않은 영역은 배경으로 학습합니다." />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="detect">
+                                                        <Setter Property="Text" Value="찾을 대상마다 사각형을 그려 클래스를 지정하세요." />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="anomaly">
+                                                        <Setter Property="Text" Value="정상 이미지로 학습하고 별도의 정상·불량 이미지로 판정 기준을 확인하세요." />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="obb">
+                                                        <Setter Property="Text" Value="회전 상자로 대상의 위치와 각도를 표시합니다. 이 화면에서 만든 회전 상자 프로젝트는 학습을 지원하지 않습니다." />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+                    <Border Style="{StaticResource Panel}" Padding="20,17">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="프로젝트 열기" Click="OpenProject" IsEnabled="{Binding CanEdit}"
+                                        Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="OpenProject" />
+                                <TextBlock Text="작업 중인 프로젝트" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding ProjectName}" FontWeight="SemiBold" FontSize="23" Margin="0,8,0,3"
+                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProjectName}" />
+                            <TextBlock Text="{Binding ProjectPath}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProjectPath}"
+                                       Foreground="{StaticResource TextSecondary}" />
+                            <WrapPanel Margin="0,14,0,0">
+                                <Button Content="데이터셋 열기" Style="{StaticResource SecondaryButton}" Click="GoToDataset" IsEnabled="{Binding CanCopyProject}" Margin="0,0,8,3" />
+                                <Button Content="저장" Click="SaveProject" IsEnabled="{Binding CanCopyProject}" Margin="0,0,8,3" />
+                                <Button Content="복사본 만들기" Click="CopyProject" IsEnabled="{Binding CanCopyProject}"
+                                        AutomationProperties.AutomationId="CopyProject" Margin="0,0,8,3" />
+                                <Button Content="복사 중지" Click="Cancel" Visibility="{Binding CanCancelProjectCopy, Converter={StaticResource VisibleWhen}}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="20,16" Margin="0,14,0,0">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" Content="새로 고침" Click="RefreshRecent" IsEnabled="{Binding CanEdit}" />
+                                <TextBlock Text="최근 프로젝트" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <Grid>
+                                <TextBlock x:Name="RecentHint" Text="엔진 연결을 기다리고 있습니다." Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="RecentProjects" IsEnabled="{Binding CanEdit}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Click="OpenRecent" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Name}"
+                                                        BorderBrush="{StaticResource Divider}" Padding="13,10" Margin="0,0,0,7" ToolTip="{Binding FullPath}">
+                                                    <DockPanel>
+                                                        <Path DockPanel.Dock="Right" Data="M0 0 L5 5 L0 10" Margin="15,0,5,0" VerticalAlignment="Center"
+                                                              Stroke="#7981A3" StrokeThickness="1.6" />
+                                                        <Border CornerRadius="6" Background="{StaticResource Tint}" Width="36" Height="36" Margin="0,0,12,0">
+                                                            <Path Data="M1 4 H8 L11 7 H21 V19 H1 Z M1 10 H21" Stroke="{StaticResource Accent}" StrokeThickness="1.6"
+                                                                  VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                                        </Border>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding FullPath}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                       Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+            <Border x:Name="DatasetHost" Visibility="Collapsed">
+                <local:DatasetPage x:Name="Dataset" />
+            </Border>
+            <Grid x:Name="TrainPage" Visibility="Collapsed" SizeChanged="TrainingAreaResized">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.36*" MinWidth="300" MaxWidth="380" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Panel}" Padding="15,13">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <Button Content="모델 분석 · MLflow" DockPanel.Dock="Right" Click="OpenModelAnalysis" />
+                            <TextBlock Text="학습 설정" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0" />
+                        </DockPanel>
+                        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                            <Button DockPanel.Dock="Right" Content="중지" Margin="8,0,0,0" Width="75" Click="Cancel" IsEnabled="{Binding CanCancel}"
+                                    AutomationProperties.AutomationId="CancelTraining" />
+                            <Button Style="{StaticResource PrimaryButton}" Content="학습 시작" MinHeight="38" Click="Train" IsEnabled="{Binding CanTrain}"
+                                    AutomationProperties.AutomationId="StartTraining" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                            <StackPanel Margin="0,0,5,0">
+                                <TextBlock Text="모델" Style="{StaticResource FieldLabel}" />
+                                <ComboBox x:Name="TrainingModel" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                          SelectionChanged="TrainingModelChanged" AutomationProperties.Name="학습 모델" />
+                                <TextBlock Text="학습 모드" Style="{StaticResource FieldLabel}" />
+                                <ComboBox x:Name="TrainingMode" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                          SelectionChanged="TrainingModeChanged" AutomationProperties.Name="학습 모드" />
+                                <TextBlock x:Name="TrainingHelp" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
+                                <DockPanel x:Name="CheckpointPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Content="가중치 선택" Click="ChooseCheckpoint" Margin="6,0,0,0" />
+                                    <TextBox x:Name="CheckpointInput" AutomationProperties.Name="초기 가중치 파일" />
+                                </DockPanel>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <CheckBox x:Name="OriginalSize" Content="원본 크기 학습" Click="OriginalSizeChanged" Margin="0,0,12,0" />
+                                    <CheckBox x:Name="PatchTraining" Content="패치 학습" Click="PatchTrainingChanged" />
+                                </WrapPanel>
+                                <StackPanel x:Name="TrainingCropPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <CheckBox x:Name="TrainingCrop" Content="중앙 판정 영역 사용" Click="TrainingCropChanged" />
+                                    <Grid Margin="0,6,0,0" Visibility="{Binding IsChecked, ElementName=TrainingCrop, Converter={StaticResource VisibleWhen}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="가로 (px)" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Grid.Column="1" x:Name="TrainingCropWidth" AutomationProperties.Name="학습 중앙 판정 영역 가로" />
+                                        <TextBlock Grid.Column="2" Text="세로 (px)" VerticalAlignment="Center" Margin="10,0,6,0" />
+                                        <TextBox Grid.Column="3" x:Name="TrainingCropHeight" AutomationProperties.Name="학습 중앙 판정 영역 세로" />
+                                    </Grid>
+                                </StackPanel>
+                                <DockPanel x:Name="TeacherPanel" Visibility="Collapsed">
+                                    <TextBlock DockPanel.Dock="Top" Text="지식 증류 · 교사 모델 (선택)" Style="{StaticResource FieldLabel}" />
+                                    <Button DockPanel.Dock="Right" Content="파일 선택" Click="ChooseTeacher" Margin="6,0,0,0" />
+                                    <TextBox x:Name="TeacherInput" AutomationProperties.Name="교사 체크포인트" />
+                                </DockPanel>
+                                <UniformGrid Columns="2">
+                                    <StackPanel Margin="0,0,7,0">
+                                        <TextBlock Text="에폭" Style="{StaticResource FieldLabel}" />
+                                        <TextBox x:Name="EpochsInput" Text="10" AutomationProperties.Name="에폭" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,7,0">
+                                        <TextBlock Text="배치 크기" Style="{StaticResource FieldLabel}" />
+                                        <TextBox x:Name="BatchInput" Text="4" AutomationProperties.Name="배치 크기" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,7,0">
+                                        <TextBlock Text="입력 크기 (px)" Style="{StaticResource FieldLabel}" />
+                                        <TextBox x:Name="SizeInput" Text="224" AutomationProperties.Name="입력 크기" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,7,0">
+                                        <TextBlock Text="입력 채널" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="ChannelInput" AutomationProperties.Name="입력 채널" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,7,0">
+                                        <TextBlock Text="장치" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="DeviceInput" SelectedValuePath="Tag" SelectedIndex="0" AutomationProperties.Name="학습 장치">
+                                            <ComboBoxItem Content="자동" Tag="auto" />
+                                            <ComboBoxItem Content="CPU" Tag="cpu" />
+                                            <ComboBoxItem Content="NVIDIA CUDA" Tag="cuda" />
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="혼합 정밀도" Style="{StaticResource FieldLabel}" />
+                                        <Grid Height="32">
+                                            <CheckBox x:Name="AmpInput" Content="CUDA AMP" IsChecked="True" ToolTip="CUDA에서 혼합 정밀도 학습 사용">
+                                                <CheckBox.Style>
+                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedValue, ElementName=DeviceInput}" Value="cpu">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </CheckBox.Style>
+                                            </CheckBox>
+                                            <TextBlock Text="사용 안 함" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedValue, ElementName=DeviceInput}" Value="cpu">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <Button Content="학습 상세 설정" Click="OpenRecipe" IsEnabled="{Binding CanTrain}" Margin="0,4,0,0" />
+                                <Button x:Name="TrainingAdvice" Content="데이터에 맞게 자동 설정" Click="OpenTrainingAdvice"
+                                        Style="{StaticResource SecondaryButton}" Margin="0,6,0,0" IsEnabled="{Binding CanTrain}" Visibility="Collapsed" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <local:TrainingDashboard x:Name="Dashboard" DataContext="{Binding Training}" />
+                        <TextBlock Text="{Binding Best}" FontWeight="SemiBold" Margin="2,10,0,3" />
+                        <TextBlock Text="{Binding CheckpointPath}" Foreground="{StaticResource TextSecondary}" Margin="2,0,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+            <Grid x:Name="InferPage" Visibility="Collapsed">
+                <local:ReviewPage x:Name="Review" />
+            </Grid>
+            <Grid x:Name="ExportPage" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.42*" MinWidth="310" MaxWidth="415" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Panel}" Padding="18">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="내보내기 설정" Style="{StaticResource Heading}" />
+                            <TextBlock Text="학습 체크포인트" Style="{StaticResource FieldLabel}" />
+                            <TextBox Text="{Binding ExportCheckpointPath, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="60"
+                                     MaxHeight="134" VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="ExportCheckpointPath" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="파일 선택" Click="PickExportCheckpoint" IsEnabled="{Binding CanTrain}"
+                                        AutomationProperties.AutomationId="PickExportCheckpoint" Margin="0,0,6,4" />
+                                <Button Content="최근 학습 모델 사용" Click="UseLatestExportCheckpoint" IsEnabled="{Binding CanResetExportCheckpoint}"
+                                        AutomationProperties.AutomationId="ResetExportCheckpoint" Margin="0,0,0,4" />
+                            </WrapPanel>
+                            <Border Height="1" Background="{StaticResource Divider}" Margin="0,18" />
+                            <TextBlock Text="변환 옵션" Style="{StaticResource SectionTitle}" />
+                            <TextBlock x:Name="ExportSummary" Text="ONNX · FP32 · 출력 검증" Foreground="{StaticResource Accent}" Margin="0,0,0,10" />
+                            <Button Content="입력 크기 · 정밀도 · 검증 설정" Click="OpenExportOptions" />
+                            <Button Content="CPU 실행기 · 정밀도 비교" Click="OpenBenchmark" IsEnabled="{Binding CanEdit}" Margin="0,8,0,0"
+                                    Style="{StaticResource SecondaryButton}" AutomationProperties.AutomationId="OpenPrecisionBenchmark" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+                    <Border Style="{StaticResource Panel}" Padding="19,16">
+                        <StackPanel>
+                            <TextBlock Text="모델 저장" Style="{StaticResource Heading}" />
+                            <TextBlock Text="일반 ONNX는 모델과 설정을 함께 보관하세요. 암호화 모델을 배포할 때는 별도의 키가 필요합니다."
+                                       Foreground="{StaticResource TextSecondary}" Margin="0,0,0,13" />
+                            <WrapPanel>
+                                <Button Style="{StaticResource PrimaryButton}" Content="ONNX 저장" Click="ExportPlain" IsEnabled="{Binding CanDeploy}"
+                                        AutomationProperties.AutomationId="ExportOnnx" Margin="0,0,8,5" />
+                                <Button Content="암호화 모델 저장" Click="ExportEncrypted" IsEnabled="{Binding CanDeploy}"
+                                        AutomationProperties.AutomationId="ExportEncrypted" Margin="0,0,8,5" />
+                                <Button Content="새 암호 키 만들기" Click="CreateKey" IsEnabled="{Binding CanEdit}" Margin="0,0,8,5" />
+                                <Button Content="중지" Click="Cancel" IsEnabled="{Binding CanCancel}" Margin="0,0,0,5" />
+                            </WrapPanel>
+                            <TextBlock Margin="0,6,0,0" Text="{Binding ExportPath}" MaxHeight="44" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding ExportPath}" AutomationProperties.AutomationId="ExportPath" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Style="{StaticResource Panel}" Margin="0,14,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="작업 로그" Style="{StaticResource SectionTitle}" />
+                            <TextBox Text="{Binding LogText, Mode=OneWay}" TextChanged="FollowLog" IsReadOnly="True" VerticalContentAlignment="Top"
+                                     VerticalScrollBarVisibility="Auto" BorderThickness="0" TextWrapping="Wrap" AutomationProperties.Name="내보내기 작업 로그" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+            <Border x:Name="GenerationHost" Visibility="Collapsed">
+                <local:GenerationPage x:Name="Generation" />
+            </Border>
+            <Border x:Name="ModelsPage" Style="{StaticResource Panel}" Visibility="Collapsed">
+                <local:ModelSettingsPage x:Name="ModelSettings" />
+            </Border>
+            <Border x:Name="VlmHost" Visibility="Collapsed">
+                <local:VlmPage x:Name="VlmReview" />
+            </Border>
+            <local:ModelAnalysisPage x:Name="Analysis" Visibility="Collapsed"/>
+        </Grid>
+        <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,7"
+                Visibility="{Binding IsChecked, ElementName=LogToggle, Converter={StaticResource VisibleWhen}}">
+            <TextBox Text="{Binding LogText, Mode=OneWay}" TextChanged="FollowLog" IsReadOnly="True" TextWrapping="Wrap"
+                     Height="112" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" BorderThickness="0" AutomationProperties.Name="작업 로그" />
+        </Border>
+        <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="16,0">
+            <DockPanel>
+                <ToggleButton DockPanel.Dock="Right" x:Name="LogToggle" Width="100" BorderThickness="0" Margin="8,2,0,2"
+                              AutomationProperties.AutomationId="ToggleLog" Background="{StaticResource Tint}" Foreground="#4037BD">
+                    <ToggleButton.Style>
+                        <Style TargetType="ToggleButton">
+                            <Setter Property="Content" Value="작업 로그  ∧" />
+                            <Style.Triggers>
+                                <Trigger Property="IsChecked" Value="True"><Setter Property="Content" Value="로그 닫기  ∨" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                </ToggleButton>
+                <ProgressBar DockPanel.Dock="Right" Height="5" Width="146" Maximum="100" Value="{Binding JobProgress, Mode=OneWay}"
+                             Margin="12,0" BorderThickness="0" Background="{StaticResource Divider}" Foreground="{StaticResource Accent}"
+                             AutomationProperties.Name="작업 진행률" />
+                <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" FontSize="13"
+                           AutomationProperties.AutomationId="OperationStatus" ToolTip="{Binding Status}" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,390 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+
+namespace DeepStudio.App;
+
+public partial class MainWindow
+{
+    private sealed record ModelOption(string Id, string Name);
+    private sealed record ModeOption(string Id, string Name, string Help, bool RequiresCheckpoint, string MissingAsset, JsonElement Capabilities);
+    private string trainingProject = "";
+    private bool updatingTraining;
+    private int trainingRevision;
+    private int? fixedInputSize;
+    private JsonElement recipeDefaults;
+    private Dictionary<string, object?> recipeOverrides = [];
+
+    internal async Task VerifyTrainingFormAsync()
+    {
+        HashSet<string> RecipeKeys()
+        {
+            var dialog = CreateRecipeWindow() ?? throw new InvalidOperationException("학습 상세 설정을 열 수 없습니다.");
+            var keys = dialog.EditableKeys.ToHashSet();
+            dialog.Close();
+            return keys;
+        }
+
+        await RefreshTrainingFormAsync();
+        TrainingCrop.IsChecked = true;
+        TrainingCropWidth.Text = "51";
+        TrainingCropHeight.Text = "37";
+        await SelectTrainingModelAsync("sam2_hiera_tiny");
+        if (TrainingModel.SelectedValue as string != "sam2_hiera_tiny" ||
+            SizeInput.IsEnabled || SizeInput.Text != "1024" || !OriginalSize.IsEnabled)
+            throw new InvalidOperationException("SAM2의 고정 입력 크기와 원본 크기 학습 설정을 확인하세요.");
+        if (!RecipeKeys().SetEquals(["learning_rate", "weight_decay", "horizontal_flip", "rotation", "color_jitter"]))
+            throw new InvalidOperationException("SAM2 상세 설정과 실제 학습 항목이 다릅니다.");
+        var options = new Dictionary<string, object?>();
+        if (TrainingCropPanel.Visibility != Visibility.Visible || TrainingCrop.IsChecked != true ||
+            !TrainingCrop.IsEnabled || TrainingCropWidth.IsEnabled || !TrainingHelp.Text.Contains("해제"))
+            throw new InvalidOperationException("SAM2에서 기존 중앙 판정 영역 설정을 확인하고 해제할 수 없습니다.");
+        TrainingCrop.IsChecked = false;
+        ApplyMode();
+        if (TrainingCrop.IsEnabled || !TryAddTrainingCrop(options) || options["patchcore_crop_enabled"] is not false)
+            throw new InvalidOperationException("SAM2 학습 요청에 중앙 판정 영역 해제가 반영되지 않았습니다.");
+        await SelectTrainingModelAsync("unet_lite");
+        if (TrainingModel.SelectedValue as string != "unet_lite" || !SizeInput.IsEnabled ||
+            TrainingMode.ItemsSource is not ModeOption[] modes ||
+            !modes.Any(mode => mode.Id == "builtin_scratch") ||
+            modes.Any(mode => mode.Id == "builtin_finetune"))
+            throw new InvalidOperationException("U-Net Lite 모델 및 학습 모드가 현재 엔진과 다릅니다.");
+        if (!RecipeKeys().IsSupersetOf(["optimizer", "scheduler", "warmup_epochs", "early_stop_patience",
+            "class_weights", "segmentation_loss", "freeze_backbone", "backbone_lr_mult"]))
+            throw new InvalidOperationException("U-Net Lite 학습 상세 설정 일부가 누락되었습니다.");
+        // The worker uses the anomaly method even for legacy projects without a model ID.
+        var patchcore = new TrainingRecipeWindow(recipeDefaults, JsonSerializer.SerializeToElement(new
+        {
+            patchcore = true, augmentation = new[] { "horizontal_flip", "rotation", "color_jitter" }
+        }), new Dictionary<string, object?>(), "anomaly", "", false);
+        var fitKeys = patchcore.EditableKeys.ToHashSet();
+        patchcore.Close();
+        if (!fitKeys.IsSupersetOf(["patchcore_weights", "patchcore_append", "patchcore_sampling_ratio", "rotation"]) ||
+            fitKeys.Overlaps(["optimizer", "learning_rate", "scheduler", "freeze_backbone"]))
+            throw new InvalidOperationException("PatchCore 특징 수집과 학습 상세 설정 항목이 다릅니다.");
+        TrainingCrop.IsChecked = true;
+        ApplyMode();
+        if (!TrainingCrop.IsEnabled || !TrainingCropWidth.IsEnabled || !TryAddTrainingCrop(options) ||
+            options["patchcore_crop_width"] is not 51 || options["patchcore_crop_height"] is not 37)
+            throw new InvalidOperationException("U-Net Lite 학습 영역의 가로 또는 세로가 다릅니다.");
+        TrainingCrop.IsChecked = false;
+        ApplyMode();
+    }
+
+    private Task SelectTrainingModelAsync(string modelId)
+    {
+        updatingTraining = true;
+        try { TrainingModel.SelectedValue = modelId; }
+        finally { updatingTraining = false; }
+        return RefreshTrainingFormAsync(modelId);
+    }
+
+    private async Task RefreshTrainingFormAsync(string? modelId = null)
+    {
+        var path = workspace.ProjectPath;
+        if (path.Length == 0)
+            return;
+        int revision = ++trainingRevision;
+        try
+        {
+            // Do not allow a click on Train to submit the previous model's options while loading.
+            TrainingMode.ItemsSource = null;
+            if (modelId is null)
+                TrainingModel.ItemsSource = null;
+            ApplyMode();
+            var data = await workspace.RequestAsync("training_options", new { project_path = path, model_id = modelId });
+            if (revision != trainingRevision || path != workspace.ProjectPath)
+                return;
+            updatingTraining = true;
+            trainingProject = path;
+            TrainingAdvice.Visibility = workspace.DatasetTask == "segment" ? Visibility.Visible : Visibility.Collapsed;
+            if (modelId is null)
+            {
+                TrainingModel.ItemsSource = data.GetProperty("models").EnumerateArray()
+                    .Where(item => item.GetProperty("runnable").GetBoolean() &&
+                        item.GetProperty("operation").GetString() == "train")
+                    .Select(item => new ModelOption(Get(item, "model_id"), Get(item, "display_name"))).ToArray();
+                TrainingModel.SelectedValue = Get(data, "model_id");
+            }
+
+            var defaults = data.GetProperty("defaults");
+            if (modelId is null && workspace.DatasetTask == "segment")
+            {
+                TrainingCrop.IsChecked = Enabled(defaults, "patchcore_crop_enabled");
+                TrainingCropWidth.Text = IntegerText(defaults, "patchcore_crop_width", 1024);
+                TrainingCropHeight.Text = IntegerText(defaults, "patchcore_crop_height", 1024);
+            }
+            fixedInputSize = data.GetProperty("constraints").TryGetProperty("fixed_input_size", out var size) &&
+                size.ValueKind == JsonValueKind.Number ? size.GetInt32() : null;
+            recipeDefaults = defaults;
+            recipeOverrides = [];
+            TrainingMode.ItemsSource = data.GetProperty("modes").EnumerateArray()
+                .Select(item => new ModeOption(Get(item, "id"), Get(item, "label"), Get(item, "help"),
+                    item.GetProperty("requires_checkpoint").GetBoolean(), MissingAsset(item), item.GetProperty("capabilities"))).ToArray();
+            TrainingMode.SelectedValue = Get(defaults, "training_mode");
+            if (TrainingMode.SelectedIndex < 0)
+                TrainingMode.SelectedIndex = 0;
+            EpochsInput.Text = IntegerText(defaults, "epochs", 10);
+            BatchInput.Text = IntegerText(defaults, "batch_size", 4);
+            SizeInput.Text = IntegerText(defaults, "input_size", 224);
+            ChannelInput.ItemsSource = data.GetProperty("input_channels").EnumerateArray().Select(item => item.GetInt32()).ToArray();
+            ChannelInput.SelectedItem = int.Parse(IntegerText(defaults, "in_channels", 3), CultureInfo.InvariantCulture);
+            if (ChannelInput.SelectedIndex < 0)
+                ChannelInput.SelectedIndex = 0;
+            string device = Get(defaults, "device");
+            if (device.StartsWith("cuda:", StringComparison.Ordinal) &&
+                !DeviceInput.Items.OfType<ComboBoxItem>().Any(item => Equals(item.Tag, device)))
+                DeviceInput.Items.Add(new ComboBoxItem { Content = $"NVIDIA {device}", Tag = device });
+            DeviceInput.SelectedValue = string.IsNullOrEmpty(device) ? "auto" : device;
+            if (DeviceInput.SelectedIndex < 0)
+                DeviceInput.SelectedIndex = 0;
+            AmpInput.IsChecked = Enabled(defaults, "use_amp");
+            OriginalSize.IsChecked = Enabled(defaults, "original_size_training");
+            PatchTraining.IsChecked = Enabled(defaults, "patch_training");
+            CheckpointInput.Text = Get(defaults, "pretrained_weights");
+            TeacherInput.Text = Get(defaults, "teacher_checkpoint");
+            ApplyMode();
+        }
+        catch (Exception error)
+        {
+            if (revision == trainingRevision)
+            {
+                TrainingMode.ItemsSource = null;
+                ApplyMode();
+                TrainingHelp.Text = error.Message;
+            }
+        }
+        finally
+        {
+            if (revision == trainingRevision)
+                updatingTraining = false;
+        }
+    }
+
+    private async void TrainingModelChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!updatingTraining && TrainingModel.SelectedItem is ModelOption model)
+            await RefreshTrainingFormAsync(model.Id);
+    }
+
+    private void TrainingModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!updatingTraining && TrainingHelp is not null)
+            ApplyMode();
+    }
+
+    private void ApplyMode()
+    {
+        var mode = TrainingMode.SelectedItem as ModeOption;
+        bool patchcore = mode is not null && Enabled(mode.Capabilities, "patchcore");
+        EpochsInput.IsEnabled = AmpInput.IsEnabled = !patchcore;
+        TrainingHelp.Text = mode?.Help ?? "이 프로젝트에서 사용할 학습 모드를 확인하세요.";
+        if (patchcore)
+            TrainingHelp.Text = "고정된 백본으로 정상 이미지의 특징을 한 번 수집합니다. 학습 상세 설정에서 가중치 소스를 선택하세요.";
+        bool localWeights = patchcore && recipeOverrides.TryGetValue("patchcore_weight_source", out var source)
+            && source is "backbone" or "patchcore";
+        if (!localWeights && mode is not null && mode.MissingAsset.Length != 0)
+            TrainingHelp.Text += $" 사전학습 파일이 없으면 학습을 시작할 때 자동으로 받습니다 · {mode.MissingAsset}";
+        OriginalSize.IsEnabled = mode is not null && Enabled(mode.Capabilities, "original_size_training");
+        PatchTraining.IsEnabled = mode is not null && Enabled(mode.Capabilities, "patch_training");
+        bool original = OriginalSize.IsEnabled && OriginalSize.IsChecked == true;
+        SizeInput.IsEnabled = !original && fixedInputSize is null;
+        if (mode is not null && fixedInputSize is int size)
+        {
+            SizeInput.Text = size.ToString(CultureInfo.InvariantCulture);
+            if (!original)
+                TrainingHelp.Text += $" 이 모델의 입력 크기는 {size} px로 고정됩니다.";
+        }
+        TrainingCropPanel.Visibility = mode is not null && workspace.DatasetTask == "segment"
+            ? Visibility.Visible : Visibility.Collapsed;
+        bool cropped = TrainingCrop.IsChecked == true;
+        bool sam2 = mode is not null && Get(mode.Capabilities, "engine") == "sam2";
+        TrainingCrop.IsEnabled = !sam2 || cropped;
+        TrainingCropWidth.IsEnabled = TrainingCropHeight.IsEnabled = !sam2 && cropped;
+        if (sam2)
+            TrainingHelp.Text += cropped ? " SAM2 학습을 시작하려면 중앙 판정 영역 사용을 해제하세요." : " SAM2는 이미지 전체를 학습합니다.";
+        CheckpointPanel.Visibility = mode?.RequiresCheckpoint == true ? Visibility.Visible : Visibility.Collapsed;
+        TeacherPanel.Visibility = mode is not null && Enabled(mode.Capabilities, "distillation") ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TrainingCropChanged(object sender, RoutedEventArgs e) => ApplyMode();
+
+    private bool TryAddTrainingCrop(Dictionary<string, object?> options)
+    {
+        if (workspace.DatasetTask != "segment")
+            return true;
+        options["patchcore_crop_enabled"] = TrainingCrop.IsChecked == true;
+        if (TrainingCrop.IsChecked != true)
+            return true;
+        if (TrainingMode.SelectedItem is ModeOption mode && Get(mode.Capabilities, "engine") == "sam2")
+        {
+            ApplyMode();
+            TrainingCrop.Focus();
+            return false;
+        }
+        try
+        {
+            // The worker verifies the bounds against each training image and its paired mask.
+            var crop = CenterCropManifest.Parse(TrainingCropWidth.Text, TrainingCropHeight.Text, int.MaxValue, int.MaxValue);
+            options["patchcore_crop_width"] = crop.Width;
+            options["patchcore_crop_height"] = crop.Height;
+            return true;
+        }
+        catch (ArgumentException error)
+        {
+            TrainingHelp.Text = error.Message;
+            TrainingCropWidth.Focus();
+            return false;
+        }
+    }
+
+    private void OriginalSizeChanged(object sender, RoutedEventArgs e)
+    {
+        if (OriginalSize.IsChecked == true)
+            PatchTraining.IsChecked = false;
+        ApplyMode();
+    }
+
+    private void PatchTrainingChanged(object sender, RoutedEventArgs e)
+    {
+        if (PatchTraining.IsChecked == true)
+            OriginalSize.IsChecked = false;
+        ApplyMode();
+    }
+
+    private async void OpenTrainingAdvice(object sender, RoutedEventArgs e)
+    {
+        if (workspace.DatasetTask != "segment" || recipeDefaults.ValueKind != JsonValueKind.Object ||
+            TrainingModel.SelectedItem is not ModelOption model || TrainingMode.SelectedItem is not ModeOption mode)
+            return;
+        try
+        {
+            if (Dataset.IsDirty)
+                await Dataset.SaveAnnotationAsync();
+            if (Dataset.IsDirty)
+                return;
+            if (!int.TryParse(SizeInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) || size < 1)
+                throw new InvalidOperationException("입력 크기를 양의 정수로 입력하세요.");
+
+            var draft = new Dictionary<string, object?>
+            {
+                ["model_id"] = model.Id, ["training_mode"] = mode.Id, ["input_size"] = size,
+                ["patch_training"] = PatchTraining.IsEnabled && PatchTraining.IsChecked == true,
+                ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
+            };
+            if (!TryAddTrainingCrop(draft))
+                return;
+            foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss" })
+                if (recipeOverrides.TryGetValue(key, out var value))
+                    draft[key] = value;
+                else if (recipeDefaults.TryGetProperty(key, out var fallback))
+                    draft[key] = fallback;
+
+            var job = await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "training_advice", project_path = workspace.ProjectPath, draft
+            }, "데이터셋 결함 크기 분석 중");
+            if (!Enabled(job.Output, "ok"))
+            {
+                MessageBox.Show(this, Get(job.Output, "message"), "데이터에 맞게 자동 설정");
+                return;
+            }
+
+            var dialog = new TrainingAdviceWindow(job.Output, TrainingModel.ItemsSource is ModelOption[] models
+                ? models.ToDictionary(item => item.Id, item => item.Name) : new Dictionary<string, string>()) { Owner = this };
+            if (dialog.ShowDialog() != true)
+                return;
+            await ApplyTrainingAdvice(dialog.Selection, model, mode);
+        }
+        catch (Exception error) { TrainingHelp.Text = error.Message; }
+    }
+
+    private async Task ApplyTrainingAdvice(IReadOnlyDictionary<string, JsonElement> values, ModelOption model, ModeOption mode)
+    {
+        var previous = new { Epochs = EpochsInput.Text, Batch = BatchInput.Text, Size = SizeInput.Text,
+            Channel = ChannelInput.SelectedItem, Device = DeviceInput.SelectedValue, Amp = AmpInput.IsChecked,
+            Original = OriginalSize.IsChecked, Patch = PatchTraining.IsChecked, Checkpoint = CheckpointInput.Text,
+            Teacher = TeacherInput.Text, Recipe = recipeOverrides };
+        if (values.TryGetValue("model_id", out var id) && id.GetString() is { } modelId && modelId != model.Id)
+        {
+            if (TrainingModel.ItemsSource is not ModelOption[] models || !models.Any(item => item.Id == modelId))
+                throw new InvalidOperationException("추천 모델을 현재 프로젝트에서 선택할 수 없습니다.");
+            await SelectTrainingModelAsync(modelId);
+            if (TrainingModel.SelectedValue as string != modelId || TrainingMode.SelectedItem is not ModeOption)
+                return;
+        }
+        var targetMode = values.TryGetValue("training_mode", out var selectedMode) ? selectedMode.GetString() : mode.Id;
+        if (TrainingMode.ItemsSource is ModeOption[] modes && modes.Any(item => item.Id == targetMode))
+            TrainingMode.SelectedValue = targetMode;
+
+        EpochsInput.Text = previous.Epochs;
+        BatchInput.Text = previous.Batch;
+        SizeInput.Text = values.TryGetValue("input_size", out var size) ? size.ToString() : previous.Size;
+        if (ChannelInput.Items.Contains(previous.Channel))
+            ChannelInput.SelectedItem = previous.Channel;
+        DeviceInput.SelectedValue = previous.Device;
+        AmpInput.IsChecked = previous.Amp;
+        CheckpointInput.Text = previous.Checkpoint;
+        TeacherInput.Text = previous.Teacher;
+        OriginalSize.IsChecked = previous.Original;
+        PatchTraining.IsChecked = previous.Patch;
+        if (values.TryGetValue("patch_training", out var patch))
+        {
+            PatchTraining.IsChecked = patch.GetBoolean();
+            if (PatchTraining.IsChecked == true)
+                OriginalSize.IsChecked = false;
+        }
+        recipeOverrides = previous.Recipe;
+        foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss" })
+            if (values.TryGetValue(key, out var value))
+                recipeOverrides[key] = value;
+        ApplyMode();
+        TrainingHelp.Text += $" 자동 설정 {values.Count}개를 적용했습니다.";
+    }
+
+    private TrainingRecipeWindow? CreateRecipeWindow()
+    {
+        if (recipeDefaults.ValueKind != JsonValueKind.Object ||
+            TrainingModel.SelectedItem is not ModelOption model || TrainingMode.SelectedItem is not ModeOption mode)
+            return null;
+        return new TrainingRecipeWindow(recipeDefaults, mode.Capabilities, recipeOverrides,
+            workspace.DatasetTask, model.Id, PatchTraining.IsChecked == true) { Owner = this };
+    }
+
+    private void OpenRecipe(object sender, RoutedEventArgs e)
+    {
+        if (CreateRecipeWindow() is { } window && window.ShowDialog() == true)
+        {
+            recipeOverrides = window.Values;
+            ApplyMode();
+        }
+    }
+
+    private void ChooseCheckpoint(object sender, RoutedEventArgs e) => ChooseWeight(CheckpointInput);
+    private void ChooseTeacher(object sender, RoutedEventArgs e) => ChooseWeight(TeacherInput);
+
+    private void ChooseWeight(TextBox target)
+    {
+        var picker = new OpenFileDialog { Filter = "가중치|*.pt;*.pth;*.safetensors;*.tar|모든 파일|*.*" };
+        if (picker.ShowDialog(this) == true)
+            target.Text = picker.FileName;
+    }
+
+    private static string MissingAsset(JsonElement mode)
+    {
+        var asset = mode.GetProperty("pretrained_asset");
+        return asset.ValueKind == JsonValueKind.Object && Get(asset, "status") == "missing" ? Get(asset, "file") : "";
+    }
+
+    private static string Get(JsonElement values, string key) =>
+        values.TryGetProperty(key, out var entry) && entry.ValueKind == JsonValueKind.String ? entry.GetString() ?? "" : "";
+
+    private static bool Enabled(JsonElement values, string key) =>
+        values.TryGetProperty(key, out var entry) && entry.ValueKind == JsonValueKind.True;
+
+    private static string IntegerText(JsonElement values, string key, int fallback) =>
+        (values.TryGetProperty(key, out var entry) && entry.TryGetInt32(out int value) ? value : fallback)
+            .ToString(CultureInfo.InvariantCulture);
+}

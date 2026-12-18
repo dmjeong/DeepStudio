@@ -1,0 +1,123 @@
+name: WPF offline installer
+
+on:
+  push:
+    branches: [wpf]
+    paths:
+      - 'desktop/installer/**'
+      - 'desktop/src/**'
+      - 'desktop/scripts/wpf.py'
+      - 'desktop/scripts/wpf_installer.py'
+      - 'python/**'
+      - 'gui/core/**'
+      - 'webapp/**'
+      - '.github/workflows/wpf-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wpf-installer-${{ github.ref }}-${{ github.sha }}
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  QT_QPA_PLATFORM: offscreen
+  DOTNET_ROLL_FORWARD: Major
+
+jobs:
+  build-install:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: desktop/global.json
+      - name: Install build and verification tools
+        run: |
+          python -m pip install numpy pillow onnxruntime==1.29.0 cryptography truststore==0.10.4 certifi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2
+      - name: Validate installer archive and package inventory
+        run: python -B -m unittest discover -s desktop/tests -p test_wpf_installer.py -v
+      - name: Prepare redistributable starter checkpoints
+        run: python python/prepare_builtin_assets.py --output "$env:RUNNER_TEMP/assets" --only "dinov2_vits14,sam2_hiera_tiny,efficientvit_b1" --strict
+      - name: Stage offline Python runtime and WPF
+        run: >-
+          python desktop/scripts/wpf_installer.py stage --output "$env:RUNNER_TEMP/p6"
+          --assets-dir "$env:RUNNER_TEMP/assets" --approved-asset dinov2_vits14
+          --approved-asset sam2_hiera_tiny --approved-asset efficientvit_b1
+      - name: Test the staged private Python and WPF bridge before packaging
+        timeout-minutes: 4
+        run: >-
+          python desktop/scripts/wpf_installer.py preflight --payload "$env:RUNNER_TEMP/p6"
+          --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Build the self-contained Windows Setup
+        timeout-minutes: 20
+        run: python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-current"
+      - name: Build the previous version for the rollback test
+        timeout-minutes: 20
+        run: |
+          $prior = python -B desktop/scripts/wpf_installer.py previous-version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python desktop/scripts/wpf_installer.py build --payload "$env:RUNNER_TEMP/p6" --output "$env:RUNNER_TEMP/setup-previous" --version "$prior"
+      - name: Install the previous version per user
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action install
+          --setup-dir "$env:RUNNER_TEMP/setup-previous" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Install the current version per user
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action install
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Verify installed files, training, inference and ONNX export
+        run: >-
+          python desktop/scripts/wpf_installer.py verify-installed
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --previous-dir "$env:RUNNER_TEMP/setup-previous"
+          --work "$env:RUNNER_TEMP/setup-check" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Uninstall the current version
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action uninstall
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Verify the previous version and project survive rollback
+        run: >-
+          python desktop/scripts/wpf_installer.py verify-installed --after-rollback
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --previous-dir "$env:RUNNER_TEMP/setup-previous"
+          --work "$env:RUNNER_TEMP/setup-check" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Clean up the current test installation
+        if: always()
+        run: >-
+          python desktop/scripts/wpf_installer.py setup-action uninstall --allow-missing
+          --setup-dir "$env:RUNNER_TEMP/setup-current" --logs "$env:RUNNER_TEMP/setup-logs"
+      - name: Clean up the previous test installation and fixture
+        if: always()
+        run: |
+          python desktop/scripts/wpf_installer.py setup-action uninstall --allow-missing --setup-dir "$env:RUNNER_TEMP/setup-previous" --logs "$env:RUNNER_TEMP/setup-logs"
+          $code = $LASTEXITCODE
+          if (Test-Path "$env:RUNNER_TEMP/setup-check") {
+            Remove-Item -LiteralPath "$env:RUNNER_TEMP/setup-check" -Recurse -Force
+          }
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: DeepStudio-WPF-Windows-x64-offline-CPU
+          compression-level: 0
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/setup-current/*.exe
+            ${{ runner.temp }}/setup-current/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wpf-installer-verification
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/setup-logs

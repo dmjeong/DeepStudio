@@ -325,6 +325,16 @@ def builtin_model_specs() -> tuple[ModelSpec, ...]:
             notes="공식 SAM2.1 사전학습 가중치가 설치본에 포함됨; image/prompt/automatic-mask; video memory state 미지원",
             metadata=sam2_contract,
         ))
+    from python.models.vmamba_catalog import MODELS, TASKS, VARIANTS
+    for model_id, (backbone, task) in MODELS.items():
+        variant, filename, _ = VARIANTS[backbone]
+        _, size, head = TASKS[task]
+        specs.append(ModelSpec(
+            model_id, "VMamba", variant, task, ("windows_native", "onnx"), common,
+            (size, size), (3, 1), "export_verified", metadata={**desktop, "backbone": backbone},
+            pretrained_asset=filename,
+            notes=f"{head} · " + ("ImageNet-1K 백본, 처음부터 학습 가능" if filename else
+                                  "Studio 자체 설계, 처음부터 학습 또는 학습 체크포인트 사용")))
     return tuple(specs)
 
 

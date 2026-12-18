@@ -9,6 +9,7 @@ if __name__ == "__main__" and not __package__:
 
 import argparse
 import inspect
+import math
 import json
 import os
 from pathlib import Path
@@ -231,9 +232,21 @@ def _export_upstream_checkpoint(checkpoint_path, output, checkpoint, *, opset_ve
     return result
 
 
+def _check_export_task(expected, actual):
+    if expected is not None and actual != expected:
+        raise ValueError(f"체크포인트 태스크({actual})와 열린 프로젝트 태스크({expected})가 다릅니다.")
+
+
+def _check_sam2_precision(precision):
+    if precision != "float32":
+        label = "FP16" if precision == "float16" else "INT8"
+        raise ValueError(f"SAM2 인코더·디코더 두 그래프의 {label} 내보내기는 지원하지 않습니다. FP32를 선택하세요.")
+
+
 def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_batch=False,
                       simplify=False, verify=True, overrides=None, log=print, *,
-                      validation_dir=None, allow_precision_fallback=False, fp16_reference=False):
+                      validation_dir=None, allow_precision_fallback=False, target_precision="float32",
+                      expected_task=None):
     """검증 완료 후 ONNX와 동일 이름의 .json을 대상 폴더에 배치한다."""
     import torch
     import onnx
@@ -244,9 +257,14 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
     # 사용자 선택 체크포인트를 로드한다.
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     backend = checkpoint_backend(checkpoint)
-    if fp16_reference and backend == "sam2":
-        raise ValueError("SAM2 인코더·디코더 두 그래프의 FP16 내보내기는 지원하지 않습니다.")
-    if fp16_reference and backend != "efficientnet":
+    if backend in {"dinomaly", "patchcore"}:
+        _check_export_task(expected_task, "anomaly")
+    elif backend == "sam2":
+        _check_export_task(expected_task, "segment")
+        _check_sam2_precision(target_precision)
+    elif backend == "libreyolo":
+        _check_export_task(expected_task, checkpoint["task"])
+    if target_precision == "float16" and backend != "efficientnet":
         # The final FP16 comparison consumes the corpus using its deployment preprocessing.
         validation_dir = None
     if validation_dir and backend != "efficientnet":
@@ -289,6 +307,7 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
         log(f"내보내기 시작: {backend}")
         if backend in {"custom", "efficientnet", "builtin", "redetr_v4"}:
             spec = resolve_checkpoint_spec(checkpoint, overrides)
+            _check_export_task(expected_task, spec["task"])
             model = load_custom_model(checkpoint, spec)
             whole = whole_image_contract(spec, model, (overrides or {}).get("region_size"))
             if whole is not None:
@@ -464,6 +483,8 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                         "input_size": [spec["input_height"], spec["input_width"]],
                         "in_channels": spec["in_channels"], "class_names": spec["class_names"],
                         "preprocessing": spec["preprocessing"]}
+            if backend == "custom" and spec["model_config"].get("vmamba_model_id"):
+                metadata["architecture"] = spec["model_config"]["vmamba_model_id"]
             if backend == "efficientnet":
                 metadata["architecture"] = spec["model_config"]["architecture"]
                 metadata["model_config"] = model.checkpoint_config()
@@ -511,6 +532,16 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
                 manifest["num_threads"] = runtime_settings["num_threads"]
                 manifest["export"]["verified_runtime_settings"] = runtime_settings
                 manifest["export"]["runtime_attempts"] = runtime_attempts
+        if backend == "custom" and spec["task"] == "anomaly" and spec["model_config"].get("vmamba_model_id"):
+            threshold = checkpoint.get("anomaly_threshold")
+            if (checkpoint.get("score_definition") != "reconstruction_mse_mean"
+                    or checkpoint.get("threshold_comparator") != ">="
+                    or type(threshold) not in (float, int) or not math.isfinite(threshold) or threshold <= 0):
+                raise ValueError("VMamba 재구성 모델의 정상 검증 임계값이 없습니다.")
+            # Old SDKs compute peak absolute error on normalized input. Force rejection.
+            manifest["schema_version"] = 9
+            manifest["postprocessing"] = {"score": "reconstruction_mse_mean", "threshold": threshold,
+                                          "map": "per_pixel_channel_mse", "comparator": ">="}
         if backend in {"custom", "builtin"} and spec["task"] == "segment":
             if spec["preprocessing"].get("tiling") and "whole_image" not in spec["preprocessing"]:
                 manifest["schema_version"] = 8
@@ -606,7 +637,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
                       simplify=False, verify=True, overrides=None, log=print,
                       bundle_output=None, validation_dir=None, allow_precision_fallback=False,
                       encryption_key_path=None, sam2_model_id="", precision="float32",
-                      calibration_dir=None, calibration_count=16):
+                      calibration_dir=None, calibration_count=16, expected_task=None):
     """실패 단계와 환경을 자동 기록한다. 검증 실패한 모델은 배포하지 않는다.
 
     ``bundle_output`` is optional so existing callers can keep the historical
@@ -654,13 +685,13 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             raise ValueError("실제 이미지 검증을 사용하려면 출력 검증을 켜세요")
         if precision not in {"float32", "float16", "int8"}:
             raise ValueError("내보내기 정밀도는 float32, float16 또는 int8이어야 합니다")
+        if sam2_model_id:
+            _check_sam2_precision(precision)
         if precision == "float16":
             if not verify:
                 raise ValueError("FP16 배포 내보내기에는 출력 검증이 필요합니다.")
             if allow_precision_fallback:
                 raise ValueError("FP16 변환에는 FP32 기준 그래프가 필요합니다. FP64 호환 옵션을 해제하세요.")
-            if sam2_model_id:
-                raise ValueError("SAM2 인코더·디코더 두 그래프의 FP16 내보내기는 지원하지 않습니다.")
             if not encryption_key_path:
                 model, config = Path(output_path), Path(output_path).with_suffix(".json")
                 if (model.is_symlink() or config.is_symlink() or _paths_alias(model, config)
@@ -672,6 +703,7 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             raise ValueError("INT8 보정 이미지 수는 1 이상의 정수여야 합니다")
         def fp32_export(destination):
             if sam2_model_id:
+                _check_export_task(expected_task, "segment")
                 if dynamic_batch or simplify:
                     report("SAM2는 고정 image batch와 dynamic prompt 계약을 사용합니다. 동적 배치/단순화 옵션은 적용하지 않습니다.")
                 from export.export_sam2_onnx import export_official_sam2_checkpoint
@@ -680,15 +712,15 @@ def export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_ba
             return _export_checkpoint(checkpoint_path, destination, opset_version, dynamic_batch,
                                       simplify, verify, overrides, report, validation_dir=validation_dir,
                                       allow_precision_fallback=allow_precision_fallback and precision == "float32",
-                                      fp16_reference=precision == "float16")
+                                      target_precision=precision, expected_task=expected_task)
         def run_export(destination):
             if precision == "float32":
                 return fp32_export(destination)
             if precision == "float16":
                 from export.export_fp16_onnx import export_fp16
                 return export_fp16(fp32_export, destination, validation_dir=validation_dir, log=report)
-            import tempfile
             from export.quantize_onnx import quantize_segment
+            Path(destination).parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix=".int8-export-", dir=Path(destination).parent) as directory:
                 fp32 = fp32_export(Path(directory) / "reference.onnx")
                 output_json = quantize_segment(fp32["config_path"], calibration_dir, count=calibration_count,

@@ -1,6 +1,7 @@
 """Cropped labels, isolated snapshots and actual CPU model reload for every task."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path[:0] = [str(ROOT / "python"), str(ROOT / "gui")]
 from dataset.center_crop import center_crop_box, checkpoint_center_crop, restore_detections
 from dataset.crop_dataset import crop_spatial_rows, prepare_crop_dataset
@@ -99,7 +101,7 @@ class CropSnapshotTests(unittest.TestCase):
             self.assertEqual(list((root/"out").iterdir()),[])
 
 
-RUNTIME = all(importlib.util.find_spec(name) for name in ("torch","torchvision","unsupported","PySide6"))
+RUNTIME = all(importlib.util.find_spec(name) for name in ("torch", "torchvision", "cv2"))
 
 
 @unittest.skipUnless(RUNTIME,"Actual CPU training/inference dependencies required")
@@ -109,6 +111,7 @@ class AllTaskCropRuntimeTests(unittest.TestCase):
         from models.model import CustomCSP
         from train.checkpoint import make_checkpoint_metadata
         from core.inference_loading import load_cpu_engine
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
         torch.set_num_threads(1)
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -191,27 +194,37 @@ class AllTaskCropRuntimeTests(unittest.TestCase):
                     self.assertEqual(cropped.infer(str(root/"small.png")).status,"error")
                     self.assertEqual(cropped.infer(str(root/"source.png")).status,"ok")
 
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("PySide6", "matplotlib")),
+                         "Qt training controls required")
     def test_qt_crop_is_visible_and_persistent_for_every_task(self):
         from PySide6.QtWidgets import QApplication
-        from core.project import ProjectData
+        from core.project import ProjectManager
         from widgets.training_widget import TrainingWidget
-        app=QApplication.instance() or QApplication([])
-        widget=TrainingWidget()
+        app = QApplication.instance() or QApplication([])
+        widget = TrainingWidget()
         try:
-            for task in ("classify","detect","segment","anomaly","obb"):
-                project=ProjectData(task=task)
-                project.training.patchcore_crop_enabled=True
-                project.training.patchcore_crop_width=320
-                project.training.patchcore_crop_height=192
-                widget.set_project(project)
-                self.assertEqual(widget.mode_combo.model().item(widget.mode_combo.findData("custom")).isEnabled(), task != "obb")
-                widget.show()
-                app.processEvents()
-                self.assertTrue(widget.pc_crop_check.isVisible(),task)
-                self.assertTrue(widget.pc_crop_width_spin.isEnabled(),task)
-                widget.pc_crop_height_spin.setValue(160)
-                widget.collect_config()
-                self.assertEqual(project.training.patchcore_crop_height,160)
+            modes = {"classify": "efficientnet_scratch", "detect": "upstream_scratch",
+                     "segment": "builtin_scratch", "anomaly": "custom", "obb": "custom"}
+            for task, mode in modes.items():
+                with self.subTest(task=task), tempfile.TemporaryDirectory() as directory:
+                    project = ProjectManager.create_new("crop", task, directory)
+                    project.training.training_mode = mode
+                    project.training.patchcore_crop_enabled = True
+                    project.training.patchcore_crop_width = 320
+                    project.training.patchcore_crop_height = 192
+                    widget.set_project(project)
+                    widget.show()
+                    app.processEvents()
+                    self.assertEqual(widget.mode_combo.currentData(), mode)
+                    self.assertEqual(widget.mode_combo.isEnabled(), task not in {"anomaly", "obb"})
+                    self.assertTrue(widget.pc_crop_check.isVisible())
+                    self.assertTrue(widget.pc_crop_width_spin.isEnabled())
+                    self.assertEqual(widget.pc_crop_height_spin.value(), 192)
+                    widget.pc_crop_height_spin.setValue(160)
+                    widget.collect_config()
+                    saved = ProjectManager.load(ProjectManager.save(project)).training
+                    self.assertTrue(saved.patchcore_crop_enabled)
+                    self.assertEqual((saved.patchcore_crop_width, saved.patchcore_crop_height), (320, 160))
         finally:
             widget.close()
             widget.deleteLater()

@@ -412,8 +412,9 @@ bool VisionInference::InitializeDocument(const nlohmann::json& doc, const std::s
         const auto path = std::filesystem::u8path(config_path);
         if (!doc.is_object()) throw std::invalid_argument("Configuration must be an object.");
         if (!doc.contains("schema_version") || !doc.at("schema_version").is_number_integer() ||
-            (doc.at("schema_version") != 5 && doc.at("schema_version") != 6 && doc.at("schema_version") != 7 && doc.at("schema_version") != 8))
-            throw std::invalid_argument("Re-export this model: supported schemas are 5, 6, 7 and 8.");
+            (doc.at("schema_version") != 5 && doc.at("schema_version") != 6 && doc.at("schema_version") != 7 &&
+             doc.at("schema_version") != 8 && doc.at("schema_version") != 9))
+            throw std::invalid_argument("Re-export this model: supported schemas are 5, 6, 7, 8 and 9.");
         if (doc.at("schema_version") == 6 &&
             (!doc.contains("onnxruntime") || !doc.at("onnxruntime").is_object() ||
              !doc.at("onnxruntime").contains("graph_optimization_level") || !doc.contains("num_threads")))
@@ -670,6 +671,14 @@ bool VisionInference::InitializeDocument(const nlohmann::json& doc, const std::s
         }
         if (!doc.contains("preprocessing"))
             throw std::invalid_argument("Schema 5 requires preprocessing metadata.");
+        if (doc.at("schema_version") == 9) {
+            const auto& post = doc.at("postprocessing");
+            if (config.backend != "custom" || config.task != "anomaly" ||
+                post.at("score") != "reconstruction_mse_mean" || post.at("comparator") != ">=" ||
+                post.at("map") != "per_pixel_channel_mse" || !(config.anomaly_threshold > 0))
+                throw std::invalid_argument("Schema 9 requires a calibrated reconstruction MSE model.");
+            config.reconstruction_mse = true;
+        }
         if (config.backend == "dinomaly" &&
             (doc.at("schema_version") != 8 || !doc.contains("postprocessing") ||
              doc.at("postprocessing").value("score", std::string()) != "dinomaly_cosine_map_max_v1" ||
@@ -1615,9 +1624,14 @@ AnomalyResult VisionInference::Anomaly(const cv::Mat& image)
             for (int x = 0; x < m_config.input_width; ++x)
             {
                 float error = 0.0f;
-                for (int channel = 0; channel < m_config.input_channels; ++channel)
-                    error += std::abs(input_tensor[static_cast<size_t>(channel) * plane + y * m_config.input_width + x]
-                                      - reconstruction[static_cast<size_t>(channel) * plane + y * m_config.input_width + x]);
+                for (int channel = 0; channel < m_config.input_channels; ++channel) {
+                    const auto i = static_cast<size_t>(channel) * plane + y * m_config.input_width + x;
+                    float target = input_tensor[i];
+                    if (m_config.reconstruction_mse)
+                        target = target * m_config.normalize_std[channel] + m_config.normalize_mean[channel];
+                    const float delta = target - reconstruction[i];
+                    error += m_config.reconstruction_mse ? delta * delta : std::abs(delta);
+                }
                 input_map.at<float>(y, x) = error / static_cast<float>(m_config.input_channels);
             }
     }
@@ -1629,7 +1643,10 @@ AnomalyResult VisionInference::Anomaly(const cv::Mat& image)
     cv::resize(input_map, resized, cv::Size(roi_width, roi_height), 0, 0, cv::INTER_LINEAR);
     result.anomaly_map = cv::Mat::zeros(image.size(), CV_32FC1);
     resized.copyTo(result.anomaly_map(cv::Rect(roi_x, roi_y, roi_width, roi_height)));
-    if (m_config.backend != "patchcore" && m_config.backend != "dinomaly") {
+    if (m_config.reconstruction_mse) {
+        result.score = static_cast<float>(cv::mean(input_map)[0]);
+        if (!std::isfinite(result.score)) throw std::runtime_error("Non-finite reconstruction MSE.");
+    } else if (m_config.backend != "patchcore" && m_config.backend != "dinomaly") {
         double maximum = 0.0;
         cv::minMaxLoc(result.anomaly_map, nullptr, &maximum);
         result.score = static_cast<float>(maximum);

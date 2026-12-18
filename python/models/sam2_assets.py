@@ -195,6 +195,8 @@ def load_sam2_checkpoint(model_id: str, *, device: str = "cpu",
         from models.sam2_native import configure_native_region
         configure_native_region(model, region)
     model.dvs_multimask_output = False
+    names = payload.get("class_names") or []
+    model.dvs_foreground_label = names[1] if len(names) == 2 else None
     if hasattr(model, 'sam_mask_decoder'):
         model.sam_mask_decoder.dynamic_multimask_via_stability = False
     return model

@@ -1,0 +1,33 @@
+<Window x:Class="DeepStudio.App.PackActionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Docker 모델 팩" Width="630" MinHeight="430" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="PackTitle" Style="{StaticResource Heading}" />
+            <TextBlock x:Name="PackStatus" TextWrapping="Wrap" Margin="0,0,0,10"
+                       AutomationProperties.AutomationId="PackActionStatus" />
+            <DockPanel Margin="0,0,0,8">
+                <TextBlock DockPanel.Dock="Left" Width="110" Text="설치 버전" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Right" Content="선택 버전 활성화" Click="Activate" Margin="8,0,0,0" />
+                <ComboBox x:Name="Versions" AutomationProperties.Name="팩 버전" />
+            </DockPanel>
+            <TextBlock Text="현재 프로젝트의 데이터 폴더를 팩에 연결합니다."
+                       TextWrapping="Wrap" Margin="0,3,0,7" />
+            <WrapPanel>
+                <Button x:Name="PackTrain" Content="학습" Tag="train" Click="Run" Margin="0,0,6,0" />
+                <Button x:Name="PackInfer" Content="추론" Tag="infer" Click="Run" Margin="0,0,6,0" />
+                <Button x:Name="PackExport" Content="내보내기" Tag="export" Click="Run" Margin="0,0,6,0" />
+                <Button x:Name="Cancellation" Content="중단" Click="Cancel" IsEnabled="False" Margin="0,0,6,0" />
+                <Button x:Name="Results" Content="결과 폴더 열기" Click="OpenOutput" IsEnabled="False" />
+            </WrapPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="팩을 보관 폴더로 이동" Click="Archive" Margin="0,0,8,0" />
+            <Button Content="닫기" Click="CloseWindow" />
+        </StackPanel>
+        <TextBox x:Name="Log" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True"
+                 VerticalScrollBarVisibility="Auto" Height="166" Margin="0,12,0,0" />
+    </DockPanel>
+</Window>

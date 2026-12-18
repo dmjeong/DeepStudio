@@ -22,9 +22,14 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
+
+
+from models.vmamba_catalog import MODELS as VMAMBA_MODELS, WEIGHTS as VMAMBA_WEIGHTS
 
 
 ASSET_FILES = {
+    **{key: f"vmamba/{file}" for key, (file, _) in VMAMBA_WEIGHTS.items()},
     "swin_small_imagenet": "swin/swin_small_patch4_window7_224.pth",
     "efficientvit_b0": "timm/efficientvit_b0.pth",
     "efficientvit_b1": "timm/efficientvit_b1.pth",
@@ -61,6 +66,7 @@ ASSET_FILES = {
 }
 
 SEGMENTATION_ASSET_IDS = (
+    *VMAMBA_WEIGHTS,
     "swin_small_imagenet",
     "efficientvit_b0", "efficientvit_b1", "sctnet_s_backbone",
     "bisenetv2_backbone", "stdc1_backbone",
@@ -72,6 +78,8 @@ SEGMENTATION_ASSET_IDS = (
 
 # 수동 다운로드 주소 (build.bat의 prepare_builtin_assets.py가 받는 것과 같은 공식 파일)
 SOURCE_URLS = {
+    **{key: f"https://github.com/MzeroMiko/VMamba/releases/download/%23v2cls/{file}"
+       for key, (file, _) in VMAMBA_WEIGHTS.items()},
     "swin_small_imagenet": "https://huggingface.co/microsoft/swin-small-patch4-window7-224/resolve/1e8f54cc3d19ded9cda11db863080c79b1096289/pytorch_model.bin",
     "efficientvit_b0": "https://huggingface.co/timm/efficientvit_b0.r224_in1k/resolve/4844777adc2285905eeb022672ba81620b52bd0c/pytorch_model.bin",
     "efficientvit_b1": "https://huggingface.co/timm/efficientvit_b1.r224_in1k/resolve/cebc58510738e196c3cce3c3077dc8737973b7ba/pytorch_model.bin",
@@ -126,6 +134,7 @@ SOURCE_MIRRORS = {
 # 공식 파일 이름에 해시가 없는 가중치의 전체 SHA-256 (공식 주소에서 받은 파일, 2026-10 확인).
 # manifest가 없어도(직접 받은 파일) 이 값과 같아야 쓴다.
 PINNED_SHA256 = {
+    **{file: digest for file, digest in VMAMBA_WEIGHTS.values()},
     "swin_small_patch4_window7_224.pth": "c17c4edf3230695f4de854105601b1adb96e737d77a9a8b718010c8a103fc7e5",
     "efficientvit_b0.pth": "92b1a783baee19335e0dbe5af941ad91bfce392b5e55f2dbbae1e4dbea0b6b4e",
     "efficientvit_b1.pth": "fcd84d10cb51762639cba7e5e3d936fb391777b654ab6e61701f14219d3d4a0f",
@@ -354,37 +363,67 @@ def asset_status(model_id: str) -> tuple[str, Path | None, str]:
         return "invalid", None, str(exc)
 
 
+def _write_manifest(root: Path, files: dict) -> None:
+    """Publish only complete manifest contents, including on Windows."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
+                                         prefix=".manifest-", suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump({"schema_version": 1, "files": files}, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, root / "manifest.json")
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def import_asset(model_id: str, source: str | Path) -> Path:
     """사용자가 직접 받은 파일을 검증해 사용자 가중치 폴더에 넣고 해시를 기록한다.
 
     파일 이름은 달라도 된다(브라우저가 '(1)'을 붙이는 경우). torchvision 파일은 해시 앞자리를 확인한다.
     """
+    from filelock import FileLock
+
     relative = ASSET_FILES[model_id]
     source = Path(source).expanduser().resolve()
     if not source.is_file() or source.stat().st_size <= 0:
         raise ValueError(f"가져올 파일이 없습니다: {source}")
     root = user_asset_root()
     target = root / relative
-    _check_file(source, Path(relative).name)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(target.name + ".importing")
-    shutil.copyfile(source, temporary)
-    digest = _sha256(temporary)
-    os.replace(temporary, target)
-    manifest = root / "manifest.json"
-    try:
-        value = json.loads(manifest.read_text(encoding="utf-8"))
-        files = value.get("files") if isinstance(value, dict) else None
-        files = files if isinstance(files, dict) else {}
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        files = {}
-    files[relative] = {"sha256": digest, "bytes": target.stat().st_size}
-    manifest.write_text(json.dumps({"schema_version": 1, "files": files}, indent=2) + "\n", encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix=".import-", dir=target.parent) as directory:
+        temporary = Path(directory) / target.name
+        shutil.copyfile(source, temporary)
+        _check_file(temporary, target.name)
+        entry = {"sha256": _sha256(temporary), "bytes": temporary.stat().st_size}
+        with FileLock(root / ".manifest.lock", timeout=15):
+            manifest = root / "manifest.json"
+            try:
+                files = dict(_manifest(root)["files"]) if manifest.exists() else {}
+            except (OSError, UnicodeError, RuntimeError, ValueError):
+                files = {}
+            files[relative] = entry
+            backup = temporary.with_suffix(".previous")
+            if target.is_file():
+                os.replace(target, backup)
+            try:
+                os.replace(temporary, target)
+                _write_manifest(root, files)
+            except OSError:
+                if backup.exists():
+                    os.replace(backup, target)
+                else:
+                    target.unlink(missing_ok=True)
+                raise
     return target.resolve()
 
 
 # 기본 모델 → 설치본 사전학습 백본 가중치 (모델 생성기와 같은 대응)
 BUILTIN_BACKBONE_ASSETS = {
+    **{key: variant for key, (variant, _) in VMAMBA_MODELS.items() if variant in VMAMBA_WEIGHTS},
     "mask2former_swin_small": "swin_small_imagenet",
     "efficientvit_b0_seg": "efficientvit_b0",
     "efficientvit_b1_seg": "efficientvit_b1",
@@ -415,6 +454,8 @@ def required_pretrained_asset(task: str, mode: str, model_id: str = "", *,
                               efficientnet_model: str = "", anomaly_method: str = "",
                               patchcore_source: str = "", patchcore_backbone: str = "") -> str | None:
     """이 학습 설정이 시작 전에 꼭 필요로 하는 설치본 가중치 ID (필요 없으면 None)."""
+    if model_id in VMAMBA_MODELS:
+        return BUILTIN_BACKBONE_ASSETS.get(model_id) if mode in ("builtin_finetune", "vmamba_finetune") else None
     if task == "anomaly":
         if model_id == "dinomaly_vits14" or anomaly_method == "dinomaly":
             return "dinov2_vits14" if mode == "builtin_finetune" else None

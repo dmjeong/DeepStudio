@@ -35,7 +35,16 @@ def healthy_runtime(python):
         return False
 
 
+def configure_worker_output():
+    """The desktop reads UTF-8 pipes. Python -I ignores PYTHONIOENCODING."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding=None if stream.isatty() else "utf-8",
+                               errors="backslashreplace")
+
+
 def main():
+    configure_worker_output()
     check_python()
     if sys.argv[1:] == ["--check-python"]:
         print("DVS_VLM_PYTHON_OK", flush=True)

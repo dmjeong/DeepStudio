@@ -123,7 +123,7 @@ class BestLossCardContracts(unittest.TestCase):
 
 
 GUI_AVAILABLE = all(importlib.util.find_spec(name) is not None for name in (
-    "PySide6", "torch", "torchvision", "cv2", "matplotlib", "unsupported"))
+    "PySide6", "torch", "torchvision", "cv2", "matplotlib"))
 
 
 @unittest.skipUnless(GUI_AVAILABLE, "Qt와 모델 실행 의존성 필요")
@@ -135,7 +135,7 @@ class BestLossCardQtTests(unittest.TestCase):
 
     def setUp(self):
         from PySide6.QtCore import QObject, Signal
-        from core.project import ProjectData
+        from core.project import ProjectManager
         from core.signals import TrainingSignals
         from widgets.training_widget import TrainingWidget
 
@@ -158,23 +158,23 @@ class BestLossCardQtTests(unittest.TestCase):
             def stop(self):
                 self.stopped = True
 
-        self.worker_patch = patch("widgets.training_widget.TrainWorker", ControlledWorker)
-        self.worker_patch.start()
-        self.addCleanup(self.worker_patch.stop)
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
+        self.enterContext(patch("widgets.training_widget.TrainWorker", ControlledWorker))
+        self.enterContext(patch("core.job_manager.desktop_manager"))
+        self.messages = self.enterContext(patch("widgets.training_widget.QMessageBox"))
+        directory = self.enterContext(tempfile.TemporaryDirectory())
         self.widget = TrainingWidget()
-        project = ProjectData()
-        project.project_dir = self.temp.name
-        project.data.root = self.temp.name
-        project.training.training_mode = "custom"
+        project = ProjectManager.create_new("cards", "classify", directory, ["good", "defect"])
+        project.training.training_mode = "efficientnet_scratch"
         project.training.device = "cpu"
         self.widget.set_project(project)
+        self.assertEqual(self.widget.mode_combo.currentData(), "efficientnet_scratch")
 
     def tearDown(self):
         self.widget.hide()
         self.widget.deleteLater()
         self.application.processEvents()
+        self.messages.warning.assert_not_called()
+        self.messages.critical.assert_not_called()
 
     def loss_values(self):
         return tuple(self.widget.metric_cards[name].text() for name in (
@@ -194,15 +194,21 @@ class BestLossCardQtTests(unittest.TestCase):
 
     def test_start_connects_real_signals_and_successful_next_run_resets_cards(self):
         from PySide6.QtWidgets import QLabel
+        from core.project import RunRecord
         worker = self.start_with_intermediate_best()
         for name in ("Train Loss", "Val Loss"):
             frame = self.widget.metric_cards[name].parentWidget()
             self.assertEqual(frame.findChild(QLabel, "metric_label").text(), f"{name} (Best)")
             self.assertIn("베스트", frame.toolTip())
-        with patch("widgets.training_widget.ProjectManager.save"), \
-                patch("widgets.training_widget.QMessageBox.information"):
-            worker.signals.training_finished.emit(.9, 1, "best.pt")
-            worker.finished.emit()
+        worker.project.runs.append(RunRecord(
+            run_id="scratch", status="completed", epochs_done=2, best_epoch=1,
+            best_metric_name="accuracy", best_metric=.9,
+            metrics_history={"epoch": [1, 2], "train_loss": [.6, .1], "val_loss": [.5, .2],
+                             "accuracy": [.9, .8]}))
+        worker.signals.training_finished.emit(.9, 1, "best.pt")
+        worker.finished.emit()
+        self.messages.information.assert_called_once()
+        self.assertEqual(self.widget.status_label.text(), "학습 완료")
         self.assertEqual(self.loss_values(), ("1", "0.6000", "0.5000"))
         self.widget._start_training()
         self.assertEqual(self.loss_values(), ("—", "—", "—"))
@@ -214,8 +220,8 @@ class BestLossCardQtTests(unittest.TestCase):
         self.assertEqual(self.loss_values(), ("3", "N/A", "N/A"))
         self.widget._stop_training()
         self.assertTrue(worker.stopped)
-        with patch("widgets.training_widget.ProjectManager.save"):
-            worker.finished.emit()
+        worker.finished.emit()
+        self.messages.information.assert_not_called()
         self.assertEqual(self.loss_values(), ("3", "N/A", "N/A"))
         self.assertEqual(self.widget.status_label.text(), "학습 중단")
 

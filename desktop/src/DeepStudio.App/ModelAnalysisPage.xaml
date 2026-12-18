@@ -1,0 +1,259 @@
+<UserControl x:Class="DeepStudio.App.ModelAnalysisPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:DeepStudio.App">
+    <UserControl.Resources>
+        <Style x:Key="Sheet" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserSortColumns" Value="False"/>
+            <Setter Property="CanUserReorderColumns" Value="False"/>
+            <Setter Property="SelectionUnit" Value="CellOrRowHeader"/>
+            <Setter Property="ClipboardCopyMode" Value="IncludeHeader"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="MinRowHeight" Value="32"/>
+            <Setter Property="ColumnWidth" Value="*"/>
+            <Setter Property="EnableRowVirtualization" Value="True"/>
+        </Style>
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="7,0"/>
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+        <Style x:Key="Tiny" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RunPick" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="9,9"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Divider}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Chosen}" Value="True">
+                    <Setter Property="Background" Value="#F6F6FF"/>
+                    <Setter Property="BorderBrush" Value="#BEBEEF"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="2,0,0,10">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="Refresh" Click="Reload" Content="새로 고침" Margin="0,0,6,0"/>
+                <Button x:Name="EpochCsv" Click="SaveEpochCsv" Content="전체 CSV 저장" Margin="0,0,6,0" IsEnabled="False"
+                        ToolTip="선택과 관계없이 프로젝트의 전체 학습 실행과 모든 에폭을 저장합니다."/>
+                <Button x:Name="Tracking" Click="OpenTracking" Content="MLflow 열기" Margin="0,0,6,0" IsEnabled="False"/>
+                <Button x:Name="SaveReport" Click="ExportComparison" Content="비교 CSV 저장" IsEnabled="False" ToolTip="선택한 실행의 지표 차이, 설정, 에폭 기록만 저장합니다."
+                        Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="SaveComparisonCsv"/>
+            </StackPanel>
+            <TextBlock Text="모델 분석" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0"/>
+            <TextBlock x:Name="RunCount" Style="{StaticResource Tiny}" Margin="12,4,6,0"/>
+        </DockPanel>
+        <Grid Grid.Row="1" x:Name="PageBody">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                <Grid MinHeight="420" Height="{Binding ActualHeight, ElementName=PageBody}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width=".26*" MinWidth="245" MaxWidth="302"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Panel}" Padding="12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" x:Name="SelectionTools">
+                                <DockPanel Margin="0,0,0,11">
+                                    <TextBlock x:Name="SelectedCount" DockPanel.Dock="Right" Foreground="{StaticResource Accent}"
+                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="학습 실행" Style="{StaticResource SectionTitle}" Margin="0"/>
+                                </DockPanel>
+                                <Grid>
+                                    <TextBox x:Name="Search" TextChanged="FilterChanged" AutomationProperties.Name="모델명 또는 실행 ID 검색"/>
+                                    <TextBlock Text="모델명 · 실행 ID 검색" IsHitTestVisible="False" Margin="10,0" VerticalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondary}" FontSize="13">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=Search}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <ComboBox x:Name="Filter" SelectedIndex="0" SelectionChanged="FilterChanged" Margin="0,6,0,9"
+                                          AutomationProperties.Name="학습 상태 필터">
+                                    <ComboBoxItem Content="모든 실행"/>
+                                    <ComboBoxItem Content="학습 완료"/>
+                                    <ComboBoxItem Content="실패 · 중지 · 종료 미확인"/>
+                                    <ComboBoxItem Content="선택한 실행"/>
+                                </ComboBox>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button Content="선택 해제" DockPanel.Dock="Right" Click="ClearSelection" Padding="6,3" FontSize="12"/>
+                                    <Button Content="모델별 선택" Margin="0,0,5,0" Click="SelectPerModel" FontSize="12" Padding="6,3"
+                                            Style="{StaticResource SecondaryButton}" ToolTip="현재 목록에서 모델별로 가장 최근에 완료한 실행을 하나씩, 최대 6개 선택"/>
+                                </DockPanel>
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="RunScroll">
+                                <StackPanel>
+                                    <TextBlock x:Name="NoMatches" Text="검색 결과가 없습니다." Visibility="Collapsed"
+                                               Foreground="{StaticResource TextSecondary}" Margin="3,8"/>
+                                    <ItemsControl x:Name="RunList" AutomationProperties.AutomationId="AnalysisRunList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Click="ToggleRun" Style="{StaticResource RunPick}" ToolTip="{Binding Tooltip}"
+                                                        AutomationProperties.Name="{Binding Tooltip}">
+                                                    <DockPanel>
+                                                        <Border Width="22" Height="22" VerticalAlignment="Top" Margin="0,0,9,0"
+                                                                CornerRadius="5" Background="{Binding Color}" BorderThickness="1" BorderBrush="{Binding Edge}">
+                                                            <TextBlock Text="{Binding Letter}" Foreground="White" FontWeight="SemiBold"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+                                                        </Border>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                       FontWeight="SemiBold" FontSize="14"/>
+                                                            <TextBlock Text="{Binding Time}" Style="{StaticResource Tiny}" Margin="0,5,0,3"/>
+                                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Tiny}"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="Empty" Grid.Column="2" Style="{StaticResource Panel}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="400">
+                            <Path Stroke="{StaticResource Accent}" StrokeThickness="2" HorizontalAlignment="Center" Margin="0,0,0,18"
+                                  Data="M2 0 V31 H41 M8 27 V16 H14 V27 M19 27 V4 H25 V27 M30 27 V10 H36 V27"/>
+                            <TextBlock x:Name="EmptyTitle" Text="프로젝트를 먼저 여세요." TextAlignment="Center" Style="{StaticResource SectionTitle}"/>
+                            <TextBlock x:Name="EmptyText" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
+                        </StackPanel>
+                    </Border>
+                    <Grid Grid.Column="2" x:Name="ContentArea" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource Panel}" Padding="13,10">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,9">
+                                    <ComboBox x:Name="Reference" DockPanel.Dock="Right" DisplayMemberPath="Title" MinWidth="103" MaxWidth="200"
+                                              SelectionChanged="ChangeReference" AutomationProperties.Name="비교 기준 실행"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="기준" Style="{StaticResource Tiny}" Margin="8,0,7,0"/>
+                                    <TextBlock Text="Best 에폭" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="ScoreMetric" DisplayMemberPath="Title" HorizontalAlignment="Left" MinWidth="110" MaxWidth="235"
+                                              SelectionChanged="ChangeScore" AutomationProperties.Name="비교 지표"/>
+                                </DockPanel>
+                                <DataGrid x:Name="Scoreboard" Style="{StaticResource Sheet}" CanUserSortColumns="True" MaxHeight="242"
+                                          AutomationProperties.AutomationId="AnalysisLeaderboard">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="실행 · 모델" SortMemberPath="Name" Width="2*" MinWidth="136">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel ToolTip="{Binding Tooltip}" Margin="7,0">
+                                                        <Border Width="20" Height="20" Background="{Binding Color}" CornerRadius="4" Margin="0,0,7,0">
+                                                            <TextBlock Text="{Binding Letter}" FontSize="12" Foreground="White"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Best" Binding="{Binding Epoch}" SortMemberPath="EpochNumber" Width="65" ElementStyle="{StaticResource Cell}"/>
+                                        <DataGridTextColumn x:Name="MetricColumn" Header="점수" Binding="{Binding Score}" SortMemberPath="RawScore"
+                                                            MinWidth="85" Width="*" ElementStyle="{StaticResource Cell}"/>
+                                        <DataGridTextColumn x:Name="DeltaColumn" Header="기준 대비" Binding="{Binding Delta}" SortMemberPath="RawDelta"
+                                                            MinWidth="87" Width="*" ElementStyle="{StaticResource Cell}"/>
+                                        <DataGridTextColumn x:Name="LossColumn" Header="검증 손실" Binding="{Binding Loss}" SortMemberPath="RawLoss"
+                                                            MinWidth="80" Width="*" ElementStyle="{StaticResource Cell}"/>
+                                        <DataGridTextColumn Header="학습 시간" Binding="{Binding Duration}" SortMemberPath="Seconds"
+                                                            MinWidth="86" Width="*" ElementStyle="{StaticResource Cell}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock x:Name="ScopeNotice" Style="{StaticResource Tiny}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                           Margin="2,7,0,0" Foreground="#755522"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="0">
+                            <TabControl x:Name="Tabs" Style="{StaticResource ReportTabs}" FontSize="13">
+                                <TabItem Header="학습 곡선">
+                                    <Grid>
+                                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <ComboBox x:Name="CurveMetric" DisplayMemberPath="Title" Width="190" Margin="0,0,12,0"
+                                                      SelectionChanged="ChangeCurve" AutomationProperties.Name="에폭별 그래프 지표"/>
+                                            <TextBlock x:Name="Legend" Style="{StaticResource Tiny}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                        </DockPanel>
+                                        <local:RunComparisonChart Grid.Row="1" x:Name="Chart" AutomationProperties.Name="실행별 에폭 곡선"/>
+                                    </Grid>
+                                </TabItem>
+                                <TabItem Header="지표 · 클래스">
+                                    <DockPanel>
+                                        <CheckBox x:Name="ShowDelta" Content="기준 실행과의 차이 표시" DockPanel.Dock="Top"
+                                                  Checked="SwitchDetails" Unchecked="SwitchDetails" Margin="0,0,0,8"/>
+                                        <DataGrid x:Name="Scores" Style="{StaticResource Sheet}"/>
+                                    </DockPanel>
+                                </TabItem>
+                                <TabItem Header="학습 설정">
+                                    <DockPanel>
+                                        <CheckBox x:Name="OnlyChanges" Content="서로 다른 설정만 표시" DockPanel.Dock="Top"
+                                                  Checked="SwitchDetails" Unchecked="SwitchDetails" Margin="0,0,0,8"/>
+                                        <DataGrid x:Name="Settings" Style="{StaticResource Sheet}"/>
+                                    </DockPanel>
+                                </TabItem>
+                                <TabItem Header="에폭별 값">
+                                    <DockPanel>
+                                        <ComboBox DockPanel.Dock="Top" SelectedIndex="{Binding SelectedIndex, ElementName=CurveMetric, Mode=TwoWay}"
+                                                  ItemsSource="{Binding ItemsSource, ElementName=CurveMetric}" DisplayMemberPath="Title" Margin="0,0,0,8"
+                                                  HorizontalAlignment="Left" Width="210" AutomationProperties.Name="에폭별 표 지표"/>
+                                        <DataGrid x:Name="EpochTable" Style="{StaticResource Sheet}"/>
+                                    </DockPanel>
+                                </TabItem>
+                                <TabItem Header="평가 조건 · 로그">
+                                    <DockPanel>
+                                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                                            <ComboBox x:Name="LogRun" DisplayMemberPath="Title" Width="180" Margin="0,0,6,4"
+                                                      SelectionChanged="ChangeLogRun" AutomationProperties.Name="기록을 볼 실행"/>
+                                            <ComboBox x:Name="LogView" Width="155" Margin="0,0,6,4" SelectedIndex="0"
+                                                      SelectionChanged="ChangeLogRun" AutomationProperties.Name="학습 기록 종류">
+                                                <ComboBoxItem Content="평가 조건 · 로그"/>
+                                                <ComboBoxItem Content="설정 · 레이어 관찰"/>
+                                            </ComboBox>
+                                            <Button x:Name="BestCsv" IsEnabled="False" Content="Best CSV 열기" Click="OpenRunFile"
+                                                    Padding="8,4" Margin="0,0,6,4" ToolTip="이 실행의 best_result.csv가 있을 때 열 수 있습니다."/>
+                                            <Button x:Name="Journal" IsEnabled="False" Content="로그 폴더 열기" Click="OpenRunFile"
+                                                    Padding="8,4" Margin="0,0,0,4" ToolTip="이 실행의 보관 기록이 있을 때 열 수 있습니다."/>
+                                        </WrapPanel>
+                                        <TextBox x:Name="Logs" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                                    </DockPanel>
+                                </TabItem>
+                            </TabControl>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="Note" Style="{StaticResource Tiny}" Margin="2,7,2,0"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+    </Grid>
+</UserControl>

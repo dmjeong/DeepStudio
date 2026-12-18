@@ -151,12 +151,10 @@ def test_snapshot_does_not_follow_project_mutation(dataset):
     assert project_snapshot(None)['task'] == ''
 
 
-def test_engine_evaluation_outside_inference_timer(dataset, monkeypatch):
+def _constant_segment_engine(project, **options):
     import torch
     from core.inference_engine import InferenceEngine
-    import core.segmentation_evaluation as evaluation
-    project, add = dataset
-    path, _ = add(np.ones((16, 16), dtype=np.uint8))
+
     class Segment(torch.nn.Module):
         task = 'segment'
         in_channels = 1
@@ -165,9 +163,16 @@ def test_engine_evaluation_outside_inference_timer(dataset, monkeypatch):
             logits = torch.zeros((1, 3, 4, 4))
             logits[:, 1] = 1
             return logits
-    engine = InferenceEngine({'model': Segment(), '_infer_device': 'cpu', '_input_size': (16, 16),
+    return InferenceEngine({'model': Segment(), '_infer_device': 'cpu', '_input_size': (16, 16),
         '_normalization': ([0], [1]), 'class_names': project.data.class_names,
-        '_evaluation_project': project_snapshot(project)}, gradcam=False, runtime='pytorch')
+        '_evaluation_project': project_snapshot(project)}, gradcam=False, runtime='pytorch', **options)
+
+
+def test_engine_evaluation_outside_inference_timer(dataset, monkeypatch):
+    import core.segmentation_evaluation as evaluation
+    project, add = dataset
+    path, _ = add(np.ones((16, 16), dtype=np.uint8))
+    engine = _constant_segment_engine(project)
     real = evaluation.evaluate_segmentation
     def slow_evaluation(*args, **kwargs):
         time.sleep(.08)
@@ -178,6 +183,33 @@ def test_engine_evaluation_outside_inference_timer(dataset, monkeypatch):
     assert result.details['segmentation_evaluation']['mIoU'] == 1
     assert result.elapsed_sec - result.inference_sec >= .08
     assert engine._current_preview_rgb.shape == (16, 16, 3)
+
+
+def test_defect_review_skips_only_ambiguous_truth_in_the_same_folder(dataset):
+    from core.segment_defects import segment_split_dirs
+
+    project, add = dataset
+    path, mask = add(np.ones((16, 16), dtype=np.uint8))
+    tiff = mask.with_suffix(".tiff")
+    Image.new("L", (16, 16), 1).save(tiff)
+    mask.unlink()
+    other = mask.parent.parent / "other" / mask.name
+    other.parent.mkdir()
+    Image.new("L", (16, 16)).save(other)
+
+    engine = _constant_segment_engine(project, segment_review={"split_dirs": segment_split_dirs(project)})
+    result = engine.infer(str(path))
+    assert result.status == "ok", result.error
+    assert Path(result.details["ground_truth"]["mask"]).resolve() == tiff.resolve()
+    assert result.details["segmentation_evaluation"]["mIoU"] == 1
+
+    Image.new("L", (16, 16)).save(mask)
+    ambiguous = engine.infer(str(path))
+    assert ambiguous.status == "ok", ambiguous.error
+    assert ambiguous.details["defects"] == [{**result.details["defects"][0], "truth": []}]
+    assert ambiguous.details["segmentation_evaluation"]["status"] == "error"
+    assert "ground_truth" not in ambiguous.details
+    assert "마스크가 여러 개" in ambiguous.details["ground_truth_note"]
 
 
 def test_qt_batch_and_selected_metrics_survive_saved_result(dataset):

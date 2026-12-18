@@ -111,7 +111,12 @@ class Generator:
                            image=self.image_class_id(image_class), whole=True, window=self.window, steps=steps,
                            alpha_bar=self.alpha_bar, start=start, strength=full_strength, guidance=guidance,
                            generator=generator, progress=progress, cancelled=cancelled, batch=self.tile_batch)
-        return self._image(out)[:h, :w]
+        result = self._image(out)[:h, :w]
+        if reference is not None:
+            result = to_channels(result, 1 if reference.ndim == 2 else 3)
+            if keep is not None:
+                result[keep > 0] = reference[keep > 0]
+        return result
 
     # ── 불량 ───────────────────────────────────────────────
     def defects(self, image, requests, *, steps=50, guidance=1.5, seed=0, label_mode="auto", progress=None,
@@ -121,28 +126,33 @@ class Generator:
         label: 바탕 이미지에 이미 있는 불량 라벨(0 배경, 1..K). 결과 라벨에 그대로 남긴다.
                빠뜨리면 바탕의 실제 불량이 '라벨 없는 불량'이 되어 검사 모델 학습을 오염시킨다.
         """
+        original = image
+        source_channels = 1 if image.ndim == 2 else 3
         image = to_channels(image, self.channels).copy()
         height, width = image.shape[:2]
+        changed = np.zeros((height, width), dtype=bool) if source_channels != self.channels else None
         if label is None:
             label = np.zeros((height, width), np.uint8)
         else:
-            label = np.where(np.asarray(label) == 255, 0, label).astype(np.uint8)
-            if label.shape != (height, width):
-                raise ValueError("바탕 라벨 크기가 이미지와 다릅니다")
+            label = np.asarray(label)
+            if label.shape != (height, width) or label.dtype != np.uint8:
+                raise ValueError("바탕 라벨은 이미지와 같은 크기의 8비트 마스크가 필요합니다")
+            label = label.copy()
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * self.dilation + 1,) * 2)
         generator = torch.Generator(device="cpu").manual_seed(int(seed))
         margin = self.window // 4
         for number, (request, cls) in enumerate(requests):
             cls = self.class_id(cls)
-            request = (np.asarray(request) > 0).astype(np.uint8)
+            request = np.asarray(request)
             if request.shape != (height, width):
-                raise ValueError("요청 영역 마스크 크기가 이미지와 다릅니다")
+                raise ValueError("요청 마스크 크기가 바탕 이미지와 다릅니다")
+            # Protect existing labels, including ignore pixels, even when a
+            # hand-painted request overlaps them.
+            request = ((request > 0) & (label == 0)).astype(np.uint8)
             if not request.any():
                 continue
             region = cv2.dilate(request, kernel)
-            # 이미 라벨된 불량(바탕의 기존 불량 + 이 호출에서 먼저 만든 불량)은 다시 그리지 않는다.
-            # 넓힌 테두리가 그 픽셀을 덮어쓰면 불량은 지워졌는데 라벨만 남는다.
-            region[(label > 0) & (request == 0)] = 0
+            region[label != 0] = 0
             ys, xs = np.nonzero(region)
             # 영역 + 여유를 담는 창 (최소 학습 창 크기, 8의 배수), 이미지 안으로
             x0, x1 = xs.min() - margin, xs.max() + 1 + margin
@@ -162,6 +172,8 @@ class Generator:
                                progress=(lambda i, n, k=number: progress(k * n + i, len(requests) * n))
                                if progress else None, cancelled=cancelled)
             result = self._image(out)[:ch, :cw]
+            if changed is not None:
+                changed[top:top + ch, left:left + cw] |= mcrop[:ch, :cw] > 0
             before = image[top:top + ch, left:left + cw].copy()
             image[top:top + ch, left:left + cw] = np.where(
                 (mcrop[:ch, :cw] > 0)[..., None] if result.ndim == 3 else mcrop[:ch, :cw] > 0, result, before)
@@ -170,6 +182,16 @@ class Generator:
                 else request[top:top + ch, left:left + cw]
             view = label[top:top + ch, left:left + cw]
             view[piece > 0] = cls
+        if changed is not None:
+            if source_channels == 3:
+                # A grayscale model supplies luminance, and the color input supplies chroma.
+                yuv = cv2.cvtColor(original, cv2.COLOR_BGR2YCrCb)
+                yuv[..., 0][changed] = image[changed]
+                converted = cv2.cvtColor(yuv, cv2.COLOR_YCrCb2BGR)
+            else:
+                converted = to_channels(image, source_channels)
+            image = original.copy()
+            image[changed] = converted[changed]
         return image, label
 
     def auto_requests(self, image_shape, count, *, classes=None, allowed=None, existing=None, scale=(0.7, 1.3),
@@ -237,6 +259,7 @@ def refine_label(before, after, region, request):
     threshold = max(8.0, noise, contrast)
     changed = ((diff > threshold) & inside).astype(np.uint8)
     changed = cv2.morphologyEx(changed, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    changed[~inside] = 0
     count, ids = cv2.connectedComponents(changed, connectivity=8)
     keep = np.zeros_like(changed)
     near = cv2.dilate(request.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
@@ -297,14 +320,13 @@ def _labeled_entries(workspace):
 
 
 def _existing_label(workspace, labeled, path, shape):
-    """작업 공간에 등록·라벨된 이미지면 그 불량 라벨(255 → 0), 아니면 None."""
+    """작업 공간에 등록·라벨된 이미지면 그 라벨, 아니면 None."""
     entry = labeled.get(str(Path(path).resolve()))
     if entry is None:
         return None
     label = workspace.read_label(entry, shape)
     if label.shape != tuple(shape[:2]):
         raise ValueError(f"라벨 크기가 이미지와 다릅니다 (이미지가 바뀌었나요?): {path}")
-    label = np.where(label == 255, 0, label).astype(np.uint8)
     return label if label.any() else None
 
 
@@ -317,6 +339,9 @@ def run_generation(workspace, model_path, request, *, log=print, progress=lambda
                   "regions": [{"base": 경로, "mask": 마스크 PNG 경로, "class": 이름}] (직접 그린 영역)}
     """
     gen = Generator.load(model_path, request.get("device", "auto"))
+    classes = workspace.classes
+    if gen.classes != classes[:len(gen.classes)]:
+        raise ValueError("생성 모델과 작업 공간의 불량 클래스 번호가 다릅니다.")
     steps, seed = int(request.get("steps", 50)), int(request.get("seed", 0))
     count = int(request.get("count", 1))
     items = []
@@ -379,5 +404,6 @@ def run_generation(workspace, model_path, request, *, log=print, progress=lambda
             log(f"  불량 생성 {i + 1}/{total}: {Path(base).name} · 불량 {len(requests)}개")
     else:
         raise ValueError("생성 종류는 similar 또는 defect")
-    folder = save_batch(workspace.root, gen.meta, items, settings={k: v for k, v in request.items() if k != "regions"})
+    folder = save_batch(workspace.root, {**gen.meta, "classes": classes}, items,
+                        settings={k: v for k, v in request.items() if k != "regions"})
     return {"batch": str(folder), "count": len(items)}

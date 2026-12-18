@@ -317,6 +317,14 @@ class DataGenStore:
                 shutil.rmtree(temporary, ignore_errors=True)
 
 
+def generation_checkpoint(model, checkpoint_id=None):
+    """Use an explicit checkpoint, then quality review, then minimum validation loss."""
+    key = checkpoint_id or model.get("best_quality") or model.get("best_val_loss")
+    if not isinstance(key, str) or not key:
+        return None
+    return next((item for item in model["checkpoints"] if item["id"] == key), None)
+
+
 def checkpoint_decision(state, value, checkpoint, min_delta=0.0, patience=0):
     """True finite minimum and early stopping are deliberately independent."""
     state = dict(state)

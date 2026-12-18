@@ -2,6 +2,7 @@
 
 import copy
 import io
+import os
 import shutil
 import uuid
 from collections import Counter
@@ -12,6 +13,7 @@ import numpy as np
 from core.annotation_journal import guarded_dataset, write_journal
 from core.class_management import (
     IMAGE_EXTENSIONS,
+    LOSSLESS_MASK_EXTENSIONS,
     SPLITS,
     _plain_path,
     _walk_files,
@@ -21,10 +23,31 @@ from core.project import ProjectManager
 from PIL import Image
 
 
+def folder_classes(project):
+    return ["good", "defect"] if project.task == "anomaly" else project.data.class_names
+
+
 def split_root(project, split):
     if split not in SPLITS:
         raise ValueError("데이터 분할 오류")
     return _plain_path(getattr(project.data, f"{split}_dir"))
+
+
+def matching_mask(candidate):
+    """Look up one lossless mask in the corresponding image's relative folder."""
+    if not candidate.parent.is_dir():
+        return None
+    if os.name == "nt":
+        # Avoid scanning a large Windows dataset directory for every inference.
+        paths = (candidate.with_suffix(ext) for ext in LOSSLESS_MASK_EXTENSIONS)
+    else:
+        # Case-sensitive volumes may contain mixed-case extensions, even duplicates.
+        paths = (path for path in candidate.parent.iterdir()
+                 if path.stem == candidate.stem and path.suffix.lower() in LOSSLESS_MASK_EXTENSIONS)
+    matches = [path for path in paths if path.is_file()]
+    if len(matches) > 1:
+        raise ValueError(f"대응하는 정답 마스크가 여러 개입니다: {candidate.stem}")
+    return matches[0] if matches else None
 
 
 def sidecars(project, image, split):
@@ -394,8 +417,17 @@ def edit_dataset(
             path.relative_to(root)
     if action in {"reclass", "import"} and (
         project.task in {"classify", "anomaly"} or action == "reclass"
-    ) and class_name not in names:
+    ) and class_name not in folder_classes(project):
         raise ValueError("대상 클래스 선택 필요")
+    if project.task == "anomaly":
+        if action == "reclass" and split != "test":
+            raise ValueError("이상검출은 Test의 이미지 클래스만 변경할 수 있습니다.")
+        if action == "import" and target_split != "test" and class_name != "good":
+            raise ValueError("이상검출 학습에는 정상(good) 이미지만 가져올 수 있습니다.")
+        if action == "move" and target_split != "test" and any(
+                len(path.relative_to(root).parts) < 2 or path.relative_to(root).parts[0] != "good"
+                for path in sources):
+            raise ValueError("정상(good)으로 분류된 이미지만 이상검출 학습으로 이동할 수 있습니다.")
     if action == "rename_class":
         validate_class_name(new_name)
         if source_class not in names or any(
@@ -501,14 +533,10 @@ def edit_dataset(
                                     candidate = (
                                         parent.parent / kind / path.relative_to(parent)
                                     )
-                                    candidates += (
-                                        [candidate.with_suffix(".txt")]
-                                        if kind == "labels"
-                                        else [
-                                            candidate.with_suffix(s)
-                                            for s in (".png", ".tif", ".bmp")
-                                        ]
-                                    )
+                                    if kind == "labels":
+                                        candidates.append(candidate.with_suffix(".txt"))
+                                    elif (mask := matching_mask(candidate)) is not None:
+                                        candidates.append(mask)
                                     break
                             related.extend(
                                 (kind, p)

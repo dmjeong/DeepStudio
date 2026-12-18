@@ -309,6 +309,12 @@ class InferenceOperations:
             from core.spatial_preview import segmentation_labels
             region = original_np[box[1]:box[3], box[0]:box[2]] if crop else original_np
             labels = segmentation_labels(pred_mask, region.shape[1], region.shape[0])
+            if review and review.get("capture_masks"):
+                self._current_label_map = np.zeros(original_np.shape[:2], dtype=labels.dtype)
+                if crop:
+                    self._current_label_map[box[1]:box[3], box[0]:box[2]] = labels
+                else:
+                    self._current_label_map[:] = labels
             regions = {}
             base_preview, counts = segmentation_preview(pred_mask, region, self.model.num_classes,
                                                         class_names=self.class_names or (), details_out=regions)
@@ -327,7 +333,7 @@ class InferenceOperations:
             prediction.details["segmentation_evaluation"] = evaluate_segmentation(
                 pred_mask, image_path, original_np.shape, self.class_names,
                 getattr(self, "_evaluation_project", None) or getattr(self, "project", None),
-                crop_box=box if crop else None)
+                crop_box=box if crop else None, capture_target=getattr(self, "_capture_ground_truth", None))
             if review is not None:
                 prediction = self._review_segmentation(prediction, image_path, pred_mask, labels, probabilities,
                                                        original_np.shape[1::-1], box if crop else None, review)
@@ -505,14 +511,15 @@ class InferenceOperations:
                                           truth_mask_path)
         num_classes = num_classes or self.model.num_classes
         names = list(self.class_names) or [f"Class {i}" for i in range(num_classes)]
-        truth, truth_path, note = None, truth_mask_path(image_path, review.get("split_dirs") or ()), ""
-        if truth_path:
-            try:
+        truth, truth_path, note = None, None, ""
+        try:
+            truth_path = truth_mask_path(image_path, review.get("split_dirs") or ())
+            if truth_path:
                 truth = load_truth(truth_path, size, box)
                 if truth is None:
                     note = "정답 마스크 크기·형식이 이미지와 달라 비교하지 않았습니다"
-            except OSError as exc:
-                note = f"정답 마스크를 읽지 못했습니다: {exc}"
+        except (OSError, ValueError) as exc:
+            note = f"정답 마스크를 읽지 못했습니다: {exc}"
         offset = (box[0], box[1]) if box else (0, 0)
         try:
             analysis = analyze_segmentation(mask, probabilities, size=labels.shape[::-1], labels=labels,
@@ -546,23 +553,50 @@ class InferenceOperations:
         with self._measure_inference_stage("inference"):
             with Image.open(image_path) as source:
                 original = display_rgb(np.array(source.convert("RGB")))
-            mask, probabilities, info = automatic_mask(self._sam2_predictor, original,
+            height, width = original.shape[:2]
+            box = center_crop_box((width, height), self._center_crop)
+            left, top, right, bottom = box
+            region = original[top:bottom, left:right]
+            mask, probabilities, info = automatic_mask(self._sam2_predictor, region,
                                                        getattr(self, "_sam2_settings", None))
+        self._original_preview_rgb = original
         names = list(self.class_names or [])
         defect = names[1] if len(names) == 2 else "결함"
         self.class_names = ["background", defect]
-        height, width = original.shape[:2]
         review = getattr(self, "segment_review", None)
-        labels = segmentation_labels(mask, width, height)
-        preview, counts = segmentation_preview(mask, original, 2, labels=labels)
+        labels = segmentation_labels(mask, right - left, bottom - top)
+        regions = {}
+        capture = review and review.get("capture_masks")
+        if capture:
+            if self._center_crop:
+                self._current_label_map = np.zeros((height, width), dtype=labels.dtype)
+                self._current_label_map[top:bottom, left:right] = labels
+            else:
+                self._current_label_map = labels
+        preview, counts = segmentation_preview(mask, region, 2, labels=labels, class_names=self.class_names,
+                                               tint_background=review is None, details_out=regions if capture else None)
+        if self._center_crop:
+            overlay = original.copy()
+            overlay[top:bottom, left:right] = preview
+            preview = overlay
+            for item in regions.get("segmentation_regions", []):
+                x1, y1, x2, y2 = item["bbox"]
+                item["bbox"] = [x1 + left, y1 + top, x2 + left, y2 + top]
         prediction = InferenceResult(image_path, "ok", "segment", "세그멘테이션", "#A78BFA",
                                      details={"num_classes": 2, "pixel_counts": counts,
                                               "class_names": list(self.class_names),
+                                              **regions,
                                               "sam2": {**info, "model_id": self._sam2_model_id},
                                               "runtime": "pytorch", "device": str(self._infer_device)})
+        from core.segmentation_evaluation import evaluate_segmentation
+
+        prediction.details["segmentation_evaluation"] = evaluate_segmentation(
+            mask, image_path, original.shape, self.class_names,
+            getattr(self, "_evaluation_project", None) or getattr(self, "project", None),
+            crop_box=box, capture_target=getattr(self, "_capture_ground_truth", None))
         if review is not None:
             prediction = self._review_segmentation(prediction, image_path, mask, labels, probabilities,
-                                                   (width, height), None, review, num_classes=2)
+                                                   (width, height), box, review, num_classes=2)
         self._heatmap_cache = None
         self._display_numpy_image(preview)
         self.info = (f"SAM2 자동 분할 | 격자 {info['grid']}×{info['grid']} · 점 {info['candidates']}개 중 "
@@ -653,7 +687,7 @@ class InferenceEngine(InferenceOperations):
             self._onnx_runtime = None
         self._heatmap_cache = None
         self._current_preview_rgb = None
-        self._original_preview_rgb = None
+        self._original_preview_rgb = self._current_label_map = None
         self.info = ""
         from dataset.center_crop import validate_center_crop
         self._saved_center_crop = validate_center_crop(
@@ -731,7 +765,7 @@ class InferenceEngine(InferenceOperations):
         started = time.perf_counter()
         self._stage_timings = {}
         self._heatmap_cache = self._current_preview_rgb = None
-        self._original_preview_rgb = None
+        self._original_preview_rgb = self._current_label_map = None
         self.info = ""
         try:
             self.prepare()

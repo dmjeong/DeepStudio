@@ -14,6 +14,7 @@ from typing import Iterable
 import torch
 from torch import nn
 import torch.nn.functional as F
+from models.vmamba_catalog import BUILTIN_IDS as VMAMBA_IDS, HYBRID_IDS, MODELS as VMAMBA_MODELS, TASKS
 from models.segmentation_models import MODEL_IDS as SEGMENT_CANDIDATES
 from models.transformer_segmenters import (MASK2FORMER_DEFAULT_QUERIES, MODEL_IDS as TRANSFORMER_SEGMENT_IDS,
                                    TASK_HEADS, checkpoint_query_count)
@@ -58,7 +59,11 @@ for _model_id in MODERN_SEGMENT_IDS:
     BUILTIN_MODEL_SPECS[_model_id] = BuiltinModelSpec(_model_id, "segment", (448, 448), (1, 3))
 for _model_id in TRANSFORMER_SEGMENT_IDS:
     BUILTIN_MODEL_SPECS[_model_id] = BuiltinModelSpec(_model_id, "segment", (512, 512), (1, 3))
-SCRATCH_ONLY_MODELS = frozenset({"unet_lite", "cracksegnet"})
+for _model_id in sorted(VMAMBA_IDS):
+    _task = VMAMBA_MODELS[_model_id][1]
+    _size = TASKS[_task][1]
+    BUILTIN_MODEL_SPECS[_model_id] = BuiltinModelSpec(_model_id, _task, (_size, _size), (3, 1))
+SCRATCH_ONLY_MODELS = frozenset({"unet_lite", "cracksegnet"}) | (HYBRID_IDS & VMAMBA_IDS)
 
 # 새로 학습하는 머리 부분(나머지는 사전학습 백본: 백본 학습률 배수·동결 대상)과,
 # 클래스 순서가 다른 체크포인트로 추가 학습할 때 버리는 마지막 분류층.
@@ -173,6 +178,12 @@ _GRADCAM_TARGET_LAYERS.update({mid: "backbone" for mid in MODERN_SEGMENT_IDS})
 
 _GRADCAM_TARGET_LAYERS.update(segformer_b2="net.decode_head.linear_fuse",
                               mask2former_swin_small="net.model.pixel_level_module.decoder.mask_projection")
+
+
+for _model_id in VMAMBA_IDS:
+    HEAD_PREFIXES[_model_id] = ("",) if _model_id in HYBRID_IDS else ("head.", "decoder.", "detail.", "fuse.")
+    CLASS_HEAD_PREFIX[_model_id] = "head."
+    _GRADCAM_TARGET_LAYERS[_model_id] = "feature_map"
 
 
 def get_builtin_spec(model_id: str) -> BuiltinModelSpec:
@@ -554,7 +565,11 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
         raise ValueError(f"{model_id} does not support {in_channels} input channels")
     from models.model_dependencies import require_model_runtime
     require_model_runtime(model_id)
-    if spec.task == "classify":
+    if model_id in VMAMBA_IDS:
+        from models.vmamba import VMambaTask
+        model = VMambaTask(model_id, int(num_classes), in_channels, pretrained=pretrained,
+                           weights_path=backbone_weights)
+    elif spec.task == "classify":
         model = _classification_model(model_id, int(num_classes), in_channels,
                                       pretrained=pretrained, weights_path=backbone_weights)
     elif model_id == "deeplabv3plus_resnet34":

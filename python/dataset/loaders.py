@@ -1242,6 +1242,7 @@ def create_anomaly_loaders(
     seed: int = 0,
     pin_memory: bool = False,
     original_size: bool = False,
+    prefer_validation_good: bool = False,
 ) -> Tuple[DataLoader, Optional[DataLoader]]:
     """
     Anomaly Detection 데이터 로더 생성
@@ -1268,23 +1269,28 @@ def create_anomaly_loaders(
         flip_prob=flip_prob,
     )
 
-    # 학습/검증 분할
-    total = len(full_dataset)
-    if total < 2 or not 0 < val_split < 1:
-        raise ValueError("정상 검증 분할에는 이미지 2장 이상과 0~1 사이 검증 비율 필요")
-    val_size = max(1, min(total - 1, int(total * val_split)))
-    train_size = total - val_size
-    train_dataset, val_subset = torch.utils.data.random_split(
-        full_dataset, [train_size, val_size],
-        generator=torch.Generator().manual_seed(seed),
-    )
-    # 반환값은 재구성 타겟 쌍을 유지하되 검증 증강만 제거한다.
-    val_base = AnomalyDataset(good_dir, input_size=input_size,
-                              in_channels=in_channels, is_train=True,
-                              flip_prob=0.0)
-    val_dataset = torch.utils.data.Subset(val_base, val_subset.indices)
+    # Use only held-out normal samples for reconstruction calibration. Never read test/.
+    from pathlib import Path
+    validation_good = Path(data_root) / "val" / "good"
+    separate = prefer_validation_good and any(
+        p.is_file() and p.suffix.lower() in AnomalyDataset.SUPPORTED_EXT for p in validation_good.rglob("*"))
+    val_base = AnomalyDataset(str(validation_good) if separate else good_dir, input_size=input_size,
+                              in_channels=in_channels, is_train=True, flip_prob=0.0)
+    if separate:
+        train_dataset, val_dataset = full_dataset, val_base
+    else:
+        total = len(full_dataset)
+        if total < 2 or not 0 < val_split < 1:
+            raise ValueError("정상 검증 분할에는 이미지 2장 이상과 0~1 사이 검증 비율 필요")
+        val_size = max(1, min(total - 1, int(total * val_split)))
+        train_dataset, val_subset = torch.utils.data.random_split(
+            full_dataset, [total - val_size, val_size], generator=torch.Generator().manual_seed(seed))
+        # Reuse the selected paths, independent of directory iteration order.
+        val_base.samples = full_dataset.samples
+        val_base.labels = full_dataset.labels
+        val_dataset = torch.utils.data.Subset(val_base, val_subset.indices)
     if original_size:
-        size = native_image_size(full_dataset.samples)
+        size = native_image_size(full_dataset.samples + (val_base.samples if separate else []))
         full_dataset.original_size = val_base.original_size = size
         train_dataset.original_size = val_dataset.original_size = size
 

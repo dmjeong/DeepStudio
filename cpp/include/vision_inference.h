@@ -109,6 +109,7 @@ struct InferenceConfig
     int detection_max_detections = 300;
     bool detection_query_class_topk = false;
     float anomaly_threshold = 0.0f;
+    bool reconstruction_mse = false;  ///< Schema 9: compare reconstructed pixels to the unnormalized input.
     std::string input_value_range = "uint8_0_255"; ///< uint8 or full-range uint8/uint16 input contract
 
     // ── 패치 학습 분할 모델 (preprocessing.whole_image): 판정 영역 전체를 한 번에 넣는다 ──

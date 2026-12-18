@@ -1291,22 +1291,9 @@ class InferenceWidget(QWidget, InferenceOperations):
 
     def _validation_images(self):
         """프로젝트 검증(val) 이미지 경로 (하위 폴더 포함, 이름순)."""
-        data = getattr(self.project, "data", None)
-        if data is None or not getattr(data, "root", ""):
-            return []
-        folder = getattr(data, "val_dir", "") or (
-            os.path.join(data.root, "images", "val") if self.project.task in ("segment", "detect", "obb")
-            else os.path.join(data.root, "val"))
-        # 기존 이상 탐지 프로젝트의 val은 정상 학습 폴더의 별칭일 수 있다 → 그때는 평가(test) 폴더
-        train = getattr(data, "train_dir", "")
-        if (self.project.task == "anomaly" and train and os.path.isdir(folder)
-                and os.path.realpath(folder) == os.path.realpath(train)):
-            folder = getattr(data, "test_dir", "") or os.path.join(data.root, "test")
-        exts = ('.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff')
-        found = []
-        for root, _dirs, files in os.walk(folder):
-            found.extend(os.path.join(root, name) for name in files if name.lower().endswith(exts))
-        return sorted(found)
+        from core.inference_review import validation_images
+
+        return validation_images(self.project)
 
     def _evaluate_validation(self):
         """검증 이미지를 배치로 고르고, 모델이 로드돼 있으면 바로 추론한다."""

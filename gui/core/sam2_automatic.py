@@ -23,6 +23,10 @@ DEFAULT_SETTINGS = {"grid": 16, "min_score": 0.5, "max_area_percent": 10.0}
 BACKGROUND_COVER_LOGIT = 1.0  # sigmoid(1) ≈ 0.73: 3.0이면 같은 결과에 디코딩 65번, 1.0이면 7번 (실측)
 
 
+def mask_class_names(foreground=None):
+    return ["background", foreground if isinstance(foreground, str) and foreground.strip() else "결함"]
+
+
 def settings_of(settings=None) -> dict:
     merged = dict(DEFAULT_SETTINGS)
     merged.update({key: value for key, value in (settings or {}).items() if value is not None})

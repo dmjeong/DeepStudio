@@ -14,14 +14,18 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import shutil
 
 import cv2
 import numpy as np
 
-from .workspace import _atomic_json, write_png
+from core.annotation_journal import project_edit_lock, recover_pending
+
+from .workspace import _atomic_json
 
 def load_batch(folder):
     folder = Path(folder)
@@ -41,9 +45,13 @@ def set_status(folder, item_ids, status):
 
 def published_in(item, project):
     """이 프로젝트에 이미 추가한 항목인가 (다른 프로젝트에 추가한 것은 상관없음)."""
-    target = str(Path(project.project_dir).resolve())
-    records = item.get("published_all") or ([item["published"]] if item.get("published") else [])
-    return any(str(Path(r["project"]).resolve()) == target for r in records)
+    target = os.path.normcase(str(Path(project.project_dir).resolve()))
+    records = _publications(item)
+    return any(os.path.normcase(str(Path(r["project"]).resolve())) == target for r in records)
+
+
+def _publications(item):
+    return item.get("published_all") or ([item["published"]] if item.get("published") else [])
 
 
 def _read_label(path):
@@ -96,23 +104,23 @@ def plan(folder, project, item_ids):
 
 
 def publish(folder, project, item_ids, *, split="train"):
-    """선택 항목을 프로젝트 데이터에 추가하고 추가한 파일 경로 목록을 돌려준다."""
+    """Publish a complete selection without replacing files or crossing dataset splits."""
     if split not in ("train", "val"):
         raise ValueError("추가할 구분은 train 또는 val")
-    folder = Path(folder)
-    batch, actions = plan(folder, project, item_ids)
-    root = Path(project.data.root)
-    task = project.task
-    names = list(project.data.class_names or [])
-    index = {name: i for i, name in enumerate(names)}
-    classes = batch["classes"]
-    written = []
+    with project_edit_lock(project):
+        recover_pending(project)
+        return _publish(Path(folder), project, item_ids, split)
 
-    def target_name(item):
-        return f"dg_{batch['id']}_{item['id']}.png"
+
+def _publish(folder, project, item_ids, split):
+    batch, actions = plan(folder, project, item_ids)
+    root = Path(project.data.root).resolve()
+    task = project.task
+    index = {name: i for i, name in enumerate(project.data.class_names or [])}
+    classes = batch["classes"]
 
     def destinations(item, target):
-        name = target_name(item)
+        name = f"dg_{batch['id']}_{item['id']}.png"
         if task == "segment":
             return [root / "images" / split / name, root / "masks" / split / name]
         if task in ("detect", "obb"):
@@ -121,66 +129,67 @@ def publish(folder, project, item_ids, *, split="train"):
             return [root / split / target / name]
         return [root / ("test/defect" if target == "defect" else "train/good") / name]
 
-    # 쓰기 전에 전부 확인: 중간에 기존 파일을 만나 일부만 쓰고 멈추면, 기록(batch.json)이 안 남아
-    # 다시 추가할 때마다 앞 항목에서 계속 실패했다 → 하나라도 있으면 아무것도 쓰지 않는다
-    existing = [str(path) for item, target in actions for path in destinations(item, target) if path.exists()]
+    plans = [(item, destinations(item, target)) for item, target in actions]
+    written = [path for _item, paths in plans for path in paths]
+    if len(set(written)) != len(written) or any(not path.resolve().is_relative_to(root) for path in written):
+        raise ValueError("프로젝트 게시 경로가 올바르지 않습니다")
+    existing = [str(path) for path in written if os.path.lexists(path)]
     if existing:
         raise FileExistsError("이미 있는 파일 (아무것도 추가하지 않음): " + ", ".join(existing[:5]) +
                               (f" 외 {len(existing) - 5}개" if len(existing) > 5 else ""))
 
-    def unique(path):
-        if path.exists():
-            raise FileExistsError(f"이미 있는 파일: {path}")
+    def batch_file(value):
+        path = (folder / value).resolve(strict=True)
+        if not path.is_relative_to(folder.resolve()) or not path.is_file():
+            raise ValueError("묶음 파일 경로가 올바르지 않습니다")
         return path
 
-    for item, target in actions:
-        image_src = folder / item["image"]
-        label = _read_label(folder / item["mask"])
-        name = target_name(item)
-        if task == "segment":
-            mapped = np.zeros_like(label)
-            for value in np.unique(label):
-                if value in (0, 255):
-                    continue
-                mapped[label == value] = index[classes[int(value) - 1]]
-            image_dst = unique(root / "images" / split / name)
-            mask_dst = unique(root / "masks" / split / name)
-            image_dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(image_src, image_dst)
-            write_png(mask_dst, mapped)
-            written += [image_dst, mask_dst]
-        elif task in ("detect", "obb"):
-            h, w = label.shape
-            lines = []
-            for d in item["defects"]:
-                x, y, bw, bh = d["bbox"]
-                cls = index[d["class_name"]]
-                if task == "detect":
-                    lines.append(f"{cls} {(x + bw / 2) / w:.6f} {(y + bh / 2) / h:.6f} {bw / w:.6f} {bh / h:.6f}")
-                else:
-                    corners = [(x, y), (x + bw, y), (x + bw, y + bh), (x, y + bh)]
-                    lines.append(f"{cls} " + " ".join(f"{px / w:.6f} {py / h:.6f}" for px, py in corners))
-            image_dst = unique(root / "images" / split / name)
-            label_dst = unique((root / "labels" / split / name).with_suffix(".txt"))
-            image_dst.parent.mkdir(parents=True, exist_ok=True)
-            label_dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(image_src, image_dst)
-            label_dst.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-            written += [image_dst, label_dst]
-        elif task == "classify":
-            image_dst = unique(root / split / target / name)
-            image_dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(image_src, image_dst)
-            written.append(image_dst)
-        else:  # anomaly
-            image_dst = unique(root / ("test/defect" if target == "defect" else "train/good") / name)
-            image_dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(image_src, image_dst)
-            written.append(image_dst)
-    for item, _target in actions:
-        record = {"project": str(project.project_dir), "task": task, "split": split}
-        item["status"] = "approved"
-        item["published"] = record                                     # 마지막 추가 (화면 표시용)
-        item["published_all"] = [*(item.get("published_all") or []), record]
-    _atomic_json(folder / "batch.json", batch)
+    def create(rollback, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        stream = path.open("xb")
+        rollback.callback(path.unlink, missing_ok=True)
+        return stream
+
+    # If decoding, staging or publishing any later item fails, remove only
+    # files that this action created. Exclusive creation keeps a late conflict safe.
+    with ExitStack() as rollback:
+        for item, (image_dst, *target_paths) in plans:
+            image_src = batch_file(item["image"])
+            with image_src.open("rb") as source, create(rollback, image_dst) as output:
+                shutil.copyfileobj(source, output)
+            if target_paths:
+                label = _read_label(batch_file(item["mask"]))
+                with create(rollback, target_paths[0]) as output:
+                    output.write(_annotation(task, label, item["defects"], classes, index))
+            record = {"project": str(project.project_dir), "task": task, "split": split}
+            item["status"] = "approved"
+            item["published_all"] = [*_publications(item), record]
+            item["published"] = record
+        _atomic_json(folder / "batch.json", batch)
+        rollback.pop_all()
     return written
+
+
+def _annotation(task, label, defects, classes, index):
+    if task == "segment":
+        mapped = np.zeros_like(label)
+        mapped[label == 255] = 255
+        for value in np.unique(label):
+            if value not in (0, 255):
+                mapped[label == value] = index[classes[int(value) - 1]]
+        success, png = cv2.imencode(".png", mapped)
+        if not success:
+            raise ValueError("정답 마스크를 PNG로 변환하지 못했습니다")
+        return png.tobytes()
+
+    h, w = label.shape
+    lines = []
+    for defect in defects:
+        x, y, bw, bh = defect["bbox"]
+        cls = index[defect["class_name"]]
+        if task == "detect":
+            lines.append(f"{cls} {(x + bw / 2) / w:.6f} {(y + bh / 2) / h:.6f} {bw / w:.6f} {bh / h:.6f}")
+        else:
+            corners = [(x, y), (x + bw, y), (x + bw, y + bh), (x, y + bh)]
+            lines.append(f"{cls} " + " ".join(f"{px / w:.6f} {py / h:.6f}" for px, py in corners))
+    return ("\n".join(lines) + ("\n" if lines else "")).encode("utf-8")

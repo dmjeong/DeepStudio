@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import cv2
 import numpy as np
+from PIL import Image
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,6 +102,91 @@ def test_import_project_of_any_task(tmp_path, task):
         assert added == 2 and sorted(ws.image_classes) == ["ng", "ok"]
     else:
         assert added == 2 and sorted(ws.image_classes) == ["defect", "good"]
+
+
+def test_import_nested_masks_preserves_class_indices_and_ignore_pixels(tmp_path):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot", "crack"])
+    root = Path(project.data.root)
+    workspace = Workspace.for_project(project)
+    workspace.set_classes(["crack", "spot"])  # Class IDs differ between the two workspaces.
+    expected = {}
+    for i, extension in enumerate(("tif", "TIFF", "bmp", "png")):
+        relative = Path(f"lot-{i}") / "same.name.png"
+        path = root / "images/val" / relative
+        mask_path = root / "masks/val" / relative.with_suffix("." + extension)
+        path.parent.mkdir()
+        mask_path.parent.mkdir()
+        Image.new("L", (12, 8), 120).save(path)
+        pixels = np.zeros((8, 12), np.uint8)
+        pixels[1 + i, :3] = [1, 2, 255]
+        mask = Image.fromarray(pixels.astype(np.uint16) if i == 0 else pixels)
+        if extension == "png":
+            mask.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0] + [0] * (768 - 9))
+        mask.save(mask_path)
+        pixels[1 + i, :3] = [2, 1, 255]
+        expected[str(path.resolve())] = pixels
+
+    assert workspace.import_project(project) == 4
+    assert workspace.summary()["labeled"] == 4
+    for entry in workspace.images:
+        assert entry["split"] == "val"
+        np.testing.assert_array_equal(workspace.read_label(entry), expected[entry["path"]])
+
+
+@pytest.mark.parametrize(("fault", "message"), [
+    ("duplicate", "이름 중복"), ("size", "크기 불일치"), ("class", "클래스 범위"),
+    ("orphan", "대응하는 이미지 누락"), ("polygon", "폴리곤 라벨만"),
+])
+def test_invalid_project_masks_cannot_be_imported_as_background(tmp_path, fault, message):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot"])
+    root = Path(project.data.root)
+    Image.new("L", (12, 8)).save(root / "images/train/a.png")
+    mask = root / "masks/train/a.tiff"
+    if fault == "polygon":
+        (root / "labels/train/a.txt").write_text("1 0 0 1 0 1 1\n")
+    else:
+        if fault == "duplicate":
+            Image.new("L", (12, 8), 1).save(mask.with_suffix(".png"))
+        if fault == "orphan":
+            mask = mask.with_stem("old")
+        Image.new("L", (6, 8) if fault == "size" else (12, 8), 2 if fault == "class" else 1).save(mask)
+    workspace = Workspace.for_project(project)
+    with pytest.raises(ValueError, match=message):
+        workspace.import_project(project)
+    assert not Workspace.for_project(project).images
+
+
+def test_failed_mask_import_can_be_retried_without_overwriting_existing_labels(tmp_path):
+    from core.project import ProjectManager
+    from gen.diffgen.workspace import Workspace
+
+    project = ProjectManager.create_new("p", "segment", str(tmp_path / "p"), ["spot", "crack"])
+    root = Path(project.data.root)
+    workspace = Workspace.for_project(project)
+    Image.new("L", (12, 8)).save(root / "images/train/old.png")
+    Image.new("L", (12, 8), 1).save(root / "masks/train/old.png")
+    assert workspace.import_project(project) == 1
+    original = workspace.label_path(workspace.images[0])
+    before = original.read_bytes()
+    for split, index in (("train", 2), ("val", 3)):
+        Image.new("L", (12, 8)).save(root / f"images/{split}/new.png")
+        Image.new("L", (12, 8), index).save(root / f"masks/{split}/new.tiff")
+    with pytest.raises(ValueError, match="클래스 범위"):
+        workspace.import_project(project)
+    assert list(original.parent.iterdir()) == [original] and original.read_bytes() == before
+    assert workspace.classes == ["spot"] and workspace.images == Workspace.for_project(project).images
+    Image.new("L", (12, 8), 2).save(root / "masks/val/new.tiff")
+    assert workspace.import_project(project) == 2
+    assert workspace.summary()["labeled"] == 3
+    original.unlink()
+    with pytest.raises(ValueError, match="등록된 라벨 파일"):
+        workspace.read_label(workspace.images[0], (8, 12))
 
 
 # ── 샘플러 ─────────────────────────────────────────────────
@@ -263,28 +349,83 @@ def test_worker_operations_run_training_and_generation(trained, tmp_path, monkey
 
 
 # ── 화면 ───────────────────────────────────────────────────
-def test_data_gen_page_opens_the_new_studio_first(tmp_path):
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-    QApplication.instance() or QApplication([])
+def test_native_bridge_runs_data_gen_from_import_through_publish(tmp_path):
+    import base64
     from core.project import ProjectManager
-    from widgets.defect_gen_widget import DefectGenWidget
-    project = ProjectManager.create_new("ui", "detect", str(tmp_path / "ui"), ["scratch"])
-    page = DefectGenWidget()
-    page.set_project(project)
-    assert page.tabs.currentWidget() is page.studio and page.tabs.tabText(0) == "Data Gen"
-    studio = page.studio
-    assert studio.isEnabled() and [studio.tabs.tabText(i) for i in range(4)] == ["① 데이터", "② 학습", "③ 생성", "④ 결과"]
-    _images(tmp_path / "imgs", count=2)
-    studio.ws.add_folder(tmp_path / "imgs")
-    studio.class_edit.setText("미세크랙")
-    studio.add_class()
-    assert studio.table.rowCount() == 2 and "1 미세크랙" in studio.class_list.text()
-    studio.mode_combo.setCurrentIndex(1)                       # 유사 이미지 → 불량 전용 칸 비활성
-    assert not studio.per_image_spin.isEnabled() and studio.strength_spin.isEnabled()
-    studio._guard(studio.start_generation)                     # 모델이 없으면 안내만
-    assert "생성 모델이 없습니다" in studio.message.text()
-    page.deleteLater()
+    from dataset.loaders import SegmentationDataset
+    from tests.test_studio_bridge import connection, wait_for_job
+
+    project = ProjectManager.create_new("ui", "segment", str(tmp_path / "ui"), ["background", "spot", "crack"])
+    project_path = ProjectManager.save(project)
+    base = tmp_path / "source" / "images" / "train"
+    masks = _images(base, count=2)
+    source_masks = tmp_path / "source" / "masks" / "train"
+    source_masks.mkdir(parents=True)
+    for i, mask in enumerate(masks):
+        mask[0, 0] = 255
+        Image.fromarray(mask).save(source_masks / f"{i}.tiff")
+    target = np.zeros_like(masks[0])
+    target[9:14, 8:14] = 1
+
+    with connection(tmp_path / "bridge") as call:
+        assert "diffgen_page" in call("hello")["commands"]
+
+        def state(action, **fields):
+            return call("diffgen_page", {"project_path": project_path, "action": action, **fields})
+
+        def job(kind, **fields):
+            launched = call("start", {"project_path": project_path, "kind": kind, **fields})
+            result, _ = wait_for_job(call, launched["id"])
+            assert result["job"]["status"] == "completed", result
+            return result["job"]["output"]
+
+        def manage(operation, **fields):
+            return job("gen_studio_manage", operation=operation, **fields)
+
+        job("dataset_edit", edit={"action": "import", "paths": [str(p) for p in sorted(base.glob("*.png"))],
+                                  "target_split": "train"})
+        # Edit one TIFF in the WPF mask editor. The other must work without a PNG conversion.
+        request = {"project_path": project_path, "split": "train", "path": str(Path(project.data.train_dir) / "1.png")}
+        opened = call("mask_open", request)
+        assert opened["indices_b64"] == base64.b64encode(masks[1].tobytes()).decode("ascii")
+        masks[1][2:5, 3:6] = 2
+        edited = base64.b64encode(masks[1].tobytes()).decode("ascii")
+        saved = call("mask_save", {**request, "revision": opened["revision"], "indices_b64": edited})
+        assert Path(saved["mask_path"]).suffix == ".png" and not Path(opened["mask_path"]).exists()
+        assert call("mask_open", request)["indices_b64"] == edited
+        training = SegmentationDataset(project.data.train_dir, str(Path(project.data.root) / "masks/train"),
+                                       input_size=masks[0].shape, is_train=False, num_classes=3)
+        assert [Path(mask).suffix for _, mask in training.pairs] == [".tiff", ".png"]
+        for i, expected in enumerate(masks):
+            np.testing.assert_array_equal(training[i][1].numpy(), expected)
+
+        assert manage("add_class", name="spot")["id"] == 1
+        assert manage("add_class", name="crack")["id"] == 2
+        assert manage("import")["count"] == 2
+        entry, other = state("state")["images"]
+        encoded = base64.b64encode(masks[0].tobytes()).decode("ascii")
+        assert state("label", image_id=entry["id"])["indices_b64"] == encoded
+        assert state("label", image_id=other["id"])["indices_b64"] == edited
+        masks[0][25:28, 1:4] = 2
+        encoded = base64.b64encode(masks[0].tobytes()).decode("ascii")
+        manage("save_label", image_id=entry["id"], indices_b64=encoded)
+        assert state("label", image_id=entry["id"])["indices_b64"] == encoded
+        trained = job("gen_studio_train", run="ui_run", settings=TINY, threads=1)
+        assert Path(trained["best"]).is_file() and "best" in state("state")["runs"]["ui_run"]
+        generated = job("gen_studio_generate", run="ui_run", threads=1, request={
+            "mode": "defect", "steps": 2, "device": "cpu", "label_mode": "requested",
+            "drawn": {"base": entry["path"],
+                      "indices_b64": base64.b64encode(target.tobytes()).decode("ascii")},
+        })
+        batch = Path(generated["batch"]).name
+        [sample] = state("batch", batch=batch)["items"]
+        mask = cv2.imread(sample["mask"], cv2.IMREAD_UNCHANGED)
+        assert np.array_equal(mask[masks[0] > 0], masks[0][masks[0] > 0])
+        assert np.all(mask[target > 0] == 1)
+        manage("review", batch=batch, ids=[sample["id"]], status="approved")
+        written = manage("publish", batch=batch, ids=[sample["id"]], split="val")["paths"]
+        assert len(written) == 2 and all(Path(path).is_file() for path in written)
+        np.testing.assert_array_equal(cv2.imread(written[1], cv2.IMREAD_UNCHANGED), mask)
 
 
 # ── 결과를 직접 보고 찾은 문제의 회귀 테스트 ───────────────────
@@ -359,7 +500,7 @@ def test_defect_generation_keeps_labels_already_on_the_base_image(trained):
     assert not (new & near).any()                                       # 기존 불량과 겹치거나 붙지 않음
 
 
-def test_drawn_region_next_to_an_existing_defect_does_not_repaint_it(trained):
+def test_drawn_region_overlapping_an_existing_defect_does_not_repaint_it(trained):
     """직접 그린 영역의 넓힌 테두리가 기존 불량에 닿아도 그 픽셀은 그대로 (불량은 지워지고 라벨만 남는 일 없음)."""
     from gen.diffgen.generate import Generator
     ws, best = trained
@@ -369,10 +510,41 @@ def test_drawn_region_next_to_an_existing_defect_does_not_repaint_it(trained):
     source = ws.read_label(entry)
     ys, xs = np.nonzero(source == 1)
     request = np.zeros_like(source)
-    request[ys.min():ys.max() + 1, xs.max() + 2:xs.max() + 6] = 1       # 기존 spot 바로 오른쪽 (테두리가 겹침)
+    request[ys.min():ys.max() + 1, xs.max() - 2:xs.max() + 6] = 1       # 기존 불량 영역과 겹치게 그리기
     result, label = gen.defects(image, [(request, "crack")], steps=2, seed=1, label=source)
-    keep = (source > 0) & (request == 0)
+    keep = source > 0
+    assert (keep & (request > 0)).any() and (label == 2).sum() > (source == 2).sum()
     assert np.array_equal(result[keep], image[keep]) and np.array_equal(label[keep], source[keep])
+
+
+def test_grayscale_generator_preserves_color_and_new_class_labels(trained):
+    from gen.diffgen.generate import run_generation
+    from gen.diffgen.publish import load_batch
+    from gen.diffgen.workspace import Workspace, write_png
+
+    ws, best = trained
+    separate = Workspace(ws.root / "mixed")
+    separate.set_classes([*ws.classes, "later"])
+    existing = np.zeros((48, 72), np.uint8)
+    existing[8:20, 8:20] = 3
+    base = np.full((48, 72, 3), (0, 127, 255), np.uint8)
+    write_png(separate.root / "base.png", base)
+    separate.add_images([separate.root / "base.png"])
+    entry = separate.images[0]
+    separate.save_label(entry["id"], existing)
+    drawn = np.zeros((48, 72), np.uint8)
+    drawn[31:40, 52:62] = 1
+    mask = separate.root / "request.png"
+    write_png(mask, drawn)
+    out = run_generation(separate, best, {"mode": "defect", "steps": 2, "label_mode": "requested",
+        "regions": [{"base": entry["path"], "mask": str(mask), "class": "spot"}]}, log=lambda _: None)
+    folder = Path(out["batch"])
+    [sample] = load_batch(folder)["items"]
+    generated = cv2.imread(str(folder / sample["image"]), cv2.IMREAD_UNCHANGED)
+    saved = cv2.imread(str(folder / sample["mask"]), cv2.IMREAD_UNCHANGED)
+    assert np.array_equal(generated[:25], base[:25])
+    assert np.array_equal(saved[existing == 3], existing[existing == 3])
+    assert {item["class_name"] for item in sample["defects"]} == {"spot", "later"}
 
 
 def test_refine_label_keeps_a_defect_that_fills_most_of_the_region():
@@ -418,6 +590,37 @@ def test_publish_writes_nothing_when_any_destination_exists(trained, tmp_path):
     assert len(publish(folder, det, ids)) == 4                          # 막던 파일을 치우면 정상 추가
 
 
+def test_publish_rolls_back_a_write_failure_after_creating_the_first_item(tmp_path, monkeypatch):
+    import importlib
+    from core.project import ProjectManager
+    from gen.diffgen.generate import save_batch
+
+    publishing = importlib.import_module("gen.diffgen.publish")
+    label = np.zeros((30, 30), np.uint8)
+    label[10:16, 12:18] = 1
+    item = {"image": np.ones_like(label), "label": label, "mode": "defect"}
+    folder = save_batch(tmp_path, {"classes": ["spot"], "image_classes": []}, [item, item])
+    ids = [item["id"] for item in publishing.load_batch(folder)["items"]]
+    project = ProjectManager.create_new("rollback", "segment", str(tmp_path / "rollback"), ["background", "spot"])
+    dataset = Path(project.data.root)
+    real_annotate = publishing._annotation
+    attempts = []
+
+    def fail_late(*args):
+        attempts.append(True)
+        if len(attempts) == 2:
+            raise OSError("simulated disk write failure")
+        return real_annotate(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(publishing, "_annotation", fail_late)
+        with pytest.raises(OSError, match="simulated disk write failure"):
+            publishing.publish(folder, project, ids)
+    assert not list(dataset.glob("*/train/*.png"))
+    assert not any("published" in row for row in publishing.load_batch(folder)["items"])
+    assert len(publishing.publish(folder, project, ids)) == 4
+
+
 def test_reimport_keeps_labels_edited_in_data_gen(tmp_path):
     """프로젝트를 다시 가져와도 Data Gen에서 고친 라벨은 덮어쓰지 않고, 깨진 이미지는 건너뛴다."""
     from core.project import ProjectManager
@@ -430,7 +633,8 @@ def test_reimport_keeps_labels_edited_in_data_gen(tmp_path):
         cv2.imwrite(str(root / "masks" / "train" / f"{i}.png"), (mask == 1).astype(np.uint8))
     (root / "images" / "train" / "broken.png").write_bytes(b"not an image")
     ws = Workspace(tmp_path / "ws")
-    assert ws.import_project(project, splits=("train",)) == 3
+    assert ws.import_project(project, splits=("train",)) == 2
+    assert all(Path(entry["path"]).name != "broken.png" for entry in ws.images)
     first = next(e for e in ws.images if e["path"].endswith("0.png"))
     edited = np.zeros((48, 72), np.uint8)
     edited[5:9, 5:9] = 1

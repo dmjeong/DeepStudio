@@ -1,8 +1,4 @@
-"""Fetch every basic-model pretrained checkpoint during the Windows build.
-
-This command is intentionally a build-time operation.  Each verified file is
-published in the manifest immediately; the GUI never calls these download APIs.
-"""
+"""Fetch selected basic-model checkpoints for a build or a private app cache."""
 
 from __future__ import annotations
 
@@ -14,37 +10,19 @@ if __name__ == "__main__" and not __package__:
     _sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 
 import argparse
-import json
-import os
 from pathlib import Path
 import sys
-import tempfile
 
-from models.builtin_assets import (ASSET_FILES, PINNED_SHA256, SOURCE_URLS, SOURCE_MIRRORS, SEGMENTATION_ASSET_IDS, _manifest, builtin_asset_root,
-                            file_sha256, official_torchvision_url, verify_local_asset)
+from models.builtin_assets import (
+    ASSET_FILES, PINNED_SHA256, SOURCE_URLS, SOURCE_MIRRORS, SEGMENTATION_ASSET_IDS,
+    _manifest, _write_manifest, builtin_asset_root, file_sha256, official_torchvision_url, verify_local_asset,
+)
 from models.model_download import cached_imagenet_weights, enable_requests_native_ca
 from models.sam2_assets import download_sam2_pretrained
 
 
-def _write_manifest(root: Path, files: dict) -> None:
-    """Publish each completed entry atomically; an interrupted write keeps the old JSON."""
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root,
-                                         prefix=".manifest-", suffix=".tmp", delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump({"schema_version": 1, "files": files}, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, root / "manifest.json")
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
 def _download_upstream(model_id: str, destination: Path) -> None:
-    """Use the pinned LibreYOLO public downloader once, at build time."""
+    """Use the pinned LibreYOLO package's public downloader."""
     from models.upstream_models import get_upstream_spec
     # LibreYOLO uses requests internally. Apply the Windows native CA store
     # before importing it so corporate TLS inspection certificates installed

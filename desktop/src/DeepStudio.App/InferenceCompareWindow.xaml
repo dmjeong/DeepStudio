@@ -1,0 +1,64 @@
+<Window x:Class="DeepStudio.App.InferenceCompareWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeepStudio · 추론 기록 비교" Width="1090" Height="685" MinWidth="800" MinHeight="525"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="270" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Panel}" Margin="0,0,10,0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="비교할 보관 기록" Style="{StaticResource Heading}" />
+                    <TextBlock Text="같은 원본·순서·판정 영역을 사용한 기록을 2–8개 선택하세요."
+                               TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,8" />
+                </StackPanel>
+                <Button x:Name="CompareButton" DockPanel.Dock="Bottom" Content="선택 기록 비교" Click="Compare"
+                        Style="{StaticResource PrimaryButton}" IsEnabled="False" Margin="0,8,0,0"
+                        AutomationProperties.AutomationId="CompareSavedInference" />
+                <ListBox x:Name="SavedRuns" DisplayMemberPath="Label" SelectionMode="Extended" SelectionChanged="SelectionChanged"
+                         AutomationProperties.Name="비교할 추론 기록" />
+            </DockPanel>
+        </Border>
+        <Border Grid.Column="1" Style="{StaticResource Panel}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <TextBlock Text="비교 결과" Style="{StaticResource Heading}" />
+                    <TextBlock x:Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="InferenceComparisonSummary" />
+                    <TextBlock x:Name="Policy" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" Margin="0,5,0,8" />
+                </StackPanel>
+                <TextBlock x:Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="InferenceComparisonStatus" />
+                <TabControl>
+                    <TabItem Header="모델별 결과">
+                        <DataGrid x:Name="Models" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column"
+                                  RowBackground="White" AlternatingRowBackground="White" AutomationProperties.AutomationId="InferenceComparisonModels">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="모델" Binding="{Binding Model}" Width="145" />
+                                <DataGridTextColumn Header="실행 성공" Binding="{Binding Successful}" Width="80" />
+                                <DataGridTextColumn Header="품질 지표" Binding="{Binding Measures}" Width="195" />
+                                <DataGridTextColumn Header="모델 p50 ms" Binding="{Binding ModelMs}" Width="85" />
+                                <DataGridTextColumn Header="전체 p50 ms" Binding="{Binding TotalMs}" Width="85" />
+                                <DataGridTextColumn Header="평가 상태" Binding="{Binding Status}" Width="*" MinWidth="125" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                    <TabItem Header="클래스별 품질">
+                        <DataGrid x:Name="PerClass" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" RowBackground="White" AlternatingRowBackground="White">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="모델" Binding="{Binding Model}" Width="2*" />
+                                <DataGridTextColumn Header="클래스" Binding="{Binding Name}" Width="*" />
+                                <DataGridTextColumn Header="품질 지표" Binding="{Binding Measures}" Width="2*" />
+                                <DataGridTextColumn Header="정답" Binding="{Binding Support}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </TabItem>
+                </TabControl>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

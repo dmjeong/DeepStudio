@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import uuid
 
@@ -94,10 +95,12 @@ class JobManager:
         with exclusive_file(self.root / "compute.lock"):
             pass
 
-    def start(self, kind, payload):
+    def start(self, kind, payload, *, job_id=None):
         with self.lock:
             self.require_idle(kind, payload)
-            job_id = uuid.uuid4().hex
+            job_id = uuid.uuid4().hex if job_id is None else job_id
+            if not isinstance(job_id, str) or len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
+                raise ValueError("작업 ID 형식 오류")
             directory = self.root / job_id
             directory.mkdir(parents=True)
             import psutil
@@ -159,8 +162,11 @@ class JobManager:
                         else:
                             job["project_error"] = message
                 if job is not None and path.is_file():
-                    write_json(path, job)
                     self._jobs[job_id] = job
+                    try:
+                        write_json(path, job)
+                    except OSError as exc:
+                        self.warnings.append(f"작업 {job_id} 종료 상태를 디스크에 기록하지 못했습니다: {exc}")
                 else:
                     self._jobs.pop(job_id, None)
             finally:
@@ -169,7 +175,7 @@ class JobManager:
     def cancel(self, job_id):
         with self.lock:
             directory = self.directory(job_id)
-            job = read_json(directory / "job.json")
+            job = self._metadata(directory / "job.json")
             if job["status"] not in TERMINAL:
                 (directory / "cancel").touch()
                 job["status"] = "cancelling"
@@ -209,10 +215,15 @@ class JobManager:
         with self.lock:
             records = []
             for directory in self.root.glob("*"):
-                if not directory.is_dir() or len(directory.name) != 32:
+                if directory.is_symlink() or not directory.is_dir() or len(directory.name) != 32:
                     continue
-                size = sum(p.stat().st_size for p in directory.rglob("*") if p.is_file())
-                records.append({**self._jobs.get(directory.name, {"id": directory.name, "kind": "unknown",
+                size = 0
+                for path in directory.rglob("*"):
+                    with suppress(FileNotFoundError):
+                        if not path.is_symlink() and path.is_file():
+                            size += path.stat().st_size
+                record = self._safe_metadata(directory / "job.json")
+                records.append({**(record or {"id": directory.name, "kind": "unknown",
                     "status": "corrupt", "created_at": "", "project_path": None}), "bytes": size})
             return {"bytes": sum(j["bytes"] for j in records), "jobs": records, "warnings": self.warnings}
 
@@ -230,7 +241,7 @@ class JobManager:
                 self._jobs.pop(job_id, None)
             return {"deleted": len(job_ids)}
 
-    def export_archive(self, job_id):
+    def export_archive(self, job_id, *, destination=None):
         with self.lock:
             if job_id == self.active_id:
                 raise RuntimeError("작업 완료 후 내보내기 가능")
@@ -238,17 +249,26 @@ class JobManager:
             job = self._safe_metadata(directory / "job.json")
             if job is not None and job["status"] not in TERMINAL and self._owner_alive(directory, job):
                 raise RuntimeError("다른 앱의 작업 완료 후 내보내기 가능합니다")
-            target = directory / "history.zip"
-            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-                for path in directory.rglob("*"):
-                    if path.is_file() and path != target:
-                        archive.write(path, path.relative_to(directory))
+            cached = directory / "history.zip"
+            target = Path(destination) if destination else cached
+            if destination and target.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError("작업 저장소 밖의 ZIP 경로를 선택하세요.")
+            with TemporaryDirectory(prefix=".job-archive-", dir=target.parent) as staging:
+                candidate = Path(staging) / "backup.zip"
+                with zipfile.ZipFile(candidate, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for path in directory.rglob("*"):
+                        if path.is_file() and not path.is_symlink() and path != cached and path != candidate:
+                            archive.write(path, path.relative_to(directory))
+                os.replace(candidate, target)
             return target
 
     def _metadata(self, path):
         job = self._safe_metadata(path)
         if job is None:
             raise ValueError("손상된 작업 기록. 저장 공간 화면에서 내보내기 또는 정리 가능")
+        cached = self._jobs.get(job["id"])
+        if job["status"] not in TERMINAL and cached is not None and cached["status"] in TERMINAL:
+            return dict(cached)
         result = path.parent / "result.json"
         if job["status"] not in TERMINAL and not self._owner_alive(path.parent, job):
             try:
@@ -270,8 +290,9 @@ class JobManager:
         return job
 
     def read(self, job_id, offset=0):
-        directory = self.directory(job_id)
-        job = self._metadata(directory / "job.json")
+        with self.lock:
+            directory = self.directory(job_id)
+            job = self._metadata(directory / "job.json")
         events = []
         path = directory / "events.jsonl"
         if path.exists():

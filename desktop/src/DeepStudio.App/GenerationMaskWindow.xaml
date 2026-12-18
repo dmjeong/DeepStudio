@@ -1,0 +1,35 @@
+<Window x:Class="DeepStudio.App.GenerationMaskWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="생성 마스크 편집" Width="940" Height="680" MinHeight="500" MinWidth="650"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="14">
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <ComboBox x:Name="ClassBox" Width="175" DisplayMemberPath="Name" Margin="0,0,8,0" AutomationProperties.Name="마스크 클래스" />
+            <CheckBox x:Name="Erase" Content="지우개" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBlock Text="브러시 반경 (px)" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <Slider x:Name="Radius" Minimum="1" Maximum="100" Width="104" Value="6" TickFrequency="1"
+                    IsSnapToTickEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="브러시 반경" />
+            <TextBlock Width="32" Margin="6,0,0,0" VerticalAlignment="Center"
+                       Text="{Binding ElementName=Radius, Path=Value, StringFormat={}{0:0}}" />
+            <Button Content="되돌리기" Click="Undo" Margin="8,0,0,0"/>
+            <Button Content="다시 적용" Click="Redo" Margin="6,0,0,0"/>
+            <Button Content="축소" Click="ZoomOut" Margin="6,0,0,0"/>
+            <Button Content="확대" Click="ZoomIn" Margin="6,0,0,0"/>
+        </WrapPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="편집을 사용" Click="Accept" Style="{StaticResource PrimaryButton}" />
+            <Button Content="취소" IsCancel="True" Margin="7,0,0,0" />
+        </StackPanel>
+        <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                      Background="#E7ECF0" PreviewMouseWheel="Wheel" SizeChanged="ViewportChanged">
+            <Grid x:Name="Paint" HorizontalAlignment="Left" VerticalAlignment="Top"
+                  MouseLeftButtonDown="Down" MouseMove="Move" MouseLeftButtonUp="Up"
+                  LostMouseCapture="CaptureLost" Background="Transparent" ClipToBounds="True">
+                <Image x:Name="Picture" Stretch="Fill" IsHitTestVisible="False" />
+                <Image x:Name="Mask" Stretch="Fill" IsHitTestVisible="False"
+                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

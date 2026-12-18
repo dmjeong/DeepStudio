@@ -193,7 +193,7 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
                      sensitivity_dir=None, sensitivity_mask_dir=None, selection_threads=None):
     import onnx
     from onnxruntime.quantization import QuantFormat, QuantType, quantize_static
-    from export.quantize_onnx import _set_hw, deployment_images
+    from export.quantize_onnx import _set_hw, deployment_images, quantization_input
     from export.segmentation_mixed_precision import _session, segmentation_metrics
     from runtime.onnx_session import deployment_session_settings
     from export.ramp_blocks import HEAVY_OPS, BRIDGES, linear_chains, block_policies, inspect_cpu_block
@@ -267,7 +267,7 @@ def create_candidate(fp32_path, cfg, calibration_dir, workspace, test_paths, *, 
     progress(f"RAMP · {label_source} 기반 {sample_text} · 공통 보정 {quant['calibration_tiles']}타일")
 
     def quantize(dest, selected, bridges=()):
-        quantize_static(str(graph_path), str(dest), None, quant_format=QuantFormat.QDQ,
+        quantize_static(quantization_input(graph_path), str(dest), None, quant_format=QuantFormat.QDQ,
                         op_types_to_quantize=[*HEAVY_OPS, *BRIDGES] if bridges else list(HEAVY_OPS),
                         nodes_to_quantize=[*selected, *bridges],
                         activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,

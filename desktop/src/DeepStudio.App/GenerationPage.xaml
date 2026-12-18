@@ -1,0 +1,148 @@
+<UserControl x:Class="DeepStudio.App.GenerationPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="SamplePanel" TargetType="Border">
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Background" Value="#212744" />
+            <Setter Property="Padding" Value="4" />
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="0.42*" MinWidth="330" MaxWidth="406"/>
+            <ColumnDefinition Width="14"/>
+            <ColumnDefinition/>
+        </Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Panel}" Padding="14">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="불량 생성 설정" Style="{StaticResource Heading}"/>
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                    <Button DockPanel.Dock="Right" Content="중지" Click="Cancel" IsEnabled="{Binding CanCancel}" Width="68" Margin="8,0,0,0"/>
+                    <Button x:Name="GeneratePreview" Content="미리 생성" Click="Generate" Style="{StaticResource PrimaryButton}"
+                            IsEnabled="{Binding CanCopyProject}" MinHeight="38" AutomationProperties.AutomationId="GeneratePreview"/>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,4,0">
+                        <TextBlock Text="생성할 클래스에 체크하고 방법과 수량을 정하세요." Margin="0,0,0,9"
+                                   FontSize="13" Foreground="{StaticResource TextSecondary}"/>
+                        <DataGrid x:Name="Rules" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column"
+                                  MinHeight="100" MaxHeight="205" CanUserDeleteRows="False">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="사용" Width="44">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"
+                                                      IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="클래스" Binding="{Binding Name}" IsReadOnly="True" Width="*" MinWidth="66"/>
+                                <DataGridTemplateColumn Header="생성 방법" Width="1.3*" MinWidth="94">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox ItemsSource="{Binding Methods}" SelectedValuePath="Id" DisplayMemberPath="Name"
+                                                      SelectedValue="{Binding Method, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="수량" Binding="{Binding Count}" Width="48"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel x:Name="SourcePicker" Visibility="Collapsed">
+                            <TextBlock Text="정상 원본 클래스" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="SourceClass" IsEditable="False"/>
+                        </StackPanel>
+                        <Grid Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="크기 범위 (%)" Style="{StaticResource FieldLabel}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SizeMin" Text="2" ToolTip="최소 크기 %"/>
+                                    <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    <TextBox Grid.Column="2" x:Name="SizeMax" Text="8" ToolTip="최대 크기 %"/>
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="강도 범위 (%)" Style="{StaticResource FieldLabel}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <TextBox x:Name="StrengthMin" Text="20" ToolTip="최소 강도 %"/>
+                                    <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    <TextBox Grid.Column="2" x:Name="StrengthMax" Text="65" ToolTip="최대 강도 %"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="생성 시드" Style="{StaticResource FieldLabel}"/>
+                        <TextBox x:Name="Seed" Text="0"/>
+                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,18,0,12"/>
+                        <TextBlock Text="다른 생성 도구" Style="{StaticResource SectionTitle}"/>
+                        <UniformGrid Columns="2" IsEnabled="{Binding CanEdit}">
+                            <Button Content="정답 참조 합성" Click="OpenReference" Margin="0,0,4,6"/>
+                            <Button Content="학습형 불량 생성" Click="OpenLearned" Margin="4,0,0,6"/>
+                            <Button Content="확산 생성 스튜디오" Click="OpenDiffusion" Margin="0,0,4,0"/>
+                            <Button Content="규칙 기반 불량 생성" Click="OpenRuleGeneration" Margin="4,0,0,0"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+        <Border Grid.Column="2" Style="{StaticResource Panel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="1.5*"/>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="생성 결과 검토" Style="{StaticResource Heading}"/>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="원본" Margin="0,0,0,6"/>
+                        <Border Style="{StaticResource SamplePanel}"><Image x:Name="Original"/></Border>
+                    </DockPanel>
+                    <DockPanel Grid.Column="2">
+                        <TextBlock DockPanel.Dock="Top" Text="생성 영상" Margin="0,0,0,6"/>
+                        <Border Style="{StaticResource SamplePanel}"><Image x:Name="Preview"/></Border>
+                    </DockPanel>
+                    <DockPanel Grid.Column="4">
+                        <TextBlock DockPanel.Dock="Top" Text="변경 마스크" Margin="0,0,0,6"/>
+                        <Border Style="{StaticResource SamplePanel}"><Image x:Name="Mask" RenderOptions.BitmapScalingMode="NearestNeighbor"/></Border>
+                    </DockPanel>
+                    <Border Grid.ColumnSpan="5" Background="#F3F4FA" CornerRadius="6" Margin="0,26,0,0">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasItems, ElementName=Samples}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="‘미리 생성’을 누르면 원본과 생성 영상, 변경 마스크를 비교할 수 있습니다."
+                                   Foreground="{StaticResource TextSecondary}" TextAlignment="Center" VerticalAlignment="Center" Margin="16"/>
+                    </Border>
+                </Grid>
+                <DockPanel Grid.Row="2" Margin="0,16,0,8">
+                    <TextBlock Text="생성 기록" VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"/>
+                    <ComboBox x:Name="Batches" DisplayMemberPath="Name" SelectionChanged="LoadBatch"/>
+                </DockPanel>
+                <ListBox Grid.Row="3" x:Name="Samples" SelectionChanged="ShowSample" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox Content="{Binding Name}" IsChecked="{Binding Approved, Mode=TwoWay}" Click="SelectSample" Margin="6,5"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <DockPanel Grid.Row="4" Margin="0,10,0,0">
+                    <Button DockPanel.Dock="Right" Content="승인본을 새 프로젝트로 저장" Click="Publish" Style="{StaticResource SecondaryButton}"
+                            IsEnabled="{Binding CanEdit}" MinHeight="38"/>
+                    <TextBlock x:Name="Note" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Margin="0,0,8,0"
+                               TextTrimming="CharacterEllipsis" MaxHeight="52" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

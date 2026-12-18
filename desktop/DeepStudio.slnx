@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DeepStudio.App/DeepStudio.App.csproj" />
+    <Project Path="src/DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
+  </Folder>
+</Solution>

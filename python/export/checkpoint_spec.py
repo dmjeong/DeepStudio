@@ -228,7 +228,7 @@ def load_custom_model(checkpoint, spec=None):
         model = load_builtin_checkpoint(checkpoint)
     else:
         from models.model import CustomCSP
-        kwargs = {key: config[key] for key in ("backbone_channels", "csp_depth", "dropout") if key in config}
+        kwargs = {key: config[key] for key in ("backbone_channels", "csp_depth", "dropout", "vmamba_model_id") if key in config}
         if spec["task"] == "detect":
             # 구형 가중치를 새 좌표식으로 해석하지 않는다.
             kwargs["detection_box_encoding"] = config.get("detection_box_encoding", "legacy_raw")

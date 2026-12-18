@@ -1,0 +1,726 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace DeepStudio.App;
+
+public partial class ReviewPage : UserControl
+{
+    private sealed record Region(int Index, string Name);
+    private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
+    private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
+                              double? Milliseconds, BitmapImage? Thumbnail);
+
+    private Workspace? workspace;
+    private BitmapImage? originalImage, truthImage;
+    private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
+    private CenterCropManifest? authoredCrop;
+    private bool archived, populating, openedFromHistory;
+    private SegmentRules? overrides, savedRules;
+    private string[] segmentClasses = [];
+    private string selectedModel = "", resultModel = "";
+    private double? anomalyThreshold;
+    private bool normalizedScores;
+    private int sam2Grid = 16;
+    private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
+    private int offset, count, pageRevision, imageRevision;
+    private const int PerPage = 60;
+
+    public ReviewPage() => InitializeComponent();
+
+    // Keep both images in view. Move groups of commands, never the canvases, to a second row.
+    private void ReviewPaneResized(object sender, SizeChangedEventArgs e)
+    {
+        bool compact = e.NewSize.Width < 810;
+        foreach (var actions in new[] { ImageActions, FilterActions })
+        {
+            DockPanel.SetDock(actions, compact ? Dock.Bottom : Dock.Right);
+            actions.Margin = compact ? new Thickness(0, 5, 0, 0) : default;
+        }
+    }
+
+    internal void Attach(Workspace value) => workspace = value;
+
+    internal void Activate()
+    {
+        if (workspace is null)
+            return;
+        if (attachedProject != workspace.ProjectPath)
+            ResetProject();
+        else if (modelPath.Length == 0 && selectedModel != workspace.CheckpointPath)
+            SelectModel("");
+    }
+
+    internal void ResetProject()
+    {
+        attachedProject = workspace?.ProjectPath ?? "";
+        modelPath = keyPath = cropPath = "";
+        DisplayModel(workspace?.CheckpointPath ?? "");
+        authoredCrop = null;
+        Full.IsChecked = Cam.IsChecked = TruthToggle.IsChecked = false;
+        RefreshCropDescription();
+        RulesButton.Visibility = workspace?.DatasetTask is "anomaly" or "segment" ? Visibility.Visible : Visibility.Collapsed;
+        Sam2Button.Visibility = workspace?.IsSegmentationProject == true ? Visibility.Visible : Visibility.Collapsed;
+        sam2Grid = 16;
+        sam2MinScore = 0.5;
+        sam2MaxArea = 10;
+        ClearReview();
+    }
+
+    private void ClearReview()
+    {
+        runId = "";
+        archived = openedFromHistory = false;
+        overrides = savedRules = null;
+        segmentClasses = [];
+        resultModel = "";
+        anomalyThreshold = null;
+        normalizedScores = false;
+        ClearPage();
+        Note.Text = "";
+    }
+
+    private void ClearPage()
+    {
+        pageRevision++;
+        offset = count = 0;
+        PrevPageButton.IsEnabled = NextPageButton.IsEnabled = false;
+        ArchiveButton.IsEnabled = runId.Length > 0 && !archived;
+        EmptyMessage.Text = runId.Length == 0 ? "모델과 이미지를 선택해 추론하세요." : "결과를 불러오는 중입니다.";
+        populating = true;
+        try
+        {
+            Classes.ItemsSource = Decisions.ItemsSource = null;
+            Rows.ItemsSource = TileImages.ItemsSource = null;
+            Search.Text = "";
+            ClearImage();
+        }
+        finally { populating = false; }
+    }
+
+    private void ClearImage(bool keepRegions = false)
+    {
+        imageRevision++;
+        originalImage = truthImage = null;
+        RefreshSource();
+        Result.Source = null;
+        Metrics.Text = "";
+        if (!keepRegions)
+        {
+            Regions.ItemsSource = null;
+            Regions.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SelectModel(string path)
+    {
+        modelPath = path;
+        string next = path.Length > 0 ? path : workspace?.CheckpointPath ?? "";
+        if (selectedModel != next)
+            ClearReview();
+        DisplayModel(next);
+    }
+
+    private void DisplayModel(string path)
+    {
+        selectedModel = path;
+        bool checkpoint = Workspace.IsExportCheckpoint(path);
+        Device.IsEnabled = checkpoint;
+        Runtime.IsEnabled = !checkpoint;
+        if (checkpoint)
+            Runtime.SelectedValue = "auto";
+        Model.Text = path.Length == 0 ? "모델 선택" : Path.GetFileName(path);
+        Model.ToolTip = path.Length == 0 ? "모델 선택" : path;
+    }
+
+    private void UseCheckpoint(object sender, RoutedEventArgs e)
+    {
+        if (!File.Exists(workspace?.CheckpointPath))
+        {
+            Note.Text = "이 프로젝트에 저장된 Best 체크포인트가 없습니다.";
+            return;
+        }
+        SelectModel("");
+    }
+
+    private void ChooseModel(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "모델|*.pt;*.pth;*.onnx;*.json;*.dvsenc|모든 파일|*.*" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+            SelectModel(picker.FileName);
+    }
+
+    private void ChooseKey(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "암호 키 (*.key)|*.key" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            keyPath = picker.FileName;
+            Note.Text = "암호 키를 선택했습니다.";
+        }
+    }
+
+    private void SelectCrop(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Filter = "크롭 설정|*.json" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+        {
+            ApplyCrop(picker.FileName, null);
+        }
+    }
+
+    private void AuthorCrop(object sender, RoutedEventArgs e)
+    {
+        var dialog = new CenterCropWindow { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() == true)
+            ApplyCrop(dialog.SavedPath, dialog.SavedCrop);
+    }
+
+    private void ApplyCrop(string path, CenterCropManifest? crop)
+    {
+        cropPath = path;
+        authoredCrop = crop;
+        Full.IsChecked = false;
+        RefreshCropDescription();
+    }
+
+    private void UseModelCrop(object sender, RoutedEventArgs e) => ApplyCrop("", null);
+    private void CropModeChanged(object sender, RoutedEventArgs e) => RefreshCropDescription();
+
+    private void RefreshCropDescription()
+    {
+        CropDescription.Text = Full.IsChecked == true ? "판정 영역 · 원본 전체"
+            : authoredCrop is CenterCropManifest area ? $"판정 영역 · 중앙 {area.Width:N0}×{area.Height:N0} px · {Path.GetFileName(cropPath)}"
+            : cropPath.Length > 0 ? $"판정 영역 · {Path.GetFileName(cropPath)}" : "판정 영역 · 모델 설정";
+        CropDescription.ToolTip = cropPath.Length > 0 && Full.IsChecked != true ? cropPath : null;
+    }
+
+    private async void Start(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true)
+            await RunAsync(picker.FileNames);
+    }
+
+    private async void StartFolder(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFolderDialog { Title = "추론 이미지 폴더 선택" };
+        if (picker.ShowDialog(Window.GetWindow(this)) != true)
+            return;
+        try
+        {
+            var supported = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".bmp", ".jpg", ".jpeg", ".tif", ".tiff" };
+            var images = Directory.EnumerateFiles(picker.FolderName)
+                .Where(path => supported.Contains(Path.GetExtension(path))).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+            if (images.Length == 0)
+                throw new InvalidOperationException("선택한 폴더에 읽을 이미지가 없습니다.");
+            await RunAsync(images);
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void StartValidation(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || !workspace.CanEdit)
+            return;
+        try
+        {
+            string project = workspace.ProjectPath;
+            if (project.Length == 0)
+                throw new InvalidOperationException("프로젝트를 먼저 여세요.");
+            var result = await workspace.RequestAsync("inference_validation_images", new { project_path = project });
+            if (workspace.ProjectPath != project)
+                return;
+            var images = result.GetProperty("images").EnumerateArray().Select(item => item.GetString()!).ToArray();
+            if (images.Length == 0)
+                throw new InvalidOperationException("검증 데이터에 이미지가 없습니다.");
+            await RunAsync(images);
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    internal async Task RunAsync(string[] images)
+    {
+        if (workspace is null || !workspace.CanEdit)
+            return;
+        try
+        {
+            Activate();
+            if (attachedProject.Length == 0 || !File.Exists(selectedModel))
+                throw new InvalidOperationException("프로젝트와 사용할 모델을 선택하세요.");
+            if (!int.TryParse(Threads.Text, CultureInfo.InvariantCulture, out int threads) || threads is < 1 or > 512)
+                throw new ArgumentException("CPU 스레드 수는 1~512 사이입니다.");
+            bool encrypted = selectedModel.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase);
+            if (encrypted && !File.Exists(keyPath))
+                throw new InvalidOperationException("암호화 모델에 대응하는 키 파일을 선택하세요.");
+            var job = await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "infer", project_path = attachedProject, weights = selectedModel, images,
+                runtime = Runtime.SelectedValue, threads,
+                device = Workspace.IsExportCheckpoint(selectedModel) ? Device.SelectedValue : "cpu",
+                gradcam = Cam.IsChecked == true,
+                crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
+                key_path = encrypted ? keyPath : null, capture_masks = true,
+                segment_review = overrides is null || openedFromHistory
+                    ? (object)new { capture_masks = true }
+                    : new { min_area = overrides.Area, min_score = overrides.Score, per_class = overrides.Classes, capture_masks = true },
+                sam2 = new { grid = sam2Grid, min_score = sam2MinScore, max_area_percent = sam2MaxArea },
+            }, "이미지 추론 중");
+            if (openedFromHistory)
+                ClearReview();
+            archived = false;
+            runId = job.Id;
+            await ResetReviewAsync();
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void OpenRules(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null) return;
+        if (workspace.IsSegmentationProject)
+        {
+            if (savedRules is null || runId.Length == 0)
+            {
+                Note.Text = "먼저 분할 모델로 추론하세요. 결과에 기록된 클래스별로 기준을 조정할 수 있습니다.";
+                return;
+            }
+            var editor = CreateRulesEditor(workspace, overrides ?? savedRules);
+            if (editor.ShowDialog() == true)
+            {
+                overrides = editor.Selected;
+                await ResetReviewAsync();
+            }
+            return;
+        }
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        var threshold = Add(normalizedScores ? "이상검출 임계값 0~1 (비워두면 모델 설정)" : "이상검출 임계값 (비워두면 모델 설정)",
+                            anomalyThreshold?.ToString(CultureInfo.InvariantCulture) ?? "");
+        var notice = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
+        var ok = new Button { Content = "적용", IsDefault = true };
+        panel.Children.Add(notice);
+        panel.Children.Add(ok);
+        var dialog = new Window { Title = "판정 기준", Owner = Window.GetWindow(this), Content = panel, Width = 400,
+            SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        ok.Click += (_, _) =>
+        {
+            double parsed = 0;
+            if (threshold.Text.Length != 0 &&
+                (!double.TryParse(threshold.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) || !double.IsFinite(parsed)))
+            {
+                notice.Text = "이상검출 임계값을 숫자로 입력하세요.";
+                return;
+            }
+            if (normalizedScores && parsed is < 0 or > 1)
+            {
+                notice.Text = "정규화된 이상검출 임계값은 0~1로 입력하세요.";
+                return;
+            }
+            anomalyThreshold = threshold.Text.Length == 0 ? null : parsed;
+            dialog.DialogResult = true;
+        };
+        if (dialog.ShowDialog() == true && runId.Length > 0)
+            await ResetReviewAsync();
+
+        TextBox Add(string label, string value)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 0) });
+            var box = new TextBox { Text = value };
+            panel.Children.Add(box);
+            return box;
+        }
+    }
+
+    private SegmentRulesWindow CreateRulesEditor(Workspace active, SegmentRules current) =>
+        new(current, segmentClasses,
+            (rules, assumeNormal) => active.RequestAsync("inference_zero_alarm", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived,
+                segment_rules = rules, unlabeled_are_normal = assumeNormal,
+            }), !openedFromHistory && string.Equals(resultModel, selectedModel, StringComparison.OrdinalIgnoreCase)
+                  ? resultModel : null) { Owner = Window.GetWindow(this) };
+
+    private void OpenSam2Settings(object sender, RoutedEventArgs e)
+    {
+        var panel = new StackPanel { Margin = new Thickness(14) };
+        var grid = Add("격자 N×N (1–32)", sam2Grid);
+        var score = Add("최소 마스크 점수 (0–1)", sam2MinScore);
+        var area = Add("최대 후보 면적 (%)", sam2MaxArea);
+        var note = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
+        var apply = new Button { Content = "적용", IsDefault = true };
+        panel.Children.Add(note);
+        panel.Children.Add(apply);
+        var dialog = new Window { Title = "SAM2 체크포인트 자동 분할", Owner = Window.GetWindow(this), Content = panel,
+            Width = 390, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        apply.Click += (_, _) =>
+        {
+            if (!int.TryParse(grid.Text, CultureInfo.InvariantCulture, out var n) || n is < 1 or > 32 ||
+                !Parse(score, out var minimum) || minimum is < 0 or > 1 ||
+                !Parse(area, out var maximum) || maximum is <= 0 or > 100)
+            {
+                note.Text = "격자 1–32, 점수 0–1, 면적 0 초과 100 이하로 입력하세요.";
+                return;
+            }
+            sam2Grid = n;
+            sam2MinScore = minimum;
+            sam2MaxArea = maximum;
+            dialog.DialogResult = true;
+        };
+        dialog.ShowDialog();
+
+        TextBox Add(string label, double value)
+        {
+            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 0) });
+            var box = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture) };
+            panel.Children.Add(box);
+            return box;
+        }
+
+        static bool Parse(TextBox box, out double value) =>
+            double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+    }
+
+    internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
+    {
+        Activate();
+        SelectModel(model);
+        keyPath = key;
+        Runtime.SelectedValue = "onnxruntime";
+        await RunAsync(images);
+        if (VisibleResults != images.Length || !HasComparison || archived)
+            return false;
+        await ArchiveAsync();
+        return archived;
+    }
+
+    private async void Stop(object sender, RoutedEventArgs e)
+    {
+        if (workspace is not null) await workspace.CancelAsync();
+    }
+
+    private async void Archive(object sender, RoutedEventArgs e) => await ArchiveAsync();
+
+    internal async Task ArchiveAsync()
+    {
+        if (workspace is null || runId.Length == 0 || archived)
+            return;
+        try
+        {
+            await workspace.RunWorkspaceJobAsync(new
+            {
+                kind = "inference_archive", project_path = attachedProject, job_id = runId,
+            }, "추론 결과를 프로젝트에 보관 중");
+            archived = true;
+            ArchiveButton.IsEnabled = false;
+            Note.Text = "결과를 프로젝트에 보관했습니다.";
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private async void OpenRuns(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null || attachedProject.Length == 0)
+            return;
+        try
+        {
+            string project = attachedProject;
+            var result = await workspace.RequestAsync("inference_runs", new { project_path = project });
+            if (project != workspace.ProjectPath || !workspace.CanEdit)
+                return;
+            var runs = SavedInferenceRun.Read(result);
+            if (runs.Length == 0)
+            {
+                Note.Text = "프로젝트에 보관된 추론 결과가 없습니다.";
+                return;
+            }
+            var list = new ListBox { ItemsSource = runs, DisplayMemberPath = "Label", Margin = new Thickness(12), SelectedIndex = 0 };
+            var dialog = new Window { Owner = Window.GetWindow(this), Title = "보관된 추론", Width = 420, Height = 350,
+                Content = list, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            list.MouseDoubleClick += (_, _) => { if (list.SelectedItem is SavedInferenceRun) dialog.DialogResult = true; };
+            list.KeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem is SavedInferenceRun) dialog.DialogResult = true; };
+            if (dialog.ShowDialog() == true && list.SelectedItem is SavedInferenceRun saved)
+            {
+                ClearReview();
+                openedFromHistory = archived = true;
+                runId = saved.Id;
+                await ResetReviewAsync();
+            }
+        }
+        catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    private void CompareRuns(object sender, RoutedEventArgs e)
+    {
+        if (workspace is not null && attachedProject.Length > 0)
+            new InferenceCompareWindow(workspace, attachedProject) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
+    private async void OpenJobs(object sender, RoutedEventArgs e)
+    {
+        if (workspace is null)
+            return;
+        var dialog = new JobStorageWindow(workspace, attachedProject) { Owner = Window.GetWindow(this) };
+        dialog.ShowDialog();
+        if (dialog.InferenceId.Length > 0)
+        {
+            ClearReview();
+            openedFromHistory = true;
+            runId = dialog.InferenceId;
+            await ResetReviewAsync();
+        }
+        else if (!archived && dialog.DeletedJobs.Contains(runId))
+        {
+            ClearReview();
+            Note.Text = "작업 기록과 미리보기를 삭제했습니다.";
+        }
+    }
+
+    private async Task ResetReviewAsync()
+    {
+        ClearPage();
+        await LoadPageAsync();
+    }
+
+    private void SearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        SearchRows(sender, e);
+    }
+
+    private async void SearchRows(object sender, RoutedEventArgs e) => await LoadPageAsync(0);
+    private async void ApplyFilters(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating) await LoadPageAsync(0);
+    }
+    private async void Previous(object sender, RoutedEventArgs e) { if (offset > 0) await LoadPageAsync(offset - PerPage); }
+    private async void Next(object sender, RoutedEventArgs e) { if (offset + PerPage < count) await LoadPageAsync(offset + PerPage); }
+
+    private async void ChangeView(object sender, RoutedEventArgs e) => await UpdateViewAsync();
+
+    private async Task UpdateViewAsync()
+    {
+        bool tiles = GridMode.IsChecked == true;
+        DetailImages.Visibility = tiles ? Visibility.Collapsed : Visibility.Visible;
+        TileImages.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
+        if (tiles)
+        {
+            ClearImage();
+            await LoadPageAsync();
+        }
+        else
+        {
+            pageRevision++;
+            await LoadImageAsync();
+        }
+    }
+
+    private async void OpenTile(object sender, SelectionChangedEventArgs e)
+    {
+        if (populating || TileImages.SelectedItem is not Row row)
+            return;
+        populating = true;
+        Rows.SelectedItem = row;
+        TileImages.SelectedIndex = -1;
+        populating = false;
+        GridMode.IsChecked = false;
+        await UpdateViewAsync();
+    }
+
+    private async Task LoadPageAsync(int? requestedOffset = null)
+    {
+        if (workspace is null || runId.Length == 0)
+            return;
+        int revision = ++pageRevision;
+        int pageOffset = requestedOffset ?? offset;
+        try
+        {
+            var page = await workspace.RequestAsync("inference_results", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived, offset = pageOffset, limit = PerPage, search = Search.Text,
+                class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
+                threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
+                segment_rules = overrides,
+                thumbnails = GridMode.IsChecked == true,
+            });
+            if (revision != pageRevision)
+                return;
+            resultModel = Text(page, "result_model");
+            normalizedScores = page.GetProperty("score_normalized").GetBoolean();
+            if (page.TryGetProperty("segment_rules", out var rules))
+            {
+                savedRules = rules.Deserialize<SegmentRules>();
+                segmentClasses = page.GetProperty("segment_classes").Deserialize<string[]>() ?? [];
+            }
+            else savedRules = null;
+            populating = true;
+            try
+            {
+                if (Classes.ItemsSource is null)
+                {
+                    Classes.ItemsSource = new[] { "전체 클래스" }.Concat(page.GetProperty("classes").EnumerateArray().Select(item => item.GetString() ?? "").Where(item => item.Length != 0)).ToArray();
+                    Decisions.ItemsSource = new[] { "전체 판정" }.Concat(page.GetProperty("decisions").EnumerateArray().Select(item => item.GetString() ?? "")).ToArray();
+                    Classes.SelectedIndex = Decisions.SelectedIndex = 0;
+                }
+                var rows = page.GetProperty("results").EnumerateArray().Select(row =>
+                    new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
+                            Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
+                            Decode(Text(row, "thumbnail_png")))).ToArray();
+                count = page.GetProperty("filtered_total").GetInt32();
+                offset = pageOffset;
+                PrevPageButton.IsEnabled = offset > 0;
+                NextPageButton.IsEnabled = offset + PerPage < count;
+                EmptyMessage.Text = "조건에 맞는 결과가 없습니다.";
+                Rows.ItemsSource = rows;
+                TileImages.ItemsSource = rows;
+                Rows.SelectedIndex = 0;
+                Note.Text = $"{(count == 0 ? 0 : offset + 1)}–{Math.Min(offset + PerPage, count)} / {count}장";
+                if (openedFromHistory)
+                    Note.Text += $" · 기록의 모델 {resultModel}";
+            }
+            finally { populating = false; }
+            if (GridMode.IsChecked != true)
+                await LoadImageAsync();
+        }
+        catch (Exception error)
+        {
+            if (revision != pageRevision) return;
+            EmptyMessage.Text = "결과를 불러오지 못했습니다.";
+            Note.Text = error.Message;
+        }
+    }
+
+    private async void ShowRow(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating && GridMode.IsChecked != true)
+            await LoadImageAsync();
+    }
+    private async void RefreshImage(object sender, RoutedEventArgs e) => await LoadImageAsync();
+    private async void SelectRegion(object sender, SelectionChangedEventArgs e)
+    {
+        if (!populating && Regions.SelectedItem is Region region)
+            await LoadImageAsync(region.Index);
+    }
+
+    private async Task LoadImageAsync(int regionId = DefaultView)
+    {
+        ClearImage(keepRegions: regionId != DefaultView);
+        int revision = imageRevision;
+        if (workspace is null || runId.Length == 0 || Rows.SelectedItem is not Row row)
+            return;
+        try
+        {
+            var image = await workspace.RequestAsync("inference_image", new
+            {
+                project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
+                region_id = regionId >= 0 ? regionId : (int?)null,
+                raw_mask = regionId == RawMask,
+                segment_rules = overrides,
+            });
+            if (revision != imageRevision)
+                return;
+            originalImage = Decode(Text(image, "original_png"));
+            truthImage = Decode(Text(image, "ground_truth_png"));
+            RefreshSource();
+            Result.Source = Decode(Text(image, "result_png"));
+            bool filtered = image.GetProperty("filtered").GetBoolean();
+            if (regionId == DefaultView)
+            {
+                populating = true;
+                try
+                {
+                    var regions = image.GetProperty("regions").EnumerateArray()
+                        .Select((item, index) => new Region(index, $"{Text(item, "name")} · {item.GetProperty("area_px").GetInt32():N0} px")).ToArray();
+                    Regions.DisplayMemberPath = "Name";
+                    var views = new List<Region>();
+                    if (filtered)
+                        views.Add(new Region(JudgedView, $"판정 기준 통과 · {image.GetProperty("defects").GetArrayLength()}개"));
+                    views.Add(new Region(RawMask, filtered ? "전체 분할 결과 · 기준 적용 전" : "전체 분할 결과"));
+                    Regions.ItemsSource = views.Concat(regions).ToArray();
+                    Regions.SelectedIndex = 0;
+                    Regions.Visibility = filtered || regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                }
+                finally { populating = false; }
+            }
+            var evaluation = image.GetProperty("evaluation");
+            Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
+                ? (filtered ? "기준 적용 전 픽셀 IoU  ·  " : "") +
+                  string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
+                : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
+        }
+        catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
+    }
+
+    internal int VisibleResults => Rows.Items.Count;
+    internal bool HasComparison => originalImage is not null && Result.Source is not null;
+
+    internal bool HasCleanProject(string checkpoint) =>
+        selectedModel == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
+        VisibleResults == 0 && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
+        Regions.Items.Count == 0 && Original.Source is null && Result.Source is null;
+
+    internal async Task VerifyTruthNavigationAsync()
+    {
+        if (truthImage is null || Rows.Items.Count < 2)
+            throw new InvalidDataException("정답 비교에 필요한 검증 이미지와 마스크를 확인하세요.");
+        TruthToggle.IsChecked = true;
+        RefreshSource();
+        var first = Original.Source;
+        populating = true;
+        try { Rows.SelectedIndex = 1; }
+        finally { populating = false; }
+        await LoadImageAsync();
+        if (truthImage is null || Original.Source != truthImage || first == Original.Source)
+            throw new InvalidDataException("다른 행을 선택한 뒤 정답 보기가 유지되지 않았습니다.");
+        Search.Text = "missing-annotation-9bb7";
+        await LoadPageAsync();
+        if (VisibleResults != 0 || Original.Source is not null || Result.Source is not null || Regions.Items.Count != 0)
+            throw new InvalidDataException("검색 결과가 없는데 이전 이미지가 남아 있습니다.");
+        Search.Text = "";
+        TruthToggle.IsChecked = false;
+        if (workspace is null || savedRules is null || !segmentClasses.Contains("crack"))
+            throw new InvalidDataException("분할 결과에 클래스별 판정 기준이 없습니다.");
+        var editor = CreateRulesEditor(workspace, savedRules);
+        overrides = editor.VerifyClassEdit("crack");
+        editor.Close();
+        await LoadPageAsync();
+        if (Rows.Items.Count != 2 || Rows.Items.Cast<Row>().Any(row => row.Decision != "OK") ||
+            savedRules?.Classes.GetValueOrDefault("crack") != new SegmentLimit(6000, .35))
+            throw new InvalidDataException("분할 기준 변경 후 재판정 결과가 일치하지 않습니다.");
+        overrides = null;
+        await LoadPageAsync();
+    }
+
+    private void ToggleTruth(object sender, RoutedEventArgs e) => RefreshSource();
+
+    private void RefreshSource()
+    {
+        TruthToggle.IsEnabled = truthImage is not null;
+        bool truth = truthImage is not null && TruthToggle.IsChecked == true;
+        SourceCaption.Text = truth ? "정답" : "원본";
+        Original.Source = truth ? truthImage : originalImage;
+    }
+
+    private static BitmapImage? Decode(string data)
+    {
+        if (data.Length == 0) return null;
+        using var bytes = new MemoryStream(Convert.FromBase64String(data));
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = bytes;
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private static double? Number(JsonElement row, string key) => row.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+    private static string Text(JsonElement row, string key) => row.TryGetProperty(key, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+}

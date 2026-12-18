@@ -16,6 +16,7 @@ if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "vlm"
 
+from .setup_runtime import configure_worker_output
 from .models import DEFAULT_MODEL_KEY, MODELS, read_adapter
 from .data import check_split, fingerprints, messages, read_rgb, samples
 
@@ -272,6 +273,7 @@ def test_or_review(args, load_model=cuda_model):
 
 
 def main():
+    configure_worker_output()
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["train", "test", "review"])
     parser.add_argument("--data", type=Path)

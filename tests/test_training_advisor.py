@@ -210,3 +210,32 @@ def test_validation_images_use_test_folder_when_anomaly_val_is_the_train_alias(t
     widget.project = project
     assert [Path(p).name for p in widget._validation_images()] == ["test.png"]
     widget.deleteLater()
+
+
+def test_native_advisor_scans_the_current_form_without_saving_it(tmp_path):
+    import numpy as np
+    from PIL import Image
+
+    from core.project import ProjectManager
+    from tests.test_studio_bridge import connection, wait_for_job
+
+    project = _project(tmp_path, crop=None, input_size=160)
+    path = ProjectManager.save(project)
+    mask = np.zeros((192, 256), np.uint8)
+    mask[80, 40:130] = 1
+    root = Path(project.data.root)
+    Image.new("L", (256, 192), 100).save(root / "images" / "train" / "sample.png")
+    Image.fromarray(mask).save(root / "masks" / "train" / "sample.png")
+    with connection(tmp_path / "bridge") as call:
+        started = call("start", {"kind": "training_advice", "project_path": path,
+            "draft": {"model_id": "unet_lite", "training_mode": "builtin_scratch", "input_size": 64,
+                      "patch_training": False, "original_size_training": False, "class_weights": "none"}})
+        finished, _ = wait_for_job(call, started["id"])
+        assert finished["job"]["status"] == "completed", finished["job"].get("error")
+        advice = finished["job"]["output"]
+    assert advice["ok"] and advice["stats"]["regions"] == 1
+    assert advice["current"]["input_size"] == 64 and advice["current"]["model_id"] == "unet_lite"
+    assert advice["risk"]["lost"] == 1
+    assert advice["settings"]["patch_training"] and advice["settings"]["patch_scale"] == 1.0
+    assert advice["settings"]["model_id"] == "unet_resnet18"
+    assert ProjectManager.load(path).training.input_size == 160

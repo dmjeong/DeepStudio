@@ -30,9 +30,12 @@ def _atomic_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        json.dump(value, stream, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def read_image(path):
@@ -68,6 +71,7 @@ class Workspace:
         self.data = {"version": 1, "classes": [], "image_classes": [], "images": []}
         if self.path.is_file():
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        self._images_by_id = {entry["id"]: entry for entry in self.data["images"]}
 
     @classmethod
     def for_project(cls, project):
@@ -97,12 +101,9 @@ class Workspace:
         return hashlib.sha1(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:16]
 
     def find(self, image_id):
-        for entry in self.data["images"]:
-            if entry["id"] == image_id:
-                return entry
-        raise KeyError(image_id)
+        return self._images_by_id[image_id]
 
-    def set_classes(self, names):
+    def set_classes(self, names, *, save=True):
         """불량 클래스 이름 목록. 이름은 자유(작업 종류와 무관). 기존 라벨 번호가 바뀌지 않게 뒤에 추가만 허용."""
         names = [str(n).strip() for n in names]
         if any(not n for n in names) or len(set(names)) != len(names):
@@ -112,12 +113,14 @@ class Workspace:
         if len(names) > 254:
             raise ValueError("불량 클래스는 254개까지입니다")
         self.data["classes"] = names
-        self.save()
+        if save:
+            self.save()
 
-    def add_class(self, name):
+    def add_class(self, name, *, save=True):
+        name = name.strip()
         if name in self.data["classes"]:
             return self.data["classes"].index(name) + 1
-        self.set_classes(self.data["classes"] + [name])
+        self.set_classes(self.data["classes"] + [name], save=save)
         return len(self.data["classes"])
 
     def _image_class(self, name):
@@ -131,24 +134,24 @@ class Workspace:
     def add_images(self, paths, *, split="train", image_class=None, save=True):
         if split not in ("train", "val"):
             raise ValueError("학습/검증 구분은 train 또는 val")
-        known = {e["id"] for e in self.data["images"]}
         added = 0
         for path in paths:
             path = Path(path).resolve()
             image_id = self._id(path)
-            if image_id in known:
+            if image_id in self._images_by_id:
                 continue
-            self.data["images"].append({"id": image_id, "path": str(path), "split": split,
-                                        "image_class": self._image_class(image_class), "mask": None})
-            known.add(image_id)
+            entry = {"id": image_id, "path": str(path), "split": split,
+                     "image_class": self._image_class(image_class), "mask": None}
+            self.data["images"].append(entry)
+            self._images_by_id[image_id] = entry
             added += 1
         if save:
             self.save()
         return added
 
     def add_folder(self, folder, *, split="train", image_class=None):
-        files = image_files(folder)
-        if not files:
+        files = list(self._readable_files(folder))
+        if not files and not image_files(folder):
             raise ValueError(f"이미지가 없습니다: {folder}")
         return self.add_images(files, split=split, image_class=image_class)
 
@@ -158,23 +161,27 @@ class Workspace:
             if entry["id"] in ids and entry.get("mask"):
                 (self.root / entry["mask"]).unlink(missing_ok=True)
         self.data["images"] = [e for e in self.data["images"] if e["id"] not in ids]
+        self._images_by_id = {entry["id"]: entry for entry in self.data["images"]}
         self.save()
 
     def set_split(self, image_ids, split):
         if split not in ("train", "val"):
             raise ValueError("학습/검증 구분은 train 또는 val")
+        ids = set(image_ids)
         for entry in self.data["images"]:
-            if entry["id"] in set(image_ids):
+            if entry["id"] in ids:
                 entry["split"] = split
         self.save()
 
     # ── 라벨 ─────────────────────────────────────────────
     def read_label(self, entry, shape=None):
         path = self.label_path(entry)
-        if path is None or not path.is_file():
+        if path is None:
             if shape is None:
                 return None
             return np.zeros(shape[:2], np.uint8)
+        if not path.is_file():
+            raise ValueError(f"등록된 라벨 파일이 없습니다: {path}")
         label = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
         if label is None or label.ndim != 2:
             raise ValueError(f"라벨 PNG 오류: {path}")
@@ -190,7 +197,7 @@ class Workspace:
         valid = label[label != 255]
         if valid.size and valid.max() > len(self.data["classes"]):
             raise ValueError("라벨에 등록되지 않은 불량 클래스 번호가 있습니다")
-        if not np.any((label > 0) & (label != 255)):
+        if not np.any(label):
             if entry.get("mask"):
                 (self.root / entry["mask"]).unlink(missing_ok=True)
             entry["mask"], entry["defects"] = None, 0
@@ -213,6 +220,22 @@ class Workspace:
     # ── 프로젝트 가져오기 (분류·탐지·분할·이상검출) ──────────────
     def import_project(self, project, *, splits=("train", "val")):
         """현재 프로젝트의 이미지와 라벨을 작업 공간으로 (원본은 그대로). 가져온 이미지 수를 돌려준다."""
+        # Import only appends entries and class names. A later invalid mask must not
+        # leave orphan PNGs or half-imported entries behind for the next attempt.
+        previous = {key: len(self.data[key]) for key in ("images", "classes", "image_classes")}
+        try:
+            return self._import_project(project, splits)
+        except BaseException:
+            added = self.data["images"][previous["images"]:]
+            for key, length in previous.items():
+                del self.data[key][length:]
+            for entry in added:
+                self._images_by_id.pop(entry["id"], None)
+                if entry.get("mask"):
+                    self.label_path(entry).unlink(missing_ok=True)
+            raise
+
+    def _import_project(self, project, splits):
         root = Path(project.data.root)
         task = project.task
         names = list(project.data.class_names or [])
@@ -221,64 +244,74 @@ class Workspace:
             target = "val" if split == "val" else "train"
             if task == "classify":
                 for folder in sorted(p for p in (root / split).glob("*") if p.is_dir()):
-                    added += self.add_images(image_files(folder), split=target, image_class=folder.name, save=False)
+                    added += self.add_images(self._readable_files(folder), split=target, image_class=folder.name, save=False)
             elif task == "anomaly":
                 sources = [(root / "train" / "good", "good")] if split == "train" else \
                           [(root / "test" / "good", "good"), (root / "test" / "defect", "defect")]
                 for folder, cls in sources:
                     if folder.is_dir():
-                        added += self.add_images(image_files(folder), split=target, image_class=cls, save=False)
+                        added += self.add_images(self._readable_files(folder), split=target, image_class=cls, save=False)
             elif task in ("segment", "detect", "obb"):
                 folder = root / "images" / split
-                if not folder.is_dir():
-                    continue
-                files = image_files(folder)
-                before = {e["id"] for e in self.data["images"]}
-                added += self.add_images(files, split=target, save=False)
-                for path in files:
-                    # 새로 들어온 이미지만 프로젝트 라벨을 가져온다. 이미 있던 이미지는 Data Gen에서 고친
-                    # 라벨일 수 있어 다시 가져오기로 덮어쓰지 않는다.
-                    if self._id(path) in before:
+                if task == "segment":
+                    from dataset.spatial_data import semantic_training_pairs
+                    # Match the training loader's nested paths and reject ambiguous or orphan masks.
+                    pairs, _ = semantic_training_pairs(folder, root / "masks" / split)
+                else:
+                    pairs = ((path, root / "labels" / split / path.relative_to(folder).with_suffix(".txt"))
+                             for path in image_files(folder))
+                for path, label_path in pairs:
+                    image = self._new_image(path)
+                    if image is None:
                         continue
-                    label = self._project_label(root, split, path, task, names)
+                    label = self._project_label(path, label_path, task, names, image.shape[:2])
+                    added += self.add_images([path], split=target, save=False)
                     if label is not None:
-                        self.save_label(self._id(path), label, save=False)
+                        image_id = self._id(path)
+                        destination = self.root / "labels" / f"{image_id}.png"
+                        if destination.exists():
+                            raise FileExistsError(f"같은 이름의 라벨이 이미 있습니다: {destination}")
+                        self.save_label(image_id, label, save=False)
             else:
                 raise ValueError(f"가져올 수 없는 작업 종류: {task}")
         self.save()
         return added
 
-    def _project_label(self, root, split, image_path, task, names):
-        relative = image_path.relative_to(root / "images" / split)
-        decoded = cv2.imdecode(np.fromfile(str(image_path), np.uint8), cv2.IMREAD_GRAYSCALE)
-        if decoded is None:                     # 깨진 이미지: 라벨 없이 두고 가져오기는 계속한다
+    def _new_image(self, path):
+        # Existing workspace annotations may have been edited by the operator.
+        if self._id(path) in self._images_by_id:
             return None
-        shape = decoded.shape
+        try:
+            return read_image(path)
+        except (OSError, ValueError, cv2.error):
+            # A corrupt or unsupported image should not enter the training set.
+            return None
+
+    def _readable_files(self, folder):
+        return (path for path in image_files(folder) if self._new_image(path) is not None)
+
+    def _project_label(self, image_path, label_path, task, names, shape):
         if task == "segment":
-            mask_path = (root / "masks" / split / relative).with_suffix(".png")
-            if not mask_path.is_file():
+            from dataset.spatial_data import load_semantic_mask
+            if label_path is None:
                 return None
-            source = cv2.imdecode(np.fromfile(str(mask_path), np.uint8), cv2.IMREAD_UNCHANGED)
-            if source is None or source.ndim != 2 or source.shape != shape:
-                return None
+            # Read original class indices (including palette images) before mapping by name.
+            source, _ = load_semantic_mask(image_path, label_path, len(names))
+            if source.shape != shape:
+                raise ValueError(f"라벨 크기가 이미지와 다릅니다: {image_path}")
             label = np.where(source == 255, 255, 0).astype(np.uint8)
             for value in np.unique(source):
                 value = int(value)
-                if value in (0, 255) or value >= len(names):
-                    continue
-                name = names[value]
-                if name.lower() in ("background", "배경"):
-                    continue
-                label[source == value] = self.add_class(name)
+                if value not in (0, 255):
+                    label[source == value] = self.add_class(names[value], save=False)
             return label
-        label_path = (root / "labels" / split / relative).with_suffix(".txt")
         if not label_path.is_file():
             return None
         from dataset.spatial_data import read_spatial_labels
         label = np.zeros(shape, np.uint8)
         height, width = shape
         for row in read_spatial_labels(label_path, task, len(names)):
-            cls = self.add_class(names[int(row[0])])
+            cls = self.add_class(names[int(row[0])], save=False)
             if task == "detect":
                 cx, cy, w, h = row[1:]
                 x0, y0 = int(round((cx - w / 2) * width)), int(round((cy - h / 2) * height))

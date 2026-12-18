@@ -1,0 +1,143 @@
+<Window x:Class="DeepStudio.App.DiffusionGenerationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="확산 생성 스튜디오" Width="1120" Height="745" MinWidth="850" MinHeight="550"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="작업 중지" Click="CancelJob" IsEnabled="{Binding CanCancel}" Margin="8,0,0,0"/>
+            <ProgressBar DockPanel.Dock="Right" Width="110" Height="8" Minimum="0" Maximum="100" Value="{Binding JobProgress, Mode=OneWay}"/>
+            <TextBlock x:Name="Notice" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TabControl x:Name="Stages">
+            <TabItem Header="데이터">
+                <DockPanel Margin="10">
+                    <StackPanel DockPanel.Dock="Top">
+                        <WrapPanel>
+                            <Button Content="프로젝트 가져오기" Click="ImportProject"/>
+                            <Button Content="학습 폴더 추가" Click="AddFolder" Tag="train" Margin="6,0"/>
+                            <Button Content="검증 폴더 추가" Click="AddFolder" Tag="val"/>
+                            <TextBox x:Name="ImageClass" Width="150" Margin="10,0" ToolTip="폴더의 이미지 클래스 (선택)"/>
+                            <TextBox x:Name="DefectClass" Width="130" ToolTip="새 불량 클래스 이름"/>
+                            <Button Content="불량 클래스 추가" Click="AddClass" Margin="6,0"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="ClassesText" Margin="0,8" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,0,0,6">
+                            <Button Content="선택 이미지 라벨 편집" Click="EditLabel"/>
+                            <Button Content="학습으로 이동" Click="ChangeSplit" Tag="train" Margin="6,0"/>
+                            <Button Content="검증으로 이동" Click="ChangeSplit" Tag="val"/>
+                            <Button Content="작업 공간에서 제외" Click="RemoveImages" Margin="6,0"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <DataGrid x:Name="ImagesGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              SelectionMode="Extended" CanUserAddRows="False" MouseDoubleClick="EditLabel">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="파일" Binding="{Binding File}" Width="2*"/>
+                            <DataGridTextColumn Header="용도" Binding="{Binding Split}" Width="80"/>
+                            <DataGridTextColumn Header="이미지 클래스" Binding="{Binding ImageClass}" Width="120"/>
+                            <DataGridTextColumn Header="라벨 영역 수" Binding="{Binding Defects}" Width="105"/>
+                            <DataGridTextColumn Header="파일 경로" Binding="{Binding Path}" Width="3*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="학습">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12" MaxWidth="620" HorizontalAlignment="Stretch">
+                        <TextBlock Text="새 실행 이름. 이어서 학습하려면 아래에서 실행을 선택하세요." TextWrapping="Wrap"/>
+                        <TextBox x:Name="RunName" Margin="0,4,0,8"/>
+                        <ComboBox x:Name="ResumeRun" Margin="0,0,0,8"/>
+                        <TextBlock Text="패치 크기 / 기본 채널 / 학습 스텝 / 배치 / 학습률"/>
+                        <WrapPanel Margin="0,4,0,6">
+                            <TextBox x:Name="TrainPatch" Width="75" Text="128" ToolTip="패치 크기" Margin="0,0,6,0"/>
+                            <TextBox x:Name="TrainWidth" Width="75" Text="64" ToolTip="기본 채널" Margin="0,0,6,0"/>
+                            <TextBox x:Name="TrainSteps" Width="88" Text="20000" ToolTip="학습 스텝" Margin="0,0,6,0"/>
+                            <TextBox x:Name="TrainBatch" Width="75" Text="16" ToolTip="배치 크기" Margin="0,0,6,0"/>
+                            <TextBox x:Name="TrainRate" Width="88" Text="0.0002" ToolTip="학습률"/>
+                        </WrapPanel>
+                        <TextBlock Text="실행 장치"/>
+                        <ComboBox x:Name="TrainDevice" Width="120" HorizontalAlignment="Left" SelectedIndex="0" Margin="0,4,0,12">
+                            <ComboBoxItem Content="자동" Tag="auto"/>
+                            <ComboBoxItem Content="GPU (CUDA)" Tag="cuda"/>
+                            <ComboBoxItem Content="CPU" Tag="cpu"/>
+                        </ComboBox>
+                        <WrapPanel>
+                            <Button Content="새 학습 시작" Click="StartTrain" Tag="new"/>
+                            <Button Content="선택한 실행 이어서" Click="StartTrain" Tag="resume" Margin="6,0"/>
+                        </WrapPanel>
+                        <TextBox x:Name="TrainingLog" Margin="0,12,0,0" IsReadOnly="True" Height="200"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="생성">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12" MaxWidth="620" HorizontalAlignment="Stretch">
+                        <TextBlock Text="학습 완료 모델"/>
+                        <ComboBox x:Name="GeneratorRun" Margin="0,4,0,8"/>
+                        <TextBlock Text="생성 방식"/>
+                        <ComboBox x:Name="GenMode" SelectedIndex="0" Margin="0,4,0,8">
+                            <ComboBoxItem Content="직접 그린 영역에 불량 생성" Tag="drawn"/>
+                            <ComboBoxItem Content="자동 위치에 불량 생성" Tag="defect"/>
+                            <ComboBoxItem Content="참조 이미지의 변형 생성" Tag="variation"/>
+                            <ComboBoxItem Content="새 이미지 생성" Tag="noise"/>
+                        </ComboBox>
+                        <WrapPanel Margin="0,0,0,8">
+                            <Button Content="데이터 탭 선택 이미지 사용" Click="PickDataBase"/>
+                            <Button Content="원본/참조 파일 선택" Click="PickBase" Margin="6,0"/>
+                            <TextBlock x:Name="BaseText" VerticalAlignment="Center" Text="선택한 이미지 없음"/>
+                        </WrapPanel>
+                        <TextBlock Text="수량 / 이미지당 불량 수 / 확산 스텝 / 가이던스 / 시드"/>
+                        <WrapPanel Margin="0,4,0,8">
+                            <TextBox x:Name="GenCount" Width="65" Text="1" ToolTip="출력 이미지 수" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenPerImage" Width="65" Text="1" ToolTip="자동 배치할 이미지당 불량 수" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenSteps" Width="65" Text="50" ToolTip="확산 스텝" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenGuidance" Width="65" Text="1.5" ToolTip="가이던스" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenSeed" Width="65" Text="0" ToolTip="시드"/>
+                        </WrapPanel>
+                        <TextBlock Text="새 이미지 너비 / 높이 / 참조 변형 강도"/>
+                        <WrapPanel Margin="0,4,0,8">
+                            <TextBox x:Name="GenWidth" Width="65" Text="512" ToolTip="너비" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenHeight" Width="65" Text="512" ToolTip="높이" Margin="0,0,6,0"/>
+                            <TextBox x:Name="GenStrength" Width="65" Text="0.3" ToolTip="참조 변형 강도"/>
+                        </WrapPanel>
+                        <TextBlock Text="생성할 이미지 클래스 (학습 데이터에 등록한 경우)"/>
+                        <ComboBox x:Name="GenImageClass" Margin="0,4,0,8"/>
+                        <TextBlock Text="자동 방식의 불량 클래스 (선택하지 않으면 학습된 모든 클래스 사용)"/>
+                        <ListBox x:Name="GenClasses" Height="70" SelectionMode="Multiple" Margin="0,4,0,8"/>
+                        <WrapPanel>
+                            <Button Content="생성 영역 그리기" Click="DrawRegions"/>
+                            <Button Content="그린 영역 비우기" Click="ClearDrawn" Margin="6,0"/>
+                            <Button Content="생성 시작" Click="StartGenerate"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="결과">
+                <DockPanel Margin="10">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <ComboBox x:Name="Batches" MinWidth="145" SelectionChanged="BatchChanged"/>
+                        <Button Content="승인" Click="ChangeReview" Tag="approved" Margin="6,0"/>
+                        <Button Content="보류" Click="ChangeReview" Tag="pending"/>
+                        <Button Content="제외" Click="ChangeReview" Tag="rejected" Margin="6,0"/>
+                        <Button Content="승인 항목 학습에 추가" Click="Publish" Tag="train"/>
+                        <Button Content="승인 항목 검증에 추가" Click="Publish" Tag="val" Margin="6,0"/>
+                    </WrapPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <DataGrid x:Name="Samples" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended"
+                                  CanUserAddRows="False" SelectionChanged="SampleChanged" Margin="0,0,8,0">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="파일" Binding="{Binding Id}" Width="95"/>
+                                <DataGridTextColumn Header="상태" Binding="{Binding Review}" Width="65"/>
+                                <DataGridTextColumn Header="불량" Binding="{Binding Defects}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <GroupBox Header="생성 이미지" Grid.Column="1" Margin="0,0,8,0"><Image x:Name="ResultImage"/></GroupBox>
+                        <GroupBox Header="생성 마스크" Grid.Column="2"><Image x:Name="ResultMask"/></GroupBox>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

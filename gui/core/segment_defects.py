@@ -21,7 +21,6 @@ import numpy as np
 
 # 노이즈 점이 수만 개 나와도 결과 파일과 표가 감당할 수 있도록 큰 결함부터 이만큼만 남긴다.
 MAX_DEFECTS = 1000
-MASK_EXTENSIONS = (".png", ".bmp", ".tif", ".tiff")
 DEFAULT_RULES = {"min_area": 1, "min_score": 0.0}
 
 
@@ -149,6 +148,12 @@ def analyze_segmentation(mask, probabilities=None, *, size=None, labels=None, cl
         histogram = _histogram(truth)
         if histogram[classes:255].any() or len(histogram) > 256:
             raise ValueError("정답 마스크에 모델 클래스 범위를 벗어난 값이 있습니다")
+    # Excluded pixels never change the production verdict. A blob entirely
+    # inside them has no ground truth and cannot be a calibration negative.
+    ignored_predictions = None
+    if truth is not None and histogram[255]:
+        iy, ix = np.nonzero((truth == 255) & (labels != 0))
+        ignored_predictions = (rows[iy], cols[ix])
     defects, truth_defects, pairs = [], [], []
     for class_id in range(1, classes):
         predicted = mask == class_id
@@ -186,6 +191,10 @@ def analyze_segmentation(mask, probabilities=None, *, size=None, labels=None, cl
                             "truth": []})
         if truth is None:
             continue
+        if count > 1 and ignored_predictions is not None:
+            ignored = np.bincount(components[ignored_predictions], minlength=count)
+            for index in np.flatnonzero(ignored[1:] == areas[1:]) + 1:
+                defects[first + index - 1]["ignored"] = True
         if not in_truth:
             continue
         # 정답 결함은 그 클래스 픽셀이 있는 범위만 잘라 센다 (원본 전체 연결 성분 계산을 피한다).
@@ -303,7 +312,7 @@ def judge(details, rules=None):
         truth_defects = truth.get("defects") or []
         found = sum(any(i in kept_ids for i in item["predicted"]) for item in truth_defects)
         verdict.update(truth_defects=len(truth_defects), found=found, missed=len(truth_defects) - found,
-                       false_positives=sum(not item["truth"] for item in kept),
+                       false_positives=sum(not item["truth"] and not item.get("ignored", False) for item in kept),
                        truth_decision="NG" if truth_defects else "OK",
                        per_class=class_iou(truth["confusion"], details.get("class_names") or ()))
     return verdict
@@ -349,17 +358,15 @@ def truth_mask_path(image_path, split_dirs):
 
     학습 로더와 같은 짝 규칙(같은 하위 폴더 · 같은 파일 이름 · 손실 없는 마스크 확장자)을 쓴다.
     """
+    from core.dataset_editor import matching_mask
     image = Path(image_path).resolve()
     for image_dir, mask_dir in split_dirs:
         try:
             relative = image.relative_to(Path(image_dir).resolve())
         except ValueError:
             continue
-        for extension in MASK_EXTENSIONS:
-            candidate = Path(mask_dir) / relative.parent / (relative.stem + extension)
-            if candidate.is_file():
-                return str(candidate)
-        return None
+        mask = matching_mask(Path(mask_dir) / relative)
+        return str(mask) if mask is not None else None
     return None
 
 
@@ -424,6 +431,8 @@ def zero_alarm_rules(details_list, rules=None, *, unlabeled_are_normal=True, mar
         labeled_images += truth is not None
         by_id = {item["id"]: item for item in details["defects"]}
         for item in details["defects"]:
+            if item.get("ignored"):
+                continue
             if truth is None or not item.get("truth"):
                 negatives.setdefault(item["class_name"], []).append(
                     (item["area"], 1.0 if item.get("score") is None else item["score"]))

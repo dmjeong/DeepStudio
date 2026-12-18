@@ -5,7 +5,7 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel, QColor
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QCheckBox, QPushButton, QDoubleSpinBox, QSpinBox, QSlider, QTableView, QAbstractItemView, QHeaderView, QSizePolicy,
     QGroupBox, QTableWidget, QTableWidgetItem)
-from core.inference_review import (review_record, review_filter_options, source_class, finite,
+from core.inference_review import (review_record, review_filter_options, source_class, finite, mask_classes,
                                    normalized_patchcore, result_record)
 from core.segment_defects import batch_truth_summary, judge, load_model_rules, rules_of, save_model_rules
 from core.inference_timing import format_result_timing, format_runtime_stages
@@ -374,8 +374,7 @@ class InferenceReview(QWidget):
             evaluated = evaluation.get("status") == "ok"
             region_classes = None
             if result.task == "segment":
-                region_classes = [name for name, count in zip(evaluation.get("class_names", []),
-                                                               evaluation.get("gt_area", [])) if count > 0]
+                region_classes = mask_classes(evaluation)
                 values[2] = ", ".join(region_classes) or "—"
             self.model.item(row, 2).setData(region_classes, Qt.ItemDataRole.UserRole)
             values.update({7: round(evaluation["mIoU"] * 100, 2) if evaluated else None,

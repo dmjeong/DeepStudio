@@ -1,0 +1,91 @@
+<Window x:Class="DeepStudio.App.RuleGenerationWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="규칙 기반 불량 생성"
+        Width="1200" Height="740" MinWidth="880" MinHeight="550" WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="작업 중지" Click="CancelJob" IsEnabled="{Binding CanCancel}" Margin="6,0,0,0"/>
+            <ProgressBar DockPanel.Dock="Right" Width="110" Height="8" Maximum="100" Value="{Binding JobProgress, Mode=OneWay}"/>
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid x:Name="ContentGrid">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="310"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="정상 원본 폴더"/>
+                    <DockPanel Margin="0,4,0,10">
+                        <Button DockPanel.Dock="Right" Content="찾기" Click="Browse" Tag="SourceFolder" Margin="6,0,0,0"/>
+                        <TextBox x:Name="SourceFolder"/>
+                    </DockPanel>
+                    <TextBlock Text="검수 결과 저장 폴더"/>
+                    <DockPanel Margin="0,4,0,10">
+                        <Button DockPanel.Dock="Right" Content="찾기" Click="Browse" Tag="OutputFolder" Margin="6,0,0,0"/>
+                        <TextBox x:Name="OutputFolder"/>
+                    </DockPanel>
+                    <TextBlock Text="ROI 마스크 (선택)"/>
+                    <DockPanel Margin="0,4,0,10">
+                        <Button DockPanel.Dock="Right" Content="찾기" Click="Browse" Tag="RoiFile" Margin="6,0,0,0"/>
+                        <TextBox x:Name="RoiFile"/>
+                    </DockPanel>
+                    <TextBlock Text="참조 질감 (선택)"/>
+                    <DockPanel Margin="0,4,0,10">
+                        <Button DockPanel.Dock="Right" Content="찾기" Click="Browse" Tag="TextureFile" Margin="6,0,0,0"/>
+                        <TextBox x:Name="TextureFile"/>
+                    </DockPanel>
+                    <ListBox x:Name="Types" DisplayMemberPath="Name" SelectionMode="Multiple" Height="128"/>
+                    <CheckBox x:Name="Mix" Content="선택 유형 혼합" Margin="0,5,0,10"/>
+                    <TextBlock Text="강도 / 후보 면적 비율 / 경계 부드러움 / 불규칙도"/>
+                    <WrapPanel Margin="0,4,0,10">
+                        <TextBox x:Name="Intensity" Width="61" ToolTip="강도" Margin="0,0,5,0"/>
+                        <TextBox x:Name="SizeRatio" Width="61" ToolTip="후보 면적 비율" Margin="0,0,5,0"/>
+                        <TextBox x:Name="Feather" Width="61" ToolTip="경계 부드러움" Margin="0,0,5,0"/>
+                        <TextBox x:Name="Roughness" Width="61" ToolTip="불규칙도"/>
+                    </WrapPanel>
+                    <TextBlock Text="원본당 생성 수 / 이미지당 패턴 수 / 시드 (-1은 무작위)"/>
+                    <WrapPanel Margin="0,4,0,10">
+                        <TextBox x:Name="PerImage" Width="61" ToolTip="원본당 생성 수" Margin="0,0,5,0"/>
+                        <TextBox x:Name="Patterns" Width="61" ToolTip="이미지당 패턴 수" Margin="0,0,5,0"/>
+                        <TextBox x:Name="Seed" Width="101" ToolTip="시드"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <Button Content="설정 저장" Click="Save" Margin="0,0,5,0"/>
+                        <Button Content="한 장 미리 생성" Click="Generate" Tag="preview" Margin="0,0,5,0"/>
+                        <Button Content="대량 생성" Click="Generate" Tag="all"/>
+                    </WrapPanel>
+                </StackPanel>
+            </ScrollViewer>
+            <DockPanel Grid.Column="1">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Content="다음" Click="Page" Tag="next"/>
+                    <TextBlock DockPanel.Dock="Right" x:Name="PageLabel" VerticalAlignment="Center" Margin="7,0"/>
+                    <Button DockPanel.Dock="Right" Content="이전" Click="Page" Tag="prev" Margin="7,0,0,0"/>
+                    <ComboBox x:Name="Runs" DisplayMemberPath="Title" SelectionChanged="SelectRun"/>
+                </DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBlock x:Name="SampleInfo" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <WrapPanel>
+                        <Button Content="현재 페이지 모두 선택" Click="SelectVisible" Margin="0,0,6,0"/>
+                        <Button Content="선택 후보 그대로 저장" Click="Publish"/>
+                    </WrapPanel>
+                </StackPanel>
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <GroupBox Header="원본" Margin="0,0,6,0"><Image x:Name="OriginalImage"/></GroupBox>
+                        <GroupBox Header="생성 이미지" Grid.Column="1" Margin="0,0,6,0"><Image x:Name="GeneratedImage"/></GroupBox>
+                        <GroupBox Header="실제 변경 마스크" Grid.Column="2"><Image x:Name="ChangedMask"/></GroupBox>
+                    </Grid>
+                    <DataGrid Grid.Row="1" x:Name="Samples" AutoGenerateColumns="False" CanUserAddRows="False"
+                              SelectionChanged="SelectSample" Margin="0,8,0,0">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="저장" Binding="{Binding Selected, UpdateSourceTrigger=PropertyChanged}" Width="55"/>
+                            <DataGridTextColumn Header="번호" Binding="{Binding Id}" Width="72" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="원본 파일" Binding="{Binding File}" Width="*" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="시드" Binding="{Binding Seed}" Width="100" IsReadOnly="True"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

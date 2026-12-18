@@ -34,7 +34,9 @@ def test_upstream_best_checkpoint_and_csv_use_selected_detection_epoch(tmp_path,
                 "best_validation": {"epoch": best_epoch, "metrics": best_metrics, "per_class": per_class}}
 
     monkeypatch.setattr(upstream, "train_upstream_model", train)
-    record = _train_upstream_project(SimpleNamespace(emit=lambda *args: events.append(args)), project, "cpu")
+    record = _train_upstream_project(SimpleNamespace(directory=tmp_path, emit=lambda *args: events.append(args)),
+                                     project, "cpu")
+    assert not list(tmp_path.glob("native-val-*"))
     assert (record.best_epoch, record.best_metric_name, record.best_metric) == (1, "mAP_50_95", .6)
     assert record.eval_results["per_class"] == per_class
     assert record.eval_results["detection_evaluation"]["unit"] == "image"
@@ -60,5 +62,6 @@ def test_upstream_detection_does_not_publish_last_checkpoint_as_best(tmp_path, m
         "last_checkpoint": str(last), "best_epoch": 1, "best_mAP50_95": .6,
     })
     with pytest.raises(RuntimeError, match="Best 에폭의 체크포인트"):
-        _train_upstream_project(SimpleNamespace(emit=lambda *_: None), project, "cpu")
+        _train_upstream_project(SimpleNamespace(directory=tmp_path, emit=lambda *_: None), project, "cpu")
+    assert not list(tmp_path.glob("native-val-*"))
     assert not project.runs

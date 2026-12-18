@@ -2,7 +2,12 @@
 
 import json
 from pathlib import Path
+from python.models.vmamba_catalog import BUILTIN_IDS, DENSE_IDS, HYBRID_IDS, MODELS as VMAMBA_MODELS
+
 MODE_LABELS = {
+    "vmamba_finetune": "VMamba ImageNet 백본으로 시작",
+    "vmamba_transfer": "VMamba 로컬 가중치로 시작",
+    "vmamba_scratch": "VMamba 처음부터 학습",
     "efficientnet_finetune": "EfficientNet 사전학습 모델로 시작",
     "efficientnet_transfer": "EfficientNet 내 가중치로 추가 학습",
     "efficientnet_resume": "EfficientNet 중단한 학습 재개",
@@ -20,6 +25,9 @@ MODE_LABELS = {
     "custom": "Custom CSP",
 }
 MODE_HELP = {
+    "vmamba_finetune": "선택한 VMamba의 ImageNet 백본에 검사 헤드를 연결합니다.",
+    "vmamba_transfer": "같은 백본의 Studio 체크포인트 또는 T·S·B 공식 백본을 지정하세요.",
+    "vmamba_scratch": "선택한 VMamba의 모든 가중치를 새로 학습합니다.",
     "efficientnet_finetune": "B0/B1에 ImageNet 가중치를 검증 후 로드하고 내 클래스 분류기를 학습합니다.",
     "efficientnet_transfer": "로컬 가중치에서 새 학습을 시작합니다. 클래스가 다르면 분류기를 교체합니다.",
     "efficientnet_resume": "중단한 학습의 모델, optimizer, 스케줄러와 난수 상태를 복원합니다.",
@@ -39,7 +47,7 @@ MODE_HELP = {
 
 LOCAL_TRANSFORMER_TEACHERS = frozenset({"mask2former_swin_small", "segformer_b2", "dinov3_vitb16_seg"})
 
-BUILTIN_ADAPTER_IDS = LOCAL_TRANSFORMER_TEACHERS | frozenset({
+BUILTIN_ADAPTER_IDS = BUILTIN_IDS | LOCAL_TRANSFORMER_TEACHERS | frozenset({
     "resnet18", "resnet50", "convnext_v1_tiny", "dinomaly_vits14",
     "deeplabv3plus_resnet34", "unet_resnet18", "dinov2_vits14",
     "dinov2_vits14_cls", "dinov2_vitb14_cls", "dinov2_vitl14_cls", "siglip2_so400m_cls",
@@ -49,7 +57,7 @@ BUILTIN_ADAPTER_IDS = LOCAL_TRANSFORMER_TEACHERS | frozenset({
     "unet_mobilenetv4_small", "unet_shufflenetv2", "unet_efficientnet_b1", "bisenetv2", "stdc1",
 })
 # 사전학습 가중치가 없는 기본 모델 (python/builtin_models.SCRATCH_ONLY_MODELS와 같은 목록)
-BUILTIN_SCRATCH_ONLY_IDS = frozenset({"unet_lite", "cracksegnet"})
+BUILTIN_SCRATCH_ONLY_IDS = (HYBRID_IDS & BUILTIN_IDS) | frozenset({"unet_lite", "cracksegnet"})
 
 UPSTREAM_ADAPTER_IDS = frozenset({
     "libreyolo_classify_mobilenetv4_small", "libreyolo_detect_9t",
@@ -85,6 +93,20 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
         raise ValueError("회전 박스 데이터 편집은 지원하지만 OBB 학습 엔진은 제공하지 않습니다.")
     if task not in {"classify", "segment", "detect", "anomaly"}:
         raise ValueError("태스크 오류")
+    if model_id in VMAMBA_MODELS:
+        if task != VMAMBA_MODELS[model_id][1]:
+            raise ValueError("VMamba 모델과 태스크가 일치하지 않습니다.")
+        if model_id in DENSE_IDS:
+            if mode not in {"vmamba_scratch", "vmamba_transfer", "vmamba_finetune"}:
+                raise ValueError("VMamba 학습 모드를 선택하세요.")
+            if mode == "vmamba_finetune" and model_id in HYBRID_IDS:
+                raise ValueError("CNN + VSS는 ImageNet 가중치가 없습니다.")
+            if task == "anomaly" and anomaly_method != "reconstruction":
+                raise ValueError("VMamba 이상 탐지는 재구성 방식만 지원합니다.")
+        elif not mode.startswith("builtin_"):
+            raise ValueError("VMamba 분류·분할은 기본 모델 학습 모드를 선택하세요.")
+    elif mode.startswith("vmamba_"):
+        raise ValueError("VMamba 탐지·이상 탐지 모델을 선택하세요.")
     engine = "dinomaly" if model_id == "dinomaly_vits14" else "custom" if task == "anomaly" else training_engine_name(mode)
     if engine == "dinomaly" and (task != "anomaly" or mode not in {"builtin_finetune", "builtin_transfer", "builtin_resume"}):
         raise ValueError("Dinomaly는 이상 탐지의 사전학습·로컬 가중치·재개 모드를 사용하세요")
@@ -109,16 +131,16 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
                          or (task == "segment" and engine == "builtin")),
         "patch_training": engine == "dinomaly" or (task == "segment" and engine != "sam2") or (engine == "upstream" and task in {"classify", "detect"}),
         "small_object_coverage": task == "detect" and engine == "upstream",
-        "detection_foreground_supervision": task == "detect" and engine == "custom" and not model_id,
+        "detection_foreground_supervision": task == "detect" and engine == "custom" and (not model_id or model_id in DENSE_IDS),
         "original_size_training": (
-            not model_id or model_id in BUILTIN_ADAPTER_IDS | UPSTREAM_ADAPTER_IDS | SAM2_ADAPTER_IDS
+            not model_id or model_id in DENSE_IDS | BUILTIN_ADAPTER_IDS | UPSTREAM_ADAPTER_IDS | SAM2_ADAPTER_IDS
             or model_id in {"efficientnet_b0", "efficientnet_b1", "patchcore_resnet18", "patchcore_wide_resnet50_2"}
         ),
         "models": ["efficientnet_b0", "efficientnet_b1"] if engine == "efficientnet" else [],
         "resume": mode.endswith("_resume") and (task != "anomaly" or engine == "dinomaly"),
         "input_channels": [3] if engine in {"sam2", "upstream"} else [1, 3],
         "augmentation": ["horizontal_flip", "rotation", "color_jitter"] if patchcore or engine == "dinomaly" or task in {"classify", "segment"} or (task == "detect" and engine == "upstream") else [],
-        "layer_debug": not patchcore and not separate_adapter,
+        "layer_debug": not patchcore and not separate_adapter and model_id not in DENSE_IDS,
         "layer_debug_reason": "레이어 관찰은 현재 EfficientNet과 Custom CSP에서 지원합니다. 선택한 모델의 학습 경로에는 연결되어 있지 않습니다.",
         "default_layer_patterns": "features.0,features.1.*,classifier.1" if engine == "efficientnet" else "backbone.stem,backbone.stage1,backbone.stage4",
     }
@@ -145,7 +167,7 @@ def validate_training_options(project, *, require_runnable=True):
         validate_mask2former_num_queries(cfg.mask2former_num_queries)
     if getattr(cfg, "teacher_checkpoint", "") and not capabilities.get("distillation"):
         raise ValueError("교사 증류는 기본 분류·분할 모델과 EfficientNet 학습에서 지원합니다.")
-    if cfg.training_mode in {"builtin_transfer", "builtin_resume", "upstream_transfer", "upstream_resume", "sam2_transfer"} and require_runnable:
+    if cfg.training_mode in {"vmamba_transfer", "builtin_transfer", "builtin_resume", "upstream_transfer", "upstream_resume", "sam2_transfer"} and require_runnable:
         source = getattr(project.model, "pretrained_weights", "")
         if not source or not Path(source).is_file():
             if model_id == "dinov3_vitb16_seg" and cfg.training_mode == "builtin_transfer":
@@ -230,7 +252,7 @@ def validate_training_options(project, *, require_runnable=True):
                      not getattr(cfg, "patch_training", False) or not cfg.patches_per_image):
         raise ValueError("작은 물체가 포함된 패치 우선 선택은 지원되는 탐지 모델의 패치 개수를 지정해야 사용할 수 있습니다.")
     if foreground and not capabilities.get("detection_foreground_supervision", False):
-        raise ValueError("전경 보조 학습은 Custom CSP 객체 탐지에서 지원합니다.")
+        raise ValueError("전경 보조 학습은 Custom CSP와 VMamba 객체 탐지에서 지원합니다.")
     if type(cfg.efficientnet_no_decay) is not bool:
         raise ValueError("EfficientNet weight decay 제외 옵션은 boolean 필요")
     if capabilities["engine"] == "efficientnet" and cfg.efficientnet_model not in capabilities["models"]:

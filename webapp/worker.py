@@ -1,12 +1,13 @@
 """웹 서버와 메모리를 공유하지 않는 계산 프로세스. GUI 모듈을 로드하지 않는다."""
 
 from dataclasses import asdict
-from contextlib import suppress
+from contextlib import chdir, suppress
 import hashlib
 import json
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import time
 import traceback
@@ -352,16 +353,18 @@ def _train_upstream_project(context, project, device):
         ])
     context.emit("log_message", [f"기본 native 모델 학습: {spec.family}/{spec.size}"])
     from dataset.center_crop import configured_center_crop
-    result = train_upstream_model(
-        model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
-        epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
-        device=str(device), weights=source, pretrained=mode == "upstream_finetune", resume=mode == "upstream_resume",
-        use_amp=cfg.use_amp, patience=cfg.early_stop_patience,
-        val_split=data.val_split, seed=0, emit=progress,
-        center_crop=configured_center_crop(cfg),
-        augmentation={key: getattr(cfg.augmentation, key) for key in ("horizontal_flip", "rotation", "color_jitter")},
-        patch_training=cfg.patch_training, patch_scale=cfg.patch_scale, patches_per_image=cfg.patches_per_image,
-        small_object_coverage=getattr(cfg, "small_object_coverage", False))
+    # LibreYOLO creates temporary validation config under relative runs/val.
+    with TemporaryDirectory(prefix="native-val-", dir=context.directory) as validation_dir, chdir(validation_dir):
+        result = train_upstream_model(
+            model_id, original_size_training=cfg.original_size_training, data_root=data.root, class_names=list(data.class_names), output_dir=run_dir,
+            epochs=cfg.epochs, batch_size=cfg.batch_size, learning_rate=cfg.learning_rate,
+            device=str(device), weights=source, pretrained=mode == "upstream_finetune", resume=mode == "upstream_resume",
+            use_amp=cfg.use_amp, patience=cfg.early_stop_patience,
+            val_split=data.val_split, seed=0, emit=progress,
+            center_crop=configured_center_crop(cfg),
+            augmentation={key: getattr(cfg.augmentation, key) for key in ("horizontal_flip", "rotation", "color_jitter")},
+            patch_training=cfg.patch_training, patch_scale=cfg.patch_scale, patches_per_image=cfg.patches_per_image,
+            small_object_coverage=getattr(cfg, "small_object_coverage", False))
     checkpoint = result.get("best_checkpoint")
     if not checkpoint and spec.task != "detect":
         checkpoint = result.get("last_checkpoint")
@@ -553,6 +556,13 @@ def train(context, payload):
             f"{container_spec.display_name}은 일반 train 작업에서 실행할 수 없습니다. "
             "설치된 모델 팩 경로로 pack_train 작업을 사용하세요."
         )
+    if payload.get("prepare_weights"):
+        from studio_bridge.training import training_asset_id
+        from studio_bridge.weights import prepare_weight
+
+        asset_id = training_asset_id(project, project.training.training_mode)
+        if asset_id and prepare_weight(context, asset_id) is None:
+            return {"status": "cancelled", "output": {"runs": []}}
     from core.device_manager import get_device_manager
     from core.accelerator import runtime_report
     device = get_device_manager().get_device(project.training.device)
@@ -608,11 +618,20 @@ def infer(context, payload):
     from core.inference_timing import batch_stage_summary
     from core.inference_review import source_class
     device = get_device_manager().get_device(payload.get("device", "cpu"))
-    engine = load_inference_engine(payload["weights"], device=device, gradcam=payload.get("gradcam", True),
-                                   input_region=payload.get("input_region"), runtime=payload.get("runtime", "auto"),
-                                   threads=payload.get("threads", max(1, min(4, os.cpu_count() or 1))),
-                                   # 데스크톱 추론만 보내는 분할 결함 분석·SAM2 자동 분할 설정. 웹 요청에는 없다.
-                                   segment_review=payload.get("segment_review"), sam2=payload.get("sam2"))
+    if Path(payload["weights"]).suffix.lower() in {".onnx", ".json", ".dvsenc"}:
+        from core.deployed_inference import DeployedInference
+
+        if device.type != "cpu":
+            raise ValueError("이 데스크톱 ONNX 실행기는 CPU를 사용합니다.")
+        engine = DeployedInference(payload["weights"], key_path=payload.get("key_path"),
+                                   runtime=payload.get("runtime", "auto"), threads=payload.get("threads", 4),
+                                   input_region=payload.get("input_region"), segment_review=payload.get("segment_review"))
+    else:
+        engine = load_inference_engine(payload["weights"], device=device, gradcam=payload.get("gradcam", True),
+                                       input_region=payload.get("input_region"), runtime=payload.get("runtime", "auto"),
+                                       threads=payload.get("threads", max(1, min(4, os.cpu_count() or 1))),
+                                       # 데스크톱 추론만 보내는 분할 결함 분석·SAM2 자동 분할 설정. 웹 요청에는 없다.
+                                       segment_review=payload.get("segment_review"), sam2=payload.get("sam2"))
     from core.segmentation_evaluation import project_snapshot
     engine._evaluation_project = project_snapshot(payload.get("project"))
     if callable(getattr(engine, "prepare", None)):
@@ -632,9 +651,11 @@ def infer(context, payload):
         for index, path in enumerate(payload["images"]):
             if context.cancelled():
                 break
+            arrays = {}
+            if payload.get("capture_masks"):
+                engine._capture_ground_truth = lambda target: arrays.__setitem__("ground_truth", target)
             result = engine.infer(path)
             record = {**asdict(result), "index": index, "source_class": source_class(path, payload.get("project"))}
-            arrays = {}
             if engine._current_preview_rgb is not None:
                 arrays["preview"] = engine._current_preview_rgb
             if result.status != "error" and (engine._heatmap_cache is None or engine._heatmap_cache.get("original") is None):
@@ -645,6 +666,9 @@ def infer(context, payload):
                     with Image.open(path) as source:
                         original = display_rgb(np.array(source.convert("RGB") if source.mode == "P" else source))
                 arrays["original"] = original
+            label_map = getattr(engine, "_current_label_map", None)
+            if payload.get("capture_masks") and label_map is not None:
+                arrays["labels"] = label_map
             cache = engine._heatmap_cache
             if cache is not None:
                 if cache.get("image_path", path) != path:
@@ -687,6 +711,7 @@ def infer(context, payload):
             engine._gradcam.release()
     errors = sum(result.status == "error" for result in results)
     output = {"completed": len(results), "total": len(payload["images"]), "errors": errors,
+              "image_path": payload["images"][0] if len(payload["images"]) == 1 else None,
               "input_region": engine.input_region,
               "elapsed_sec": time.perf_counter() - started,
               "inference_summary": batch_stage_summary(results, "inference"),
@@ -719,11 +744,34 @@ def export(context, payload):
             raise ValueError("실제 이미지 ONNX 출력 검증에는 이미지가 1장 이상 있는 비교 경로가 필요합니다")
         context.emit("log_message", [f"실제 이미지 비교 폴더: {validation_dir}"])
     project = payload.get("project", {})
+    project_task = project.get("task")
+    selected_checkpoint = payload.get("selected_checkpoint") is True
     model_id = str(project.get("model", {}).get("model_id", ""))
-    sam2_model_id = model_id if project.get("task") == "segment" and model_id.startswith("sam2_hiera_") else ""
+    sam2_model_id = model_id if not selected_checkpoint and project_task == "segment" and model_id.startswith("sam2_hiera_") else ""
+    log = lambda line: context.emit("log_message", [line])
+    overrides = payload.get("overrides")
+    merge_with = payload.get("merge_with")
+    if merge_with:
+        from export.merge_segmenters import export_merged
+
+        if selected_checkpoint and project_task != "segment":
+            raise ValueError("분할 프로젝트에서 분할 체크포인트를 선택하세요.")
+        if payload.get("precision", "float32") != "float32" or payload.get("dynamic_batch"):
+            raise ValueError("분할 모델 병합은 고정 배치 FP32로 내보내세요.")
+        def merge(path):
+            return export_merged(payload["weights"], merge_with, path, region=(overrides or {}).get("region_size"),
+                                 opset_version=payload.get("opset", 17), verify=True, log=log)
+        if payload.get("encryption_key_path"):
+            from export.model_crypto import encrypted_export
+
+            result = encrypted_export(merge, payload["output"], payload["encryption_key_path"], log=log)
+        else:
+            result = merge(payload["output"])
+        return {"status": "completed", "output": {**result, "merged": True, "verification": "passed"}}
     result = export_checkpoint(payload["weights"], payload["output"],
                                opset_version=payload.get("opset", 17),
                                dynamic_batch=payload.get("dynamic_batch", False), verify=True,
+                               simplify=payload.get("simplify", False), overrides=overrides,
                                validation_dir=validation_dir,
                                allow_precision_fallback=payload.get("allow_precision_fallback", False),
                                encryption_key_path=payload.get("encryption_key_path") or None,
@@ -731,7 +779,8 @@ def export(context, payload):
                                calibration_dir=payload.get("calibration_dir") or None,
                                calibration_count=payload.get("calibration_count", 16),
                                sam2_model_id=sam2_model_id,
-                               log=lambda line: context.emit("log_message", [line]))
+                               expected_task=project_task if selected_checkpoint else None,
+                               log=log)
     validation = result.get("classification_validation")
     if validation:
         selected = validation["selected"]
@@ -825,7 +874,10 @@ def delete_class(context, payload):
         raise ValueError("미리보기 이후 데이터 변경. 클래스 삭제 내용을 다시 확인 필요")
     if context.cancelled():
         return {"status": "cancelled"}
-    archive = ClassManager.delete(project, payload["class_name"], preview=preview)
+    keep_drawings = payload.get("keep_drawings", False)
+    if type(keep_drawings) is not bool:
+        raise ValueError("그리기 기록 보존 여부에는 true 또는 false를 지정하세요.")
+    archive = ClassManager.delete(project, payload["class_name"], preview=preview, keep_drawings=keep_drawings)
     return {"status": "completed", "output": {"archive": archive}}
 
 
@@ -865,6 +917,11 @@ def dataset_edit(context, payload):
     return {"status": "completed", "output": result}
 
 
+def datagen_manage(context, payload):
+    from studio_bridge.synthesis_page import datagen_manage as manage
+    return manage(context, payload)
+
+
 def datagen_train(context, payload):
     from gen.datagen_learning import train
     from gen.datagen_store import DataGenStore
@@ -880,51 +937,6 @@ def datagen_generate(context, payload):
     with exclusive_file(Path.home() / ".deep-vision-studio-datagen" / "compute.lock"), exclusive_file(DataGenStore(project).root / "compute.lock"):
         return generate(context, payload, project)
 
-
-
-def _throttled_progress(context, seconds=1.0):
-    """진행률은 events.jsonl에 줄 단위로 쌓이므로 1초에 한 번(과 마지막)만 쓴다."""
-    last = [0.0]
-
-    def progress(done, total):
-        now = time.monotonic()
-        if done >= total or now - last[0] >= seconds:
-            last[0] = now
-            context.emit("progress_updated", [int(done), int(total)])
-    return progress
-
-
-def gen_studio_train(context, payload):
-    """신규 Data Gen: 작업 공간 이미지로 생성 모델 학습 (데스크톱)."""
-    import torch
-    from gen.diffgen.train import train
-    from gen.diffgen.workspace import Workspace
-    torch.set_num_threads(int(payload.get("threads", max(1, min(4, os.cpu_count() or 1)))))
-    project = restore_project(payload["project"])
-    workspace = Workspace.for_project(project)
-    run_dir = workspace.root / "runs" / payload["run"]
-    try:
-        best = train(workspace, run_dir, payload.get("settings"), log=lambda m: context.emit("log_message", [m]),
-                     progress=_throttled_progress(context), cancelled=context.cancelled, event=context.emit)
-    except InterruptedError:
-        return {"status": "cancelled", "output": {"run": str(run_dir)}}
-    return {"status": "completed", "output": {"run": str(run_dir), "best": str(best)}}
-
-
-def gen_studio_generate(context, payload):
-    """신규 Data Gen: 유사 이미지 또는 지정 영역 불량 생성 → 작업 공간 batches/ (데스크톱)."""
-    import torch
-    from gen.diffgen.generate import run_generation
-    from gen.diffgen.workspace import Workspace
-    torch.set_num_threads(int(payload.get("threads", max(1, min(4, os.cpu_count() or 1)))))
-    workspace = Workspace.for_project(restore_project(payload["project"]))
-    try:
-        output = run_generation(workspace, payload["model"], payload["request"],
-                                log=lambda m: context.emit("log_message", [m]),
-                                progress=_throttled_progress(context), cancelled=context.cancelled)
-    except InterruptedError:
-        return {"status": "cancelled", "output": {}}
-    return {"status": "completed", "output": output}
 
 
 def seg_synthesis(context, payload):
@@ -963,12 +975,91 @@ def project_generation(context, payload):
         return {"status": "cancelled", "output": {}}
 
 
-OPERATIONS = {"project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate,
-              "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+def inference_archive(context, payload):
+    from studio_bridge.inference import archive_inference
+
+    if context.cancelled():
+        return {"status": "cancelled"}
+    result = archive_inference(restore_project(payload["project"]), payload["job"], Path(payload["job_dir"]))
+    return {"status": "completed", "output": result}
+
+
+def project_copy(context, payload):
+    from studio_bridge.project_copy import copy_project
+
+    return copy_project(context, payload)
+
+
+def precision_benchmark(context, payload):
+    from export.precision_job import precision_benchmark as compare
+    return compare(context, payload)
+
+
+def model_settings_job(context, payload):
+    from studio_bridge.model_settings import model_settings_job as run_settings
+    return run_settings(context, payload)
+
+
+def vlm_job(context, payload):
+    from studio_bridge.vlm_settings import vlm_job as run_vlm
+    return run_vlm(context, payload)
+
+
+def annotation_assist(context, payload):
+    from studio_bridge.annotation_assist import annotation_assist as propose
+    return propose(context, payload)
+
+
+def gen_studio_train(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_train as train
+
+    return train(context, payload)
+
+
+def gen_studio_generate(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_generate as generate
+
+    return generate(context, payload)
+
+
+def gen_studio_manage(context, payload):
+    from studio_bridge.diffgen_page import gen_studio_manage as manage
+
+    return manage(context, payload)
+
+
+def training_advice(context, payload):
+    from core.dataset_editor import scan_dataset
+    from core.training_advisor import advise
+    from studio_bridge.training import OPTION_DEFAULTS, _validated
+
+    project = restore_project(payload["project"])
+    draft = payload.get("draft", {})
+    fields = {"training_mode", "input_size", "patch_training", "patch_scale", "original_size_training",
+              "class_weights", "segmentation_loss", "patchcore_crop_enabled", "patchcore_crop_width",
+              "patchcore_crop_height", "model_id"}
+    if not isinstance(draft, dict) or set(draft) - fields:
+        raise ValueError("자동 설정에 사용할 학습 조건이 올바르지 않습니다.")
+    draft = {key: _validated(value, OPTION_DEFAULTS[key], key) for key, value in draft.items()}
+    try:
+        index = scan_dataset(project, context.cancelled)
+    except InterruptedError:
+        return {"status": "cancelled", "output": {}}
+    if context.cancelled():
+        return {"status": "cancelled", "output": {}}
+    for key, value in draft.items():
+        setattr(project.model if key == "model_id" else project.training, key, value)
+    return {"status": "completed", "output": advise(project, index)}
+
+
+OPERATIONS = {"training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+              "gen_studio_manage": gen_studio_manage, "project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
               "defects": defects, "defect_publish": defect_publish, "delete_class": delete_class,
-              "dataset_edit": dataset_edit, "inspect_model": inspect_model}
+              "dataset_edit": dataset_edit, "inspect_model": inspect_model, "project_copy": project_copy,
+              "precision_benchmark": precision_benchmark, "inference_archive": inference_archive,
+              "model_settings_job": model_settings_job, "vlm_job": vlm_job, "annotation_assist": annotation_assist}
 
 
 def run_job(request_path, monitor_parent=True):
@@ -1001,7 +1092,7 @@ def run_job(request_path, monitor_parent=True):
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
-        if request["kind"] in {"train", "infer", "export"}:
+        if request["kind"] in {"train", "infer", "export", "annotation_assist"}:
             import torch
             torch.set_num_threads(threads)
         lock = (request_path.parent / "compute.lock" if parallel_cpu_job(request["kind"], request["payload"])

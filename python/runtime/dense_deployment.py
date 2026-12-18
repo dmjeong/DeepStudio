@@ -166,6 +166,19 @@ def windows(config, pixels):
     return iter(PreparedWindows(config, pixels))
 
 
+def reconstruction_mse_map(config, tensor, output):
+    """Schema 9 compares unnormalized target pixels to the sigmoid reconstruction."""
+    post = config.get("postprocessing", {})
+    if (config.get("task") != "anomaly" or config.get("backend") != "custom"
+            or post.get("score") != "reconstruction_mse_mean" or post.get("map") != "per_pixel_channel_mse"
+            or post.get("comparator") != ">=" or tensor.shape != output.shape or tensor.ndim != 4
+            or tensor.shape[1] != config["input_channels"] or not np.isfinite(output).all()):
+        raise ValueError("재구성 이상 탐지 출력 또는 점수 형식이 다릅니다.")
+    std = np.asarray(config["normalize_std"], np.float32)[None, :, None, None]
+    mean = np.asarray(config["normalize_mean"], np.float32)[None, :, None, None]
+    return np.square(tensor * std + mean - output).mean(axis=1, keepdims=True)
+
+
 def predict_dense(config, bgr, run):
     """Return C×H×W probabilities (segment), or raw 1×H×W anomaly map.
 
@@ -191,7 +204,10 @@ def predict_dense_maps(config, bgr, run_models):
             sums = [np.zeros((channels, ph, pw), np.float32) for _ in predictions]
         th, tw = weight.shape
         for total, outputs in zip(sums, predictions):
-            values = np.asarray(outputs[0] if segment else outputs[1])
+            if config.get("schema_version") == 9:
+                values = reconstruction_mse_map(config, tensor, outputs[0])
+            else:
+                values = np.asarray(outputs[0] if segment else outputs[1])
             if values.shape != (1, channels, *tensor.shape[2:]) or not np.isfinite(values).all():
                 raise ValueError("Invalid dense model output")
             values = values[0]

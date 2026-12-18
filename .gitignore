@@ -21,3 +21,6 @@ tests/csharp/**/bin/
 *.key
 !example/assets/test.dvsenc
 !example/assets/example-only.key
+
+desktop/**/bin/
+desktop/artifacts/

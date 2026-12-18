@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import tempfile
+from time import sleep
 
 from core.project import (ProjectData, DataConfig, ModelConfig, TrainingConfig,
                           AugmentationConfig, RunRecord, ProjectManager)
@@ -37,7 +38,16 @@ def write_json(path, value):
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        # On Windows a concurrent reader can briefly hold the destination open
+        # without delete sharing. Keep the staged file and retry only these errors.
+        for delay in (.01, .02, .04, .08, .16, .32, None):
+            try:
+                os.replace(temporary, path)
+                break
+            except OSError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                sleep(delay)
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
