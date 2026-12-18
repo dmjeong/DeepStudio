@@ -17,6 +17,7 @@ from core.qt_training import TrainWorker, PatchCoreWorker
 from core.training_modes import (training_engine_name, training_capabilities, MODE_LABELS,
                                  BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS, LOCAL_TRANSFORMER_TEACHERS, UPSTREAM_ADAPTER_IDS,
                                  SAM2_ADAPTER_IDS)
+from models.vmamba_catalog import DENSE_IDS as VMAMBA_DENSE_IDS, HYBRID_IDS as VMAMBA_HYBRID_IDS
 from core.training_progress import remaining_seconds, run_description
 from core.training_time import format_hms
 # 마우스 휠로 하이퍼파라미터가 실수로 바뀌는 것을 막는 위젯
@@ -60,14 +61,16 @@ class TrainingWidget(TrainingForm, QWidget):
         """
         is_anomaly = self.project is not None and self.project.task == "anomaly"
         is_dinomaly = self.model_id_combo.currentData() == "dinomaly_vits14"
-        mode = "custom" if is_anomaly and not is_dinomaly else self.mode_combo.currentData()
-        self.mode_group.setVisible(not is_anomaly or is_dinomaly)
+        # VMamba 탐지·이상 탐지도 Dinomaly처럼 초기화 방식(ImageNet / 로컬 / 처음부터)을 직접 고른다
+        own_modes = is_dinomaly or self.model_id_combo.currentData() in VMAMBA_DENSE_IDS
+        mode = "custom" if is_anomaly and not own_modes else self.mode_combo.currentData()
+        self.mode_group.setVisible(not is_anomaly or own_modes)
         # 모델 피커: 파인튜닝에서만
         self.efficientnet_frame.setVisible(str(mode).startswith("efficientnet") and mode != "efficientnet_resume")
         self.efficientnet_model_combo.setEnabled(mode != "efficientnet_resume")
         # 이전 모델 경로: 이어학습에서만
         self.resume_frame.setVisible(mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                                              "upstream_resume", "upstream_transfer", "sam2_transfer"})
+                                              "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"})
         from core.training_modes import MODE_HELP
         help_text = MODE_HELP.get(mode, "지원하지 않는 학습 모드입니다. 현재 엔진을 선택하세요.")
         if mode == "custom" and self.model_id_combo.currentData() in BUILTIN_ADAPTER_IDS:
@@ -117,6 +120,15 @@ class TrainingWidget(TrainingForm, QWidget):
                        ("builtin_transfer", "로컬 Dinomaly / DINOv2 가중치로 시작"),
                        ("builtin_resume", "중단한 Dinomaly 학습 재개")]
             self.mode_desc.setText("정상 이미지만 에폭 학습. 인코더는 고정하고 재구성기를 학습합니다.")
+        elif model_id in VMAMBA_DENSE_IDS:
+            # VMamba 탐지·이상 탐지: 학습 경로가 vmamba_* 모드만 받는다 (기본 'custom'으로 두면 검증에서 막힘).
+            # CNN + VSS 혼합은 ImageNet 가중치가 없어 처음부터 또는 로컬 가중치로만 시작한다.
+            keys = ("vmamba_transfer", "vmamba_scratch") if model_id in VMAMBA_HYBRID_IDS else \
+                ("vmamba_finetune", "vmamba_transfer", "vmamba_scratch")
+            choices = [(key, MODE_LABELS[key]) for key in keys]
+            self.mode_desc.setText(f"선택 모델: {name}\n" + (
+                "이상 탐지는 정상 이미지 재구성 방식으로 학습합니다." if self.project.task == "anomaly" else
+                "VMamba 백본에 탐지 헤드를 연결합니다."))
         elif model_id == "dinov3_vitb16_seg":
             choices = [("builtin_transfer", "DINOv3 공식 백본 또는 Studio 체크포인트로 시작"),
                        ("builtin_scratch", f"{name} 처음부터 학습"),
@@ -180,7 +192,8 @@ class TrainingWidget(TrainingForm, QWidget):
             self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(preferred)))
         finally:
             self.mode_combo.blockSignals(False)
-        self.mode_combo.setEnabled((self.project.task not in {"anomaly", "obb"} or model_id == "dinomaly_vits14") and len(choices) > 1)
+        self.mode_combo.setEnabled((self.project.task not in {"anomaly", "obb"} or model_id == "dinomaly_vits14"
+                                    or model_id in VMAMBA_DENSE_IDS) and len(choices) > 1)
 
     def _set_model_options(self, project):
         """Filter the shared catalog to the current task and restore model_id."""
@@ -283,11 +296,13 @@ class TrainingWidget(TrainingForm, QWidget):
             "Mask2Former는 초기에 검증 손실이 줄어도 mIoU가 한동안 같을 수 있습니다. "
             "0이면 조기 종료 없이 설정한 에폭까지 학습합니다." if mask2former else "")
         if self.project.task == "anomaly":
-            method = "dinomaly" if model_id == "dinomaly_vits14" else "patchcore"
+            # VMamba 이상 탐지는 재구성 방식만 지원한다 (PatchCore로 두면 학습 검증에서 막힘)
+            method = ("dinomaly" if model_id == "dinomaly_vits14" else
+                      "reconstruction" if model_id in VMAMBA_DENSE_IDS else "patchcore")
             self.anomaly_method_combo.blockSignals(True)
             self.anomaly_method_combo.setCurrentIndex(self.anomaly_method_combo.findData(method))
             self.anomaly_method_combo.blockSignals(False)
-            self.anomaly_method_combo.setEnabled(model_id != "dinomaly_vits14")
+            self.anomaly_method_combo.setEnabled(model_id != "dinomaly_vits14" and model_id not in VMAMBA_DENSE_IDS)
             self.project.training.anomaly_method = method
 
         # The selected catalog ID is the source of truth for the worker too.
@@ -943,7 +958,8 @@ class TrainingWidget(TrainingForm, QWidget):
         cfg.scheduler = sch_map.get(self.scheduler_combo.currentIndex(), "cosine")
 
         # ── 학습 모드 ──
-        cfg.training_mode = "custom" if self.project.task == "anomaly" and self.model_id_combo.currentData() != "dinomaly_vits14" else self.mode_combo.currentData()
+        own_modes = self.model_id_combo.currentData() == "dinomaly_vits14" or self.model_id_combo.currentData() in VMAMBA_DENSE_IDS
+        cfg.training_mode = "custom" if self.project.task == "anomaly" and not own_modes else self.mode_combo.currentData()
         cfg.efficientnet_model = self.efficientnet_model_combo.currentData() or "efficientnet_b0"
         cfg.efficientnet_no_decay = self.efficientnet_no_decay_check.isChecked()
         capabilities = self._training_capabilities()
@@ -966,7 +982,7 @@ class TrainingWidget(TrainingForm, QWidget):
         if mcfg.model_id not in {"efficientnet_b0", "efficientnet_b1"} and cfg.training_mode.startswith("efficientnet"):
             cfg.training_mode = "custom"
         if cfg.training_mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                                 "upstream_resume", "upstream_transfer", "sam2_transfer"}:
+                                 "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"}:
             # 이어학습: resume_edit → pretrained_weights
             mcfg.pretrained_weights = self.resume_edit.text().strip()
         elif cfg.training_mode == "custom" and not str(mcfg.model_id).startswith("sam2_hiera_"):

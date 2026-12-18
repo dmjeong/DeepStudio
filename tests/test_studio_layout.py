@@ -20,7 +20,9 @@ def test_supported_task_engine_contract(task, mode, engine):
     assert set(MODE_LABELS) == {"custom", "efficientnet_finetune", "efficientnet_transfer", "efficientnet_resume",
                                 "efficientnet_scratch", "builtin_finetune", "builtin_transfer", "builtin_scratch", "builtin_resume",
                                 "upstream_finetune", "upstream_transfer", "upstream_resume", "upstream_scratch",
-                                "sam2_finetune", "sam2_transfer"}
+                                "sam2_finetune", "sam2_transfer",
+                                # VMamba 탐지·이상 탐지 (WPF 2.0.0v): ImageNet / 로컬 가중치 / 처음부터
+                                "vmamba_finetune", "vmamba_transfer", "vmamba_scratch"}
     assert {key for key in asdict(TrainingConfig()) if key.endswith("_model")} == {"efficientnet_model"}
 
 
