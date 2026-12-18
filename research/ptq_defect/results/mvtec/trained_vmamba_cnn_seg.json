@@ -1,0 +1,12 @@
+{
+ "model": "vmamba_cnn_seg",
+ "best": "/tmp/claude-0/-home-user-DeepStudio/7411caf4-c44f-5711-aeac-58f2ec2206dd/scratchpad/exp/mvtec/models/vmamba_cnn_seg/best.pt",
+ "fp32_json": "/tmp/claude-0/-home-user-DeepStudio/7411caf4-c44f-5711-aeac-58f2ec2206dd/scratchpad/exp/mvtec/models/vmamba_cnn_seg/fp32/model.json",
+ "train_seconds": 6320.319187137,
+ "epochs": 40,
+ "batch": 8,
+ "threads": 4,
+ "pretrained": false,
+ "learning_rate": 0.001,
+ "backbone_lr_mult": 1.0
+}
