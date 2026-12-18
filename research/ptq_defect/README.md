@@ -1,4 +1,4 @@
-# 결함 분할 모델의 CPU INT8 배포 실험 (KolektorSDD2)
+# 결함 분할 모델의 CPU INT8 배포 실험 (KolektorSDD2 · VisA · MVTec AD)
 
 논문 초안 "Defect-aware INT8 deployment of industrial defect segmentation on CPU"의 실험 코드입니다.
 모든 변환은 앱이 실제로 쓰는 경로(`export.quantize_onnx.quantize_segment`, `export.benchmark_ramp.create_candidate`)를 그대로 호출합니다.
