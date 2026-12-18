@@ -36,11 +36,18 @@ def train_one(model_id, data, out, epochs, batch, threads, log):
     torch.manual_seed(0)
     preset = PRESETS[model_id]
     run = out / model_id
+    # 프로세스가 중간에 끊겼으면(작업 프로세스 재시작 등) 마지막 에폭의 last.pt에서 이어 학습한다.
+    # train_builtin은 resume과 사전학습 시작을 함께 받지 않는다 (가중치는 last.pt에 이미 들어 있음).
+    last = run / "last.pt"
+    resume = last if last.is_file() else None
+    if resume:
+        log(f"이어 학습: {last}")
     started = time.perf_counter()
     best = train_builtin(
         model_id, data, num_classes=2, in_channels=3, epochs=epochs, batch_size=batch,
         learning_rate=preset["learning_rate"], backbone_lr_mult=preset["backbone_lr_mult"],
-        pretrained=preset["pretrained"], original_size_training=True, segmentation_loss="ce_dice",
+        pretrained=preset["pretrained"] and resume is None, resume=resume,
+        original_size_training=True, segmentation_loss="ce_dice",
         class_weights="sqrt", class_names=["background", "defect"], output_dir=run, device="cpu",
         num_workers=0, horizontal_flip=0.5, rotation=0.0, color_jitter=0.1, log=log)
     seconds = time.perf_counter() - started
