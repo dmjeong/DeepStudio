@@ -201,13 +201,24 @@ def _components(mask, min_area):
     return ids, keep, count
 
 
+def _touched(ids, other):
+    """ids의 덩어리 중 other(불리언 마스크)와 겹치는 덩어리 번호 집합 (0 제외)."""
+    touched = np.unique(ids[other])
+    return touched[touched > 0]
+
+
 def image_metrics(pred, truth, min_area):
-    """한 장: (찾은 정답 수, 정답 수, 오검출 수, 영상 판정, 남긴 예측 마스크)."""
+    """한 장: (찾은 정답 수, 정답 수, 오검출 수, 영상 판정, 남긴 예측 마스크).
+
+    덩어리마다 영상 전체를 다시 훑지 않고, 겹치는 픽셀의 덩어리 번호를 한 번에 모은다 (오검출이 많은 모델에서도 빠름).
+    """
     ids, keep, count = _components(pred, min_area)
     kept = keep[ids]
     gt_ids, _, gt_count = _components(truth, 1)
-    found = sum(1 for g in range(1, gt_count) if (kept & (gt_ids == g)).any())
-    false = sum(1 for c in range(1, count) if keep[c] and not ((ids == c) & (truth > 0)).any())
+    found = len(_touched(gt_ids, kept))
+    hit = np.zeros(count, bool)
+    hit[_touched(ids, truth > 0)] = True
+    false = int((keep & ~hit)[1:].sum())
     return found, gt_count - 1, false, bool(kept.any()), kept
 
 
@@ -252,14 +263,21 @@ def evaluate_variant(pred_file, truth, split, min_area, reference=None):
         agree = []
         for i, kept in enumerate(kept_all):
             other = ref_kept[i]
-            a_ids, a_keep, a_count = _components(kept, 1)
-            b_ids, b_keep, b_count = _components(other, 1)
-            added += sum(1 for c in range(1, a_count) if not ((a_ids == c) & other).any())
-            removed += sum(1 for c in range(1, b_count) if not ((b_ids == c) & kept).any())
+            a_ids, _, a_count = _components(kept, 1)
+            b_ids, _, b_count = _components(other, 1)
+            added += (a_count - 1) - len(_touched(a_ids, other))      # FP32에 없던 결함
+            removed += (b_count - 1) - len(_touched(b_ids, kept))     # FP32에 있던 결함이 사라짐
             pred = np.unpackbits(masks[i])[:shape[0] * shape[1]].reshape(shape)
             agree.append(float((pred == ref_masks[i]).mean()))
+        # 뒤집힌 판정의 방향: 정상 영상에서 오검출이 생겼나/사라졌나, 결함 영상에서 놓쳤나/새로 찾았나
+        positive = [bool(g.any()) for g in truth]
+        pairs = list(zip(positive, ref_decisions, decisions))
         out.update(decision_flips=int(flips), components_added=int(added), components_removed=int(removed),
-                   pixel_agreement=float(np.mean(agree)))
+                   pixel_agreement=float(np.mean(agree)),
+                   alarm_added=sum(1 for p, a, b in pairs if not p and not a and b),
+                   alarm_removed=sum(1 for p, a, b in pairs if not p and a and not b),
+                   detection_lost=sum(1 for p, a, b in pairs if p and a and not b),
+                   detection_gained=sum(1 for p, a, b in pairs if p and not a and b))
     return out, (decisions, kept_all, [np.unpackbits(m)[:shape[0] * shape[1]].reshape(shape) for m in masks])
 
 
