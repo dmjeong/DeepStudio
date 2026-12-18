@@ -62,13 +62,19 @@ PROBES = {
 
 def stage_ramp(args):
     import export.benchmark_ramp as ramp
+    import export.ramp_blocks as blocks
+    if args.extra_bridges:
+        # 실험용: INT8 구간을 이어 줄 연산을 늘린다 (앱 기본은 Add·Relu·MaxPool 등만).
+        # Clip(ReLU6), Concat(U-Net 스킵), Resize(업샘플)에서 구간이 끊겨 RAMP가 2층에 그치는지 확인한다.
+        blocks.BRIDGES = tuple(dict.fromkeys((*blocks.BRIDGES, *args.extra_bridges)))
+    suffix = "_xb" if args.extra_bridges else ""
     fp32 = args.models_root / args.model / "fp32" / "model.json"
     cfg = json.loads(fp32.read_text(encoding="utf-8"))
     test_paths = sorted((args.data / "test" / "images").glob("*.png")) + sorted(
         (args.data / "app" / "images" / "val").glob("*.png"))
     for probe in args.probes:
         images, masks = PROBES[probe]
-        out = args.results / args.model / f"ramp_{args.ramp_calib}_{probe}"
+        out = args.results / args.model / f"ramp{suffix}_{args.ramp_calib}_{probe}"
         if (out / "model.json").is_file() and not args.force:
             continue
         if out.exists():
@@ -398,6 +404,7 @@ def main():
     parser.add_argument("--calibs", nargs="+", default=list(CALIBRATIONS))
     parser.add_argument("--probes", nargs="+", default=list(PROBES))
     parser.add_argument("--ramp-calib", default="normal")
+    parser.add_argument("--extra-bridges", nargs="*", default=[], help="RAMP 구간 연결 연산 추가 (실험용)")
     parser.add_argument("--scopes", nargs="+", default=["no_ss2d", "ss2d_only", "encoder_only", "decoder_only"])
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--repeats", type=int, default=30)
