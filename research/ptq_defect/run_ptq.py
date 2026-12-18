@@ -2,6 +2,7 @@
 
     단계 (각각 따로 실행할 수 있다)
       quant   <model>   보정 조건 4가지(normal / natural / balanced / defect)로 INT8 모델 (앱 내보내기와 같은 quantize_segment)
+      scope   <model>   네트워크 부분(SS2D / 인코더 / 디코더)만 INT8 → 어느 부분이 판정을 바꾸는지 (RQ3)
       ramp    <model>   민감도 측정 조건별 RAMP 혼합 정밀도 모델 (앱의 benchmark_ramp.create_candidate)
                           probe-normal   : 정상 영상, 정답 없음 → FP32 예측 = 거의 배경 (main 브랜치 방식과 같은 상황)
                           probe-defectpred: 결함 영상, 정답 없음 → FP32 예측으로 결함 타일 선택
@@ -111,6 +112,64 @@ def stage_ramp(args):
         q = config["export"]["quantization"]
         print(f"{args.model} {out.name}: {time.perf_counter() - started:.0f}s · INT8 노드 {len(q['nodes_to_quantize'])}/"
               f"{q['eligible_nodes']} · {q['selection']['selected']}", flush=True)
+
+
+def _scope_nodes(names, scope):
+    """부분 INT8 범위 (RQ3): 노드 이름으로 네트워크 부분을 나눈다.
+
+        ss2d      VMamba SS2D 블록 안의 투영층 (이름에 '/op/')
+        encoder   백본 (이름이 /backbone 또는 /encoder 로 시작)
+        decoder   그 밖 (디코더·세부 경로·헤드)
+    """
+    ss2d = {n for n in names if "/op/" in n}
+    encoder = {n for n in names if n.startswith(("/backbone", "/encoder"))}
+    decoder = set(names) - encoder
+    chosen = {"no_ss2d": set(names) - ss2d, "ss2d_only": ss2d,
+              "encoder_only": encoder, "decoder_only": decoder}[scope]
+    return [n for n in names if n in chosen]
+
+
+def stage_scope(args):
+    """앱 RAMP와 같은 공통 보정 범위로, 지정한 부분의 Conv·MatMul·Gemm만 INT8로 만든 모델."""
+    import onnx
+    from onnxruntime.quantization import QuantFormat, QuantType, quantize_static
+    import export.benchmark_ramp as ramp
+    from export.quantize_onnx import _set_hw, quantization_input
+    from export.ramp_blocks import HEAVY_OPS
+
+    fp32 = args.models_root / args.model / "fp32" / "model.json"
+    cfg = json.loads(fp32.read_text(encoding="utf-8"))
+    test_paths = sorted((args.data / "test" / "images").glob("*.png")) + sorted(
+        (args.data / "app" / "images" / "val").glob("*.png"))
+    work = args.results / args.model / f"_scope_work_{args.ramp_calib}"
+    work.mkdir(parents=True, exist_ok=True)
+    base_path = Path(ramp.prepare_baseline(fp32, cfg, args.data / "calib" / args.ramp_calib, work, test_paths,
+                                           progress=lambda m: None))
+    cache = base_path.parent / "ranges.json"
+    flexible = base_path.parent / "prepared.onnx"
+    graph_path = flexible if flexible.is_file() else fp32.parent / cfg["model_path"]
+    names = [n.name for n in onnx.load(str(graph_path)).graph.node if n.op_type in HEAVY_OPS]
+    for scope in args.scopes:
+        selected = _scope_nodes(names, scope)
+        out = args.results / args.model / f"scope_{args.ramp_calib}_{scope}"
+        if not selected or ((out / "model.json").is_file() and not args.force):
+            print(f"{args.model} {out.name}: 건너뜀 (노드 {len(selected)}개)", flush=True)
+            continue
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / "model.onnx"
+        quantize_static(quantization_input(graph_path), str(target), None, quant_format=QuantFormat.QDQ,
+                        op_types_to_quantize=list(HEAVY_OPS), nodes_to_quantize=selected,
+                        activation_type=QuantType.QUInt8, weight_type=QuantType.QInt8, per_channel=True,
+                        calibration_cache_path=cache, extra_options={"CalibStridedMinMax": 1})
+        if flexible.is_file():                       # 앱 RAMP처럼 배포 입력 크기로 고정
+            model = onnx.load(str(target))
+            _set_hw(model, cfg["input_height"], cfg["input_width"])
+            onnx.save(model, str(target))
+        config = {**cfg, "model_path": target.name, "verification": "benchmark_only",
+                  "export": {**cfg.get("export", {}), "precision": "mixed_int8_fp32",
+                             "quantization": {"scope": scope, "nodes_to_quantize": selected, "eligible_nodes": len(names)}}}
+        (out / "model.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        print(f"{args.model} {out.name}: INT8 노드 {len(selected)}/{len(names)}", flush=True)
 
 
 # ── 실행·평가 ─────────────────────────────────────────────────
@@ -331,7 +390,7 @@ def stage_analyze(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["quant", "ramp", "eval", "latency", "analyze"])
+    parser.add_argument("stage", choices=["quant", "ramp", "scope", "eval", "latency", "analyze"])
     parser.add_argument("--model", default="unet_resnet18")
     parser.add_argument("--data", type=Path, required=True, help="prepare_ksdd2.py 출력 폴더")
     parser.add_argument("--models-root", type=Path, required=True, help="train_models.py 출력 폴더")
@@ -339,12 +398,13 @@ def main():
     parser.add_argument("--calibs", nargs="+", default=list(CALIBRATIONS))
     parser.add_argument("--probes", nargs="+", default=list(PROBES))
     parser.add_argument("--ramp-calib", default="normal")
+    parser.add_argument("--scopes", nargs="+", default=["no_ss2d", "ss2d_only", "encoder_only", "decoder_only"])
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--repeats", type=int, default=30)
     parser.add_argument("--min-area", type=int, default=32)
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
-    {"quant": stage_quant, "ramp": stage_ramp, "eval": stage_eval, "latency": stage_latency,
+    {"quant": stage_quant, "ramp": stage_ramp, "scope": stage_scope, "eval": stage_eval, "latency": stage_latency,
      "analyze": stage_analyze}[args.stage](args)
 
 
