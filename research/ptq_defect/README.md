@@ -12,6 +12,7 @@ pipeline.sh        모델 하나에 quant → ramp → eval → latency → anal
 summarize.py       결과 표 + 게이트 판정 (평균 게이트 / 판정 게이트)
 resample_summary.py 보정 세트 반복 추출 결과 (조건별 판정 변화 평균 ± 표준편차, Kruskal–Wallis)
 margin.py          뒤집힌 판정이 면적 기준 근처였는지 (FP32·INT8 가장 큰 덩어리)
+stats.py           게이트 오거부율 · 판정 변화 95% CI · McNemar 정확 검정 (나빠진 판정 vs 좋아진 판정)
 results/           이 실험의 결과 (아래)
 ```
 
@@ -39,6 +40,7 @@ python research/ptq_defect/run_ptq.py eval  --model unet_resnet18 --data exp/ksd
 python research/ptq_defect/run_ptq.py analyze --data exp/ksdd2 --models-root exp/main/models --results exp/main/results
 python research/ptq_defect/summarize.py exp/main/results/results.json
 python research/ptq_defect/margin.py exp/main/results unet_resnet18
+python research/ptq_defect/stats.py exp/main/results/results.json
 ```
 
 4코어 CPU 기준 전체 약 5~6시간입니다(ResNet18 학습이 가장 깁니다). 학습이 중간에 끊기면 같은 명령을 다시 실행하세요. `last.pt`에서 이어 학습하고, 끝난 변환·평가는 건너뜁니다.
