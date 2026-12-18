@@ -198,7 +198,9 @@ def stage_scope(args):
     for scope in args.scopes:
         selected = _scope_nodes(names, scope)
         out = args.results / args.model / f"scope_{args.ramp_calib}_{scope}"
-        if not selected or ((out / "model.json").is_file() and not args.force):
+        # SS2D가 없는 CNN에서 no_ss2d는 '모든 무거운 연산 INT8'과 같아 진단 의미가 없다 → 만들지 않음
+        duplicate = len(selected) == len(names)
+        if not selected or duplicate or ((out / "model.json").is_file() and not args.force):
             print(f"{args.model} {out.name}: 건너뜀 (노드 {len(selected)}개)", flush=True)
             continue
         out.mkdir(parents=True, exist_ok=True)

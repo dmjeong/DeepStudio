@@ -13,6 +13,7 @@ summarize.py       결과 표 + 게이트 판정 (평균 게이트 / 판정 게�
 resample_summary.py 보정 세트 반복 추출 결과 (조건별 판정 변화 평균 ± 표준편차, Kruskal–Wallis)
 margin.py          뒤집힌 판정이 면적 기준 근처였는지 (FP32·INT8 가장 큰 덩어리)
 stats.py           게이트 오거부율 · 판정 변화 95% CI · McNemar 정확 검정 (나빠진 판정 vs 좋아진 판정)
+collect_results.py 작업 폴더에서 저장소에 남길 작은 결과 파일만 모음 (영상별 판정 CSV 포함)
 results/           이 실험의 결과 (아래)
 ```
 
@@ -64,7 +65,12 @@ python research/ptq_defect/prepare_anomaly.py visa VisA exp/visa_data --width 38
 # MVTec AD (CC BY-NC-SA 4.0): 공식 페이지(양식 제출) 또는 같은 라이선스의 사본.
 # 이 실험은 Hugging Face foersben/mvtec-ad 사본(원본 readme·license 포함, 영상 5,354장 · 마스크 1,258장 일치)을 썼다.
 python research/ptq_defect/prepare_anomaly.py mvtec mvtec_anomaly_detection exp/mvtec_data --width 384 --height 384
-# 이후 KolektorSDD2와 같은 pipeline.sh · run_ptq.py. VisA는 결함이 작아 analyze에 --min-area 8
+# 이후 KolektorSDD2와 같은 pipeline.sh · run_ptq.py. VisA는 결함이 작아 analyze · margin.py · collect_results.py에 최소 면적 8
+python research/ptq_defect/run_ptq.py analyze --data exp/visa_data --models-root exp/visa/models --results exp/visa/results --min-area 8
+python research/ptq_defect/summarize.py exp/visa/results/results.json > exp/visa/results/summary.md
+python research/ptq_defect/stats.py exp/visa/results/results.json --json exp/visa/results/stats.json
+python research/ptq_defect/margin.py exp/visa/results unet_resnet18 8
+python research/ptq_defect/collect_results.py exp/visa_data exp/visa research/ptq_defect/results/visa --min-area 8
 ```
 
 ## 조건
@@ -104,3 +110,19 @@ FP32 대비로는 영상 판정 뒤집힘, 결함 덩어리 추가·삭제, 픽�
 - 판정 변화는 CNN 층에서 나오고, CNN+VSS의 SS2D 투영층만 INT8이면 1장만 바뀐다.
 
 예측 마스크(`predictions/*.npz`, 약 38MB)는 저장소에 넣지 않았다. 위 재현 명령으로 다시 만든다.
+
+### VisA (`results/visa/`, 384×288, 최소 면적 8px)
+
+12개 범주를 지도 학습용으로 다시 나눴다(시험 840장 = 결함 420 + 정상 420, 정답 결함 덩어리 1,112개).
+결함이 아주 작다: 축소 후 결함 덩어리 면적 중앙값 28px, 52%가 32px 미만, 하위 10%는 1px.
+그래서 FP32 재현율 자체가 낮다(ResNet18 387/1112). 변환 비교는 같은 영상의 FP32와 변형을 짝지어 보므로 영향받지 않는다.
+
+- 전체 INT8 12개: 픽셀 일치 0.99962~0.99987인데 판정이 10~22장(1.2~2.6%) 바뀐다. McNemar로는 12개 모두 정확도 변화가 유의하지 않다(p ≥ 0.15).
+  그래도 12개 모두 어떤 영상에서는 판정이 나빠졌다(결함 놓침 또는 새 알람).
+- 게이트(변형 38개, 해로운 변형 29개): 평균 게이트가 28개를 통과시켰다. 판정 게이트는 4개를 통과시켰다
+  (MobileNetV2 RAMP 3개: 각각 알람 1 + 결함 덩어리 1 놓침, ResNet18 RAMP-연결 확장 1개: 판정 변화 없이 덩어리 1 놓침).
+  해롭지 않은 9개 중 8개를 판정 게이트가 거부했다. 검증 300장에서 0건이라는 조건은 1% 안팎의 드문 변화까지 막지는 못한다.
+- 1스레드 가속: ResNet18 2.7×, MobileNetV2 1.7~1.8×, CNN+VSS 1.2~1.4×.
+- 부분 INT8: MobileNetV2는 인코더만 INT8일 때 46장으로, 전체 INT8(14~18장)보다 많이 바뀐다. 디코더만 INT8이면 1장이다.
+  KolektorSDD2와 같은 순서다(13 vs 6 vs 0). CNN+VSS는 SS2D 투영층만 INT8이면 4장이다.
+- 전체 INT8 판정 변화 176건 중 108건은 FP32·INT8 모두 가장 큰 덩어리가 16px 미만(면적 기준 근처)이다. 나머지도 대부분 65px 이하다.
