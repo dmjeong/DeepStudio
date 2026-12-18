@@ -124,11 +124,11 @@ def _scope_nodes(names, scope):
     """부분 INT8 범위 (RQ3): 노드 이름으로 네트워크 부분을 나눈다.
 
         ss2d      VMamba SS2D 블록 안의 투영층 (이름에 '/op/')
-        encoder   백본 (이름이 /backbone 또는 /encoder 로 시작)
+        encoder   백본 (이름이 /backbone, /stem, /enc… 로 시작: CNN+VSS, ResNet18 U-Net, MobileNetV2 U-Net)
         decoder   그 밖 (디코더·세부 경로·헤드)
     """
     ss2d = {n for n in names if "/op/" in n}
-    encoder = {n for n in names if n.startswith(("/backbone", "/encoder"))}
+    encoder = {n for n in names if n.startswith(("/backbone", "/stem", "/enc"))}
     decoder = set(names) - encoder
     chosen = {"no_ss2d": set(names) - ss2d, "ss2d_only": ss2d,
               "encoder_only": encoder, "decoder_only": decoder}[scope]
