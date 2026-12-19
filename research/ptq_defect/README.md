@@ -78,6 +78,16 @@ python research/ptq_defect/seeds_summary.py \
 
 4코어 CPU에서 시드 하나당 학습만 약 14시간(KolektorSDD2 4.2, VisA 4.4, MVTec AD 5.7시간)이다.
 
+결과는 `results/seeds/<데이터셋>_s<시드>/`(collect_results.py가 모은 파일 + stats.txt · calibration_ranges.txt · analyze_all.txt)와
+`results/seeds/seeds_summary_<데이터셋>.md/.json`(시드 0·1·2 비교)에 있다.
+
+KolektorSDD2 (시드 0·1·2) 요약
+- 모델 성질에 관한 주장(MobileNetV2 인코더만 INT8이 전체 INT8보다 판정을 더 바꿈, CNN+VSS에서 SS2D만 INT8이 가장 적게 바꿈)은 세 시드 모두 유지.
+- 평균 게이트는 해로운 변형을 18/19, 28/33, 17/19 통과시켰다.
+- 판정 게이트가 통과시킨 해로운 변형은 1, 13, 0개. 시드 1의 13개는 대부분 테스트에서 1장만 바뀐 변형이고,
+  그 판정 변화의 절반(13/27)은 FP32와 INT8의 가장 큰 덩어리가 둘 다 최소 면적 32px의 ±4px 안(예: 31 → 32px)이었다.
+  검증 169장 무변화가 보증하는 변화율은 약 3/169 = 1.8%라서 이런 변화는 원리적으로 걸러지지 않는다.
+
 ### VisA · MVTec AD
 
 ```bash

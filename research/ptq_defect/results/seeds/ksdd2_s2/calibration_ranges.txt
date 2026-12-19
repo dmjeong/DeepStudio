@@ -1,0 +1,12 @@
+# vmamba_cnn_seg: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.69 | 최대: /fuse/fuse.0/Conv_output_0 5.08, /backbone/stages.3/stages.3.1/stages.3.1.0/Conv_output_0 3.64, /backbone/stages.2/stages.2.0/stages.2.0.0/Conv_output_0 3.47
+balanced  디코더 중앙값 2.01 | 최대: /fuse/fuse.0/Conv_output_0 4.24, /backbone/stages.3/stages.3.1/stages.3.1.0/Conv_output_0 3.46, /backbone/stages.2/stages.2.0/stages.2.0.0/Conv_output_0 3.01
+defect    디코더 중앙값 2.36 | 최대: /fuse/fuse.0/Conv_output_0 5.47, /fuse/fuse.2/Mul_output_0 4.44, /backbone/stages.2/stages.2.0/stages.2.0.0/Conv_output_0 3.47
+# unet_mobilenetv2: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.61 | 최대: /dec1/dec1.1/dec1.1.2/Relu_output_0 5.33, /dec1/dec1.0/dec1.0.2/Relu_output_0 4.21, /dec2/dec2.1/dec2.1.2/Relu_output_0 2.70
+balanced  디코더 중앙값 1.46 | 최대: /encoder.8/conv/conv.1/conv.1.2/Clip_output_0 3.56, /dec1/dec1.1/dec1.1.2/Relu_output_0 3.22, /encoder.8/conv/conv.0/conv.0.2/Clip_output_0 2.87
+defect    디코더 중앙값 1.76 | 최대: /dec1/dec1.1/dec1.1.2/Relu_output_0 4.64, /dec1/dec1.0/dec1.0.2/Relu_output_0 3.64, /dec2/dec2.1/dec2.1.2/Relu_output_0 2.44
+# unet_resnet18: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.05 | 최대: /dec1/block/block.5/Relu_output_0 3.01, /Resize_4_output_0 3.01, /enc3/enc3.1/relu/Relu_output_0 2.56
+balanced  디코더 중앙값 1.19 | 최대: /stem/stem.2/Relu_output_0 2.90, /pool/MaxPool_output_0 2.90, /Concat_7_output_0 2.90
+defect    디코더 중앙값 1.49 | 최대: /dec1/block/block.5/Relu_output_0 2.69, /Resize_4_output_0 2.69, /enc3/enc3.1/relu_1/Relu_output_0 2.12

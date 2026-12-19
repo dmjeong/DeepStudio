@@ -1,0 +1,44 @@
+변형 38개 중 해로운 변형 33개
+  평균 게이트가 받아들인 해로운 변형: 28
+  판정 게이트가 받아들인 해로운 변형: 13
+  판정 게이트 오거부: 3/5 (95% CI 15-95%)
+
+model              variant                            flips  [95% CI]           worse better  McNemar p
+unet_mobilenetv2   int8_balanced                         8  [ 0.34%,  1.56%]      2      6  0.289
+unet_mobilenetv2   int8_defect                           7  [ 0.28%,  1.43%]      4      3  1.000
+unet_mobilenetv2   int8_natural                          8  [ 0.34%,  1.56%]      4      4  1.000
+unet_mobilenetv2   int8_normal                           9  [ 0.41%,  1.69%]      3      6  0.508
+unet_mobilenetv2   ramp_normal_probe-defectgt            1  [ 0.00%,  0.55%]      1      0  1.000
+unet_mobilenetv2   ramp_normal_probe-defectpred          1  [ 0.00%,  0.55%]      1      0  1.000
+unet_mobilenetv2   ramp_normal_probe-normal              1  [ 0.00%,  0.55%]      1      0  1.000
+unet_mobilenetv2   ramp_xb_normal_probe-defectgt         4  [ 0.11%,  1.02%]      2      2  1.000
+unet_mobilenetv2   ramp_xb_normal_probe-defectpred       3  [ 0.06%,  0.87%]      1      2  1.000
+unet_mobilenetv2   ramp_xb_normal_probe-normal           4  [ 0.11%,  1.02%]      1      3  0.625
+unet_mobilenetv2   scope_normal_decoder_only             0  [ 0.00%,  0.37%]      0      0  1.000
+unet_mobilenetv2   scope_normal_encoder_only            12  [ 0.62%,  2.08%]      3      9  0.146
+unet_resnet18      int8_balanced                         5  [ 0.16%,  1.16%]      3      2  1.000
+unet_resnet18      int8_defect                           4  [ 0.11%,  1.02%]      2      2  1.000
+unet_resnet18      int8_natural                          4  [ 0.11%,  1.02%]      3      1  0.625
+unet_resnet18      int8_normal                           2  [ 0.02%,  0.72%]      2      0  0.500
+unet_resnet18      ramp_normal_probe-defectgt            3  [ 0.06%,  0.87%]      3      0  0.250
+unet_resnet18      ramp_normal_probe-defectpred          1  [ 0.00%,  0.55%]      1      0  1.000
+unet_resnet18      ramp_normal_probe-normal              2  [ 0.02%,  0.72%]      1      1  1.000
+unet_resnet18      ramp_xb_normal_probe-defectgt         1  [ 0.00%,  0.55%]      1      0  1.000
+unet_resnet18      ramp_xb_normal_probe-defectpred       1  [ 0.00%,  0.55%]      1      0  1.000
+unet_resnet18      ramp_xb_normal_probe-normal           0  [ 0.00%,  0.37%]      0      0  1.000
+unet_resnet18      scope_normal_decoder_only             0  [ 0.00%,  0.37%]      0      0  1.000
+unet_resnet18      scope_normal_encoder_only             2  [ 0.02%,  0.72%]      1      1  1.000
+vmamba_cnn_seg     int8_balanced                         7  [ 0.28%,  1.43%]      4      3  1.000
+vmamba_cnn_seg     int8_defect                          12  [ 0.62%,  2.08%]     10      2  0.039
+vmamba_cnn_seg     int8_natural                          9  [ 0.41%,  1.69%]      6      3  0.508
+vmamba_cnn_seg     int8_normal                          10  [ 0.48%,  1.82%]      4      6  0.754
+vmamba_cnn_seg     ramp_normal_probe-defectgt            1  [ 0.00%,  0.55%]      1      0  1.000
+vmamba_cnn_seg     ramp_normal_probe-defectpred          1  [ 0.00%,  0.55%]      1      0  1.000
+vmamba_cnn_seg     ramp_normal_probe-normal              0  [ 0.00%,  0.37%]      0      0  1.000
+vmamba_cnn_seg     ramp_xb_normal_probe-defectgt         0  [ 0.00%,  0.37%]      0      0  1.000
+vmamba_cnn_seg     ramp_xb_normal_probe-defectpred       1  [ 0.00%,  0.55%]      1      0  1.000
+vmamba_cnn_seg     ramp_xb_normal_probe-normal           3  [ 0.06%,  0.87%]      2      1  1.000
+vmamba_cnn_seg     scope_normal_decoder_only             5  [ 0.16%,  1.16%]      4      1  0.375
+vmamba_cnn_seg     scope_normal_encoder_only            10  [ 0.48%,  1.82%]      5      5  1.000
+vmamba_cnn_seg     scope_normal_no_ss2d                 11  [ 0.55%,  1.95%]      4      7  0.549
+vmamba_cnn_seg     scope_normal_ss2d_only                2  [ 0.02%,  0.72%]      1      1  1.000

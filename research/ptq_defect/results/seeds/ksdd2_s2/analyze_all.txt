@@ -1,0 +1,254 @@
+{
+ "unet_mobilenetv2": {
+  "fp32": {
+   "recall": 0.9244,
+   "false": 47,
+   "ap": 0.9492,
+   "iou": 0.6653
+  },
+  "int8_balanced": {
+   "recall": 0.9244,
+   "false": 40,
+   "ap": 0.9471,
+   "iou": 0.6505
+  },
+  "int8_defect": {
+   "recall": 0.9076,
+   "false": 37,
+   "ap": 0.945,
+   "iou": 0.6538
+  },
+  "int8_natural": {
+   "recall": 0.916,
+   "false": 39,
+   "ap": 0.9423,
+   "iou": 0.6508
+  },
+  "int8_normal": {
+   "recall": 0.9244,
+   "false": 44,
+   "ap": 0.9484,
+   "iou": 0.6508
+  },
+  "ramp_normal_probe-defectgt": {
+   "recall": 0.9244,
+   "false": 47,
+   "ap": 0.9488,
+   "iou": 0.6653
+  },
+  "ramp_normal_probe-defectpred": {
+   "recall": 0.9244,
+   "false": 47,
+   "ap": 0.9491,
+   "iou": 0.6652
+  },
+  "ramp_normal_probe-normal": {
+   "recall": 0.9244,
+   "false": 48,
+   "ap": 0.9491,
+   "iou": 0.6651
+  },
+  "ramp_xb_normal_probe-defectgt": {
+   "recall": 0.9244,
+   "false": 47,
+   "ap": 0.9511,
+   "iou": 0.6652
+  },
+  "ramp_xb_normal_probe-defectpred": {
+   "recall": 0.9244,
+   "false": 47,
+   "ap": 0.9489,
+   "iou": 0.6661
+  },
+  "ramp_xb_normal_probe-normal": {
+   "recall": 0.916,
+   "false": 45,
+   "ap": 0.9521,
+   "iou": 0.6648
+  },
+  "scope_normal_decoder_only": {
+   "recall": 0.9244,
+   "false": 46,
+   "ap": 0.9493,
+   "iou": 0.6652
+  },
+  "scope_normal_encoder_only": {
+   "recall": 0.8992,
+   "false": 29,
+   "ap": 0.9425,
+   "iou": 0.6154
+  }
+ },
+ "unet_resnet18": {
+  "fp32": {
+   "recall": 0.8992,
+   "false": 13,
+   "ap": 0.9402,
+   "iou": 0.685
+  },
+  "int8_balanced": {
+   "recall": 0.8908,
+   "false": 14,
+   "ap": 0.9424,
+   "iou": 0.6907
+  },
+  "int8_defect": {
+   "recall": 0.8908,
+   "false": 15,
+   "ap": 0.9387,
+   "iou": 0.6857
+  },
+  "int8_natural": {
+   "recall": 0.8908,
+   "false": 13,
+   "ap": 0.9396,
+   "iou": 0.6913
+  },
+  "int8_normal": {
+   "recall": 0.8824,
+   "false": 13,
+   "ap": 0.9367,
+   "iou": 0.6877
+  },
+  "ramp_normal_probe-defectgt": {
+   "recall": 0.8908,
+   "false": 11,
+   "ap": 0.9396,
+   "iou": 0.6843
+  },
+  "ramp_normal_probe-defectpred": {
+   "recall": 0.8992,
+   "false": 13,
+   "ap": 0.9402,
+   "iou": 0.685
+  },
+  "ramp_normal_probe-normal": {
+   "recall": 0.8824,
+   "false": 11,
+   "ap": 0.9406,
+   "iou": 0.6826
+  },
+  "ramp_xb_normal_probe-defectgt": {
+   "recall": 0.8992,
+   "false": 13,
+   "ap": 0.9402,
+   "iou": 0.685
+  },
+  "ramp_xb_normal_probe-defectpred": {
+   "recall": 0.8992,
+   "false": 13,
+   "ap": 0.9402,
+   "iou": 0.685
+  },
+  "ramp_xb_normal_probe-normal": {
+   "recall": 0.8992,
+   "false": 13,
+   "ap": 0.9402,
+   "iou": 0.685
+  },
+  "scope_normal_decoder_only": {
+   "recall": 0.8992,
+   "false": 12,
+   "ap": 0.9401,
+   "iou": 0.6848
+  },
+  "scope_normal_encoder_only": {
+   "recall": 0.8824,
+   "false": 11,
+   "ap": 0.9376,
+   "iou": 0.6858
+  }
+ },
+ "vmamba_cnn_seg": {
+  "fp32": {
+   "recall": 0.916,
+   "false": 109,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "int8_balanced": {
+   "recall": 0.916,
+   "false": 106,
+   "ap": 0.9171,
+   "iou": 0.5185
+  },
+  "int8_defect": {
+   "recall": 0.9244,
+   "false": 114,
+   "ap": 0.917,
+   "iou": 0.5192
+  },
+  "int8_natural": {
+   "recall": 0.9076,
+   "false": 104,
+   "ap": 0.9153,
+   "iou": 0.526
+  },
+  "int8_normal": {
+   "recall": 0.916,
+   "false": 108,
+   "ap": 0.9179,
+   "iou": 0.5148
+  },
+  "ramp_normal_probe-defectgt": {
+   "recall": 0.916,
+   "false": 109,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "ramp_normal_probe-defectpred": {
+   "recall": 0.916,
+   "false": 109,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "ramp_normal_probe-normal": {
+   "recall": 0.916,
+   "false": 108,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "ramp_xb_normal_probe-defectgt": {
+   "recall": 0.916,
+   "false": 109,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "ramp_xb_normal_probe-defectpred": {
+   "recall": 0.916,
+   "false": 108,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "ramp_xb_normal_probe-normal": {
+   "recall": 0.916,
+   "false": 109,
+   "ap": 0.9174,
+   "iou": 0.5158
+  },
+  "scope_normal_decoder_only": {
+   "recall": 0.916,
+   "false": 115,
+   "ap": 0.917,
+   "iou": 0.5143
+  },
+  "scope_normal_encoder_only": {
+   "recall": 0.916,
+   "false": 107,
+   "ap": 0.9182,
+   "iou": 0.5171
+  },
+  "scope_normal_no_ss2d": {
+   "recall": 0.916,
+   "false": 107,
+   "ap": 0.9179,
+   "iou": 0.5148
+  },
+  "scope_normal_ss2d_only": {
+   "recall": 0.916,
+   "false": 108,
+   "ap": 0.9174,
+   "iou": 0.5159
+  }
+ }
+}
