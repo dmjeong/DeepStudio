@@ -1,0 +1,12 @@
+# vmamba_cnn_seg: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.04 | 최대: /backbone/stages.2/stages.2.0/stages.2.0.0/Conv_output_0 1.50, /backbone/stages.1/stages.1.1/stages.1.1.0/Conv_output_0 1.46, /decoder.1/decoder.1.0/Conv_output_0 1.36
+balanced  디코더 중앙값 1.01 | 최대: /backbone/stages.2/stages.2.0/stages.2.0.0/Conv_output_0 1.53, /backbone/stages.1/stages.1.1/stages.1.1.0/Conv_output_0 1.48, /decoder.1/decoder.1.0/Conv_output_0 1.37
+defect    디코더 중앙값 1.00 | 최대: /backbone/stages.1/stages.1.1/stages.1.1.2/Mul_output_0 1.67, /Concat_3_output_0 1.67, /backbone/stages.1/stages.1.0/stages.1.0.2/Mul_output_0 1.42
+# unet_mobilenetv2: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.05 | 최대: /dec1/dec1.0/dec1.0.2/Relu_output_0 1.79, /dec3/dec3.1/dec3.1.2/Relu_output_0 1.69, /Resize_2_output_0 1.69
+balanced  디코더 중앙값 1.22 | 최대: /dec2/dec2.1/dec2.1.2/Relu_output_0 1.83, /Resize_3_output_0 1.83, /dec1/dec1.0/dec1.0.2/Relu_output_0 1.77
+defect    디코더 중앙값 2.43 | 최대: /dec2/dec2.1/dec2.1.2/Relu_output_0 3.90, /Resize_3_output_0 3.90, /dec1/dec1.1/dec1.1.2/Relu_output_0 3.84
+# unet_resnet18: 활성값 범위 비율 (조건 / normal), 큰 순서 3개와 디코더 중앙값
+natural   디코더 중앙값 1.26 | 최대: /Concat_7_output_0 1.93, /dec2/block/block.5/Relu_output_0 1.92, /Resize_3_output_0 1.92
+balanced  디코더 중앙값 1.25 | 최대: /enc2/enc2.1/relu/Relu_output_0 1.91, /enc4/enc4.1/conv2/Conv_output_0 1.51, /Concat_7_output_0 1.51
+defect    디코더 중앙값 3.34 | 최대: /dec4/block/block.2/Relu_output_0 5.78, /Concat_7_output_0 4.94, /dec2/block/block.5/Relu_output_0 4.88
