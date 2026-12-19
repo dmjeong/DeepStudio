@@ -15,6 +15,8 @@ margin.py          뒤집힌 판정이 면적 기준 근처였는지 (FP32·INT8
 stats.py           게이트 오거부율 · 판정 변화 95% CI · McNemar 정확 검정 (나빠진 판정 vs 좋아진 판정)
 collect_results.py 작업 폴더에서 저장소에 남길 작은 결과 파일만 모음 (영상별 판정 CSV 포함)
 calib_ranges.py    보정 조건별 INT8 활성값 범위 비율 (정상 보정이 디코더 범위를 얼마나 좁게 잡는지)
+run_seeds.sh       학습 시드 반복: 데이터셋 하나 × 시드 하나를 학습부터 통계까지 (지연 측정 생략)
+seeds_summary.py   시드별 결과를 모아 게이트 합계·모델별 숫자·주장 유지 여부를 표로
 results/           이 실험의 결과 (아래)
 ```
 
@@ -57,6 +59,24 @@ done
 python research/ptq_defect/run_ptq.py analyze --data exp/ksdd2 --models-root exp/main/models --results exp/main/resample
 python research/ptq_defect/resample_summary.py exp/main/resample/results.json
 ```
+
+### 학습 시드 반복 (시드 0·1·2)
+
+첫 실행이 시드 0이다(`torch.manual_seed(0)`만 고정, 증강의 `random`은 고정하지 않았고 끊긴 학습은 `last.pt`에서 이어 했다).
+시드 1·2는 `train_models.py --seed`로 torch·random·numpy를 모두 고정한다. 같은 시드로 두 번 학습하면 가중치가 같고, 시드가 다르면 달라지는 것을 확인했다.
+
+```bash
+# 데이터셋 하나 × 시드 하나 (최소 면적: KolektorSDD2·MVTec AD 32, VisA 8)
+research/ptq_defect/run_seeds.sh python exp/ksdd2 exp/seeds/ksdd2_s1 1 32
+research/ptq_defect/run_seeds.sh python exp/ksdd2 exp/seeds/ksdd2_s2 2 32
+# 모으기
+python research/ptq_defect/seeds_summary.py \
+  --run KolektorSDD2 0 research/ptq_defect/results/results.json \
+  --run KolektorSDD2 1 exp/seeds/ksdd2_s1/results/results.json \
+  --run KolektorSDD2 2 exp/seeds/ksdd2_s2/results/results.json
+```
+
+4코어 CPU에서 시드 하나당 학습만 약 14시간(KolektorSDD2 4.2, VisA 4.4, MVTec AD 5.7시간)이다.
 
 ### VisA · MVTec AD
 

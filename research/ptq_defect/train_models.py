@@ -29,11 +29,24 @@ PRESETS = {
 }
 
 
-def train_one(model_id, data, out, epochs, batch, threads, log):
+def seed_everything(seed):
+    """학습 시드 반복용: 가중치 초기화·배치 순서(torch), 증강 뒤집기(random), 패치 추출(numpy)을 모두 고정."""
+    import random
+    import numpy as np
+    import torch
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def train_one(model_id, data, out, epochs, batch, threads, log, seed=None):
     import torch
     from train.train_builtin import train_builtin
     torch.set_num_threads(threads)
-    torch.manual_seed(0)
+    if seed is None:
+        torch.manual_seed(0)          # 첫 실행(시드 0)과 같은 동작: torch만 고정
+    else:
+        seed_everything(seed)
     preset = PRESETS[model_id]
     run = out / model_id
     # 프로세스가 중간에 끊겼으면(작업 프로세스 재시작 등) 마지막 에폭의 last.pt에서 이어 학습한다.
@@ -70,6 +83,8 @@ def main():
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--seed", type=int, default=None,
+                        help="학습 시드 (없으면 첫 실행과 같이 torch만 0으로 고정)")
     args = parser.parse_args()
     for model_id in args.models:
         out = args.out / model_id
@@ -80,10 +95,13 @@ def main():
             stream.write(f"{message}\n")
             stream.flush()
 
-        best, seconds = train_one(model_id, args.data, args.out, args.epochs, args.batch, args.threads, log)
+        best, seconds = train_one(model_id, args.data, args.out, args.epochs, args.batch, args.threads, log,
+                                  seed=args.seed)
         config = export_one(best, out, log)
         record = {"model": model_id, "best": str(best), "fp32_json": str(config), "train_seconds": seconds,
-                  "epochs": args.epochs, "batch": args.batch, "threads": args.threads, **PRESETS[model_id]}
+                  "epochs": args.epochs, "batch": args.batch, "threads": args.threads,
+                  "seed": 0 if args.seed is None else args.seed, "seeded": "torch" if args.seed is None else "torch+random+numpy",
+                  **PRESETS[model_id]}
         (out / "trained.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         print(json.dumps(record), flush=True)
 
