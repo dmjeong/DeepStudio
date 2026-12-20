@@ -1,0 +1,1 @@
+{'event': 'best_epoch_updated', 'epoch': 22, 'train_loss': 0.42881025830904645, 'val_loss': 0.6580403574307759, 'metrics': {'mIoU': 0.821072093203921, 'dice_score': 0.8912737561436261, 'val_loss': 0.6580403574307759}}

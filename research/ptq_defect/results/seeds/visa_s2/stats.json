@@ -1,0 +1,1013 @@
+{
+ "gates": {
+  "unet_mobilenetv2": {
+   "int8_balanced": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 7,
+    "test_flips": 20,
+    "test_changed_components": 48,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 0,
+    "detection_lost": 10,
+    "detection_gained": 8
+   },
+   "int8_defect": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -7,
+    "test_flips": 25,
+    "test_changed_components": 51,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 1,
+    "detection_lost": 6,
+    "detection_gained": 17
+   },
+   "int8_natural": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 5,
+    "test_flips": 14,
+    "test_changed_components": 42,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 0,
+    "detection_lost": 5,
+    "detection_gained": 8
+   },
+   "int8_normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 7,
+    "test_flips": 24,
+    "test_changed_components": 54,
+    "harm": true,
+    "alarm_added": 3,
+    "alarm_removed": 0,
+    "detection_lost": 10,
+    "detection_gained": 11
+   },
+   "ramp_normal_probe-defectgt": {
+    "average_gate": true,
+    "decision_gate": true,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 1,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 1
+   },
+   "ramp_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 4,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 1
+   },
+   "ramp_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 0,
+    "test_changed_components": 0,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_xb_normal_probe-defectgt": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -6,
+    "test_flips": 5,
+    "test_changed_components": 17,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 4
+   },
+   "ramp_xb_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -6,
+    "test_flips": 5,
+    "test_changed_components": 17,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 4
+   },
+   "ramp_xb_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 2,
+    "test_changed_components": 3,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 1,
+    "detection_lost": 0,
+    "detection_gained": 1
+   },
+   "scope_normal_decoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 2,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 1
+   },
+   "scope_normal_encoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -8,
+    "test_flips": 44,
+    "test_changed_components": 97,
+    "harm": true,
+    "alarm_added": 8,
+    "alarm_removed": 1,
+    "detection_lost": 14,
+    "detection_gained": 21
+   }
+  },
+  "unet_resnet18": {
+   "int8_balanced": {
+    "average_gate": false,
+    "decision_gate": false,
+    "test_lost_defects": 8,
+    "test_flips": 12,
+    "test_changed_components": 22,
+    "harm": true,
+    "alarm_added": 4,
+    "alarm_removed": 1,
+    "detection_lost": 7,
+    "detection_gained": 0
+   },
+   "int8_defect": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 7,
+    "test_flips": 11,
+    "test_changed_components": 27,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 1,
+    "detection_lost": 8,
+    "detection_gained": 0
+   },
+   "int8_natural": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 8,
+    "test_flips": 11,
+    "test_changed_components": 31,
+    "harm": true,
+    "alarm_added": 3,
+    "alarm_removed": 1,
+    "detection_lost": 6,
+    "detection_gained": 1
+   },
+   "int8_normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 3,
+    "test_flips": 8,
+    "test_changed_components": 27,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 1,
+    "detection_lost": 4,
+    "detection_gained": 2
+   },
+   "ramp_normal_probe-defectgt": {
+    "average_gate": false,
+    "decision_gate": false,
+    "test_lost_defects": 3,
+    "test_flips": 9,
+    "test_changed_components": 29,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 1,
+    "detection_lost": 4,
+    "detection_gained": 2
+   },
+   "ramp_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -5,
+    "test_flips": 5,
+    "test_changed_components": 18,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 2
+   },
+   "ramp_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 2,
+    "test_changed_components": 7,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "ramp_xb_normal_probe-defectgt": {
+    "average_gate": false,
+    "decision_gate": false,
+    "test_lost_defects": 3,
+    "test_flips": 9,
+    "test_changed_components": 29,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 1,
+    "detection_lost": 4,
+    "detection_gained": 2
+   },
+   "ramp_xb_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -5,
+    "test_flips": 5,
+    "test_changed_components": 18,
+    "harm": true,
+    "alarm_added": 2,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 2
+   },
+   "ramp_xb_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 2,
+    "test_changed_components": 7,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "scope_normal_decoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -3,
+    "test_flips": 6,
+    "test_changed_components": 16,
+    "harm": true,
+    "alarm_added": 4,
+    "alarm_removed": 0,
+    "detection_lost": 2,
+    "detection_gained": 0
+   },
+   "scope_normal_encoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -3,
+    "test_flips": 17,
+    "test_changed_components": 44,
+    "harm": true,
+    "alarm_added": 5,
+    "alarm_removed": 1,
+    "detection_lost": 4,
+    "detection_gained": 7
+   }
+  },
+  "vmamba_cnn_seg": {
+   "int8_balanced": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 4,
+    "test_changed_components": 50,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 1,
+    "detection_lost": 3,
+    "detection_gained": 0
+   },
+   "int8_defect": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 3,
+    "test_changed_components": 49,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 1,
+    "detection_lost": 2,
+    "detection_gained": 0
+   },
+   "int8_natural": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 35,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "int8_normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 0,
+    "test_flips": 1,
+    "test_changed_components": 32,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "ramp_normal_probe-defectgt": {
+    "average_gate": true,
+    "decision_gate": true,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 0,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": true,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 0,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 1,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_xb_normal_probe-defectgt": {
+    "average_gate": true,
+    "decision_gate": true,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 0,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_xb_normal_probe-defectpred": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 1,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "ramp_xb_normal_probe-normal": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 0,
+    "test_flips": 0,
+    "test_changed_components": 1,
+    "harm": false,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "scope_normal_decoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 17,
+    "harm": true,
+    "alarm_added": 1,
+    "alarm_removed": 0,
+    "detection_lost": 0,
+    "detection_gained": 0
+   },
+   "scope_normal_encoder_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": 1,
+    "test_flips": 2,
+    "test_changed_components": 31,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 1,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "scope_normal_no_ss2d": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 1,
+    "test_changed_components": 33,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 0
+   },
+   "scope_normal_ss2d_only": {
+    "average_gate": true,
+    "decision_gate": false,
+    "test_lost_defects": -1,
+    "test_flips": 2,
+    "test_changed_components": 4,
+    "harm": true,
+    "alarm_added": 0,
+    "alarm_removed": 0,
+    "detection_lost": 1,
+    "detection_gained": 1
+   }
+  }
+ },
+ "variants": [
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "int8_balanced",
+   "n_test": 840,
+   "flips": 20,
+   "flip_ci95": [
+    0.014602728508286625,
+    0.03653324321977883
+   ],
+   "worse": 12,
+   "better": 8,
+   "mcnemar_p": 0.5034446716308594,
+   "pixel_agreement": 0.9998025453490135
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "int8_defect",
+   "n_test": 840,
+   "flips": 25,
+   "flip_ci95": [
+    0.019350991641189214,
+    0.04362237723614831
+   ],
+   "worse": 7,
+   "better": 18,
+   "mcnemar_p": 0.043285250663757324,
+   "pixel_agreement": 0.9997857095493001
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "int8_natural",
+   "n_test": 840,
+   "flips": 14,
+   "flip_ci95": [
+    0.009141006597750783,
+    0.027805859137257444
+   ],
+   "worse": 6,
+   "better": 8,
+   "mcnemar_p": 0.79052734375,
+   "pixel_agreement": 0.9997940198033785
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "int8_normal",
+   "n_test": 840,
+   "flips": 24,
+   "flip_ci95": [
+    0.018390197986079736,
+    0.04221506484824489
+   ],
+   "worse": 13,
+   "better": 11,
+   "mcnemar_p": 0.8388197422027588,
+   "pixel_agreement": 0.9998001017898478
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 0,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999911515170304
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 0,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999740250737158
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-normal",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999909039317407
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_xb_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 5,
+   "flip_ci95": [
+    0.001935462671527764,
+    0.01383580716074163
+   ],
+   "worse": 1,
+   "better": 4,
+   "mcnemar_p": 0.375,
+   "pixel_agreement": 0.9999089316716271
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_xb_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 5,
+   "flip_ci95": [
+    0.001935462671527764,
+    0.01383580716074163
+   ],
+   "worse": 1,
+   "better": 4,
+   "mcnemar_p": 0.375,
+   "pixel_agreement": 0.9999089316716271
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_xb_normal_probe-normal",
+   "n_test": 840,
+   "flips": 2,
+   "flip_ci95": [
+    0.00028847455351821096,
+    0.008574112198212167
+   ],
+   "worse": 0,
+   "better": 2,
+   "mcnemar_p": 0.5,
+   "pixel_agreement": 0.9999872762690146
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "scope_normal_decoder_only",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 0,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.999976490162037
+  },
+  {
+   "model": "unet_mobilenetv2",
+   "variant": "scope_normal_encoder_only",
+   "n_test": 840,
+   "flips": 44,
+   "flip_ci95": [
+    0.038314561850437426,
+    0.06968403312306035
+   ],
+   "worse": 22,
+   "better": 22,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9995303091758985
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "int8_balanced",
+   "n_test": 840,
+   "flips": 12,
+   "flip_ci95": [
+    0.007402844586500224,
+    0.024821186865924452
+   ],
+   "worse": 11,
+   "better": 1,
+   "mcnemar_p": 0.00634765625,
+   "pixel_agreement": 0.99986839227155
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "int8_defect",
+   "n_test": 840,
+   "flips": 11,
+   "flip_ci95": [
+    0.006554732108507471,
+    0.023309959776684763
+   ],
+   "worse": 10,
+   "better": 1,
+   "mcnemar_p": 0.01171875,
+   "pixel_agreement": 0.9998691027336861
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "int8_natural",
+   "n_test": 840,
+   "flips": 11,
+   "flip_ci95": [
+    0.006554732108507471,
+    0.023309959776684763
+   ],
+   "worse": 9,
+   "better": 2,
+   "mcnemar_p": 0.0654296875,
+   "pixel_agreement": 0.9998650229586915
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "int8_normal",
+   "n_test": 840,
+   "flips": 8,
+   "flip_ci95": [
+    0.004120417879881868,
+    0.018679064154074828
+   ],
+   "worse": 5,
+   "better": 3,
+   "mcnemar_p": 0.7265625,
+   "pixel_agreement": 0.999858833326444
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 9,
+   "flip_ci95": [
+    0.004910631464889268,
+    0.02024124531215231
+   ],
+   "worse": 6,
+   "better": 3,
+   "mcnemar_p": 0.5078125,
+   "pixel_agreement": 0.999894970014192
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 5,
+   "flip_ci95": [
+    0.001935462671527764,
+    0.01383580716074163
+   ],
+   "worse": 3,
+   "better": 2,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999280710909944
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_normal_probe-normal",
+   "n_test": 840,
+   "flips": 2,
+   "flip_ci95": [
+    0.00028847455351821096,
+    0.008574112198212167
+   ],
+   "worse": 2,
+   "better": 0,
+   "mcnemar_p": 0.5,
+   "pixel_agreement": 0.9999701821194334
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 9,
+   "flip_ci95": [
+    0.004910631464889268,
+    0.02024124531215231
+   ],
+   "worse": 6,
+   "better": 3,
+   "mcnemar_p": 0.5078125,
+   "pixel_agreement": 0.999894970014192
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 5,
+   "flip_ci95": [
+    0.001935462671527764,
+    0.01383580716074163
+   ],
+   "worse": 3,
+   "better": 2,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999280710909944
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-normal",
+   "n_test": 840,
+   "flips": 2,
+   "flip_ci95": [
+    0.00028847455351821096,
+    0.008574112198212167
+   ],
+   "worse": 2,
+   "better": 0,
+   "mcnemar_p": 0.5,
+   "pixel_agreement": 0.9999701821194334
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "scope_normal_decoder_only",
+   "n_test": 840,
+   "flips": 6,
+   "flip_ci95": [
+    0.002625681505156286,
+    0.015481740533324557
+   ],
+   "worse": 6,
+   "better": 0,
+   "mcnemar_p": 0.03125,
+   "pixel_agreement": 0.9999534001426092
+  },
+  {
+   "model": "unet_resnet18",
+   "variant": "scope_normal_encoder_only",
+   "n_test": 840,
+   "flips": 17,
+   "flip_ci95": [
+    0.011832554276343166,
+    0.03220592035541391
+   ],
+   "worse": 9,
+   "better": 8,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9998549042555391
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "int8_balanced",
+   "n_test": 840,
+   "flips": 4,
+   "flip_ci95": [
+    0.0012989368710455184,
+    0.012147133934041276
+   ],
+   "worse": 3,
+   "better": 1,
+   "mcnemar_p": 0.625,
+   "pixel_agreement": 0.9998095530891755
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "int8_defect",
+   "n_test": 840,
+   "flips": 3,
+   "flip_ci95": [
+    0.0007371208759911289,
+    0.010401453509213239
+   ],
+   "worse": 2,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9998018456514549
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "int8_natural",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 1,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9998098544973546
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "int8_normal",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 1,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.999802631465636
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999987297798171
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999987297798171
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_normal_probe-normal",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999933044325948
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_xb_normal_probe-defectgt",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999987297798171
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_xb_normal_probe-defectpred",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999933044325948
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_xb_normal_probe-normal",
+   "n_test": 840,
+   "flips": 0,
+   "flip_ci95": [
+    0.0,
+    0.004381894521780572
+   ],
+   "worse": 0,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999933044325948
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_decoder_only",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 1,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9998795659033289
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_encoder_only",
+   "n_test": 840,
+   "flips": 2,
+   "flip_ci95": [
+    0.00028847455351821096,
+    0.008574112198212167
+   ],
+   "worse": 1,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.999834849847057
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_no_ss2d",
+   "n_test": 840,
+   "flips": 1,
+   "flip_ci95": [
+    3.0139793387645756e-05,
+    0.00661488734314979
+   ],
+   "worse": 1,
+   "better": 0,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9998043107397762
+  },
+  {
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_ss2d_only",
+   "n_test": 840,
+   "flips": 2,
+   "flip_ci95": [
+    0.00028847455351821096,
+    0.008574112198212167
+   ],
+   "worse": 1,
+   "better": 1,
+   "mcnemar_p": 1.0,
+   "pixel_agreement": 0.9999879867311509
+  }
+ ],
+ "summary": {
+  "variants": 38,
+  "harmful": 27,
+  "average_gate_accepted_harmful": 24,
+  "decision_gate_accepted_harmful": 0,
+  "not_harmful": 11,
+  "decision_gate_false_rejections": 7,
+  "decision_gate_false_rejection_ci95": [
+   0.30790471501167715,
+   0.8907365561809019
+  ],
+  "average_gate_rejected_not_harmful": 0
+ }
+}

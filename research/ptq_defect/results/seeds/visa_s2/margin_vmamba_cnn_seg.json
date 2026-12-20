@@ -1,0 +1,190 @@
+{
+ "model": "vmamba_cnn_seg",
+ "all_images": {
+  "area_margin_median": 3.0,
+  "share_within_1_doubling": 0.014285714285714285,
+  "share_within_prob_0_2": 0.11547619047619048
+ },
+ "variants": {
+  "int8_balanced": {
+   "flips": 4,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     31,
+     0
+    ],
+    [
+     11,
+     0
+    ],
+    [
+     12,
+     5
+    ],
+    [
+     11,
+     6
+    ]
+   ],
+   "near_threshold": 3,
+   "large_component": 1,
+   "flipped_area_margin_max": 1.9541963103868751,
+   "flipped_prob_margin_max": 0.13099175691604614
+  },
+  "int8_defect": {
+   "flips": 3,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     60,
+     0
+    ],
+    [
+     11,
+     0
+    ],
+    [
+     11,
+     0
+    ]
+   ],
+   "near_threshold": 2,
+   "large_component": 1,
+   "flipped_area_margin_max": 2.9068905956085187,
+   "flipped_prob_margin_max": 0.13099175691604614
+  },
+  "int8_natural": {
+   "flips": 1,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     11,
+     3
+    ]
+   ],
+   "near_threshold": 1,
+   "large_component": 0,
+   "flipped_area_margin_max": 0.45943161863729726,
+   "flipped_prob_margin_max": 0.020401954650878906
+  },
+  "int8_normal": {
+   "flips": 1,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     11,
+     0
+    ]
+   ],
+   "near_threshold": 1,
+   "large_component": 0,
+   "flipped_area_margin_max": 0.45943161863729726,
+   "flipped_prob_margin_max": 0.020401954650878906
+  },
+  "ramp_normal_probe-defectgt": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "ramp_normal_probe-defectpred": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "ramp_normal_probe-normal": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "ramp_xb_normal_probe-defectgt": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "ramp_xb_normal_probe-defectpred": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "ramp_xb_normal_probe-normal": {
+   "flips": 0,
+   "flipped_largest_area_fp32_to_variant": [],
+   "near_threshold": 0,
+   "large_component": 0,
+   "flipped_area_margin_max": null,
+   "flipped_prob_margin_max": null
+  },
+  "scope_normal_decoder_only": {
+   "flips": 1,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     0,
+     63
+    ]
+   ],
+   "near_threshold": 0,
+   "large_component": 1,
+   "flipped_area_margin_max": 3.0,
+   "flipped_prob_margin_max": 0.027687817811965942
+  },
+  "scope_normal_encoder_only": {
+   "flips": 2,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     60,
+     2
+    ],
+    [
+     11,
+     0
+    ]
+   ],
+   "near_threshold": 1,
+   "large_component": 1,
+   "flipped_area_margin_max": 2.9068905956085187,
+   "flipped_prob_margin_max": 0.020401954650878906
+  },
+  "scope_normal_no_ss2d": {
+   "flips": 1,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     11,
+     0
+    ]
+   ],
+   "near_threshold": 1,
+   "large_component": 0,
+   "flipped_area_margin_max": 0.45943161863729726,
+   "flipped_prob_margin_max": 0.020401954650878906
+  },
+  "scope_normal_ss2d_only": {
+   "flips": 2,
+   "flipped_largest_area_fp32_to_variant": [
+    [
+     7,
+     8
+    ],
+    [
+     11,
+     7
+    ]
+   ],
+   "near_threshold": 2,
+   "large_component": 0,
+   "flipped_area_margin_max": 0.45943161863729726,
+   "flipped_prob_margin_max": 0.0697324275970459
+  }
+ }
+}
