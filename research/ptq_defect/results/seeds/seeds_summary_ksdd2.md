@@ -22,9 +22,9 @@
 
 ## FP32 영상 AP, 시드 간 평균 ± 표준편차
 
-- KolektorSDD2 U-Net ResNet18: 0.949 ± 0.007 (n=3)
-- KolektorSDD2 U-Net MobileNetV2: 0.955 ± 0.004 (n=3)
-- KolektorSDD2 CNN + VSS: 0.930 ± 0.009 (n=3)
+- KolektorSDD2 U-Net ResNet18: 0.949 ± 0.009 (n=3, 표본 표준편차)
+- KolektorSDD2 U-Net MobileNetV2: 0.955 ± 0.005 (n=3, 표본 표준편차)
+- KolektorSDD2 CNN + VSS: 0.930 ± 0.011 (n=3, 표본 표준편차)
 
 ## 판정 게이트가 통과시킨 해로운 변형, 테스트 판정 변화 수별 (실제 / 기대)
 

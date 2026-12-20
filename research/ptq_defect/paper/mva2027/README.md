@@ -1,0 +1,38 @@
+# MVA 2027 단편 논문 (4쪽판)
+
+전체 원고(Claude Docs, 저널 확장판용)는 그대로 두고, 그중 RQ4(합격 게이트)를 앞세운 4쪽판이다.
+
+```
+main.tex ── mva_style.cls · balance.sty   (MVA 공식 샘플, mva2025 작성 안내의 LaTeX 파일)
+   ├─ fig_gates.pdf  ┐
+   ├─ fig_parts.pdf  ├─ make_figures.py 가 results/ 와 실험 폴더에서 만든다
+   └─ fig_masks.pdf  ┘
+numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
+```
+
+## 만들기
+
+```bash
+cd research/ptq_defect
+python paper/mva2027/make_figures.py --exp <실험 폴더>   # --exp 없으면 fig_masks.pdf 는 건너뛴다
+cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
+```
+
+## 규정 (공식 사이트 2026-12-20 확인)
+
+| 항목 | 내용 |
+|---|---|
+| 마감 | 2027-01-14 23:59 JST, Microsoft CMT |
+| 분량 | 4쪽, 참고문헌과 AI Usage Statement 제외. A4, 20 MB 이하, 글꼴 모두 포함 |
+| 심사 | 이중 맹검. 이름·소속·감사의 글 금지, 자기 인용은 3인칭 |
+| AI 사용 | 본문 뒤, 참고문헌 앞에 번호 없는 "AI Usage Statement" (IEEE 정책) |
+| 중복 | 심사 중인 다른 학회·저널 투고 금지(IEICE Transactions 동시 투고 트랙만 예외). arXiv 게시는 중복 아님 |
+| 발표 | 채택 시 저자 한 명이 현장 발표해야 IEICE ISS 논문집·IEEE Xplore 에 실린다 |
+
+## 제출 전 저자 확인 (빨간 글씨 `\confirm{}`)
+
+- [ ] 서론의 2.5 s → 0.74 s 수치
+- [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지)
+- [ ] 참고문헌: KolektorSDD2 권·번호, PTQ4VM 쪽수, FabricMamba 저자·권, SCSegamba 저자
+- [ ] `\showconfirmfalse` 로 빨간 표시 끄기
+- [ ] 저장소·도구 이름이나 링크가 본문·그림·PDF 속성에 없는지 (이중 맹검)

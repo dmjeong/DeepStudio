@@ -22,9 +22,9 @@
 
 ## FP32 영상 AP, 시드 간 평균 ± 표준편차
 
-- MVTec AD U-Net ResNet18: 0.971 ± 0.008 (n=3)
-- MVTec AD U-Net MobileNetV2: 0.976 ± 0.002 (n=3)
-- MVTec AD CNN + VSS: 0.829 ± 0.010 (n=3)
+- MVTec AD U-Net ResNet18: 0.971 ± 0.010 (n=3, 표본 표준편차)
+- MVTec AD U-Net MobileNetV2: 0.976 ± 0.002 (n=3, 표본 표준편차)
+- MVTec AD CNN + VSS: 0.829 ± 0.012 (n=3, 표본 표준편차)
 
 ## 판정 게이트가 통과시킨 해로운 변형, 테스트 판정 변화 수별 (실제 / 기대)
 

@@ -24,7 +24,7 @@
 """
 import argparse
 import json
-from statistics import mean, pstdev
+from statistics import mean, stdev   # 시드 3개의 퍼짐: 표본 표준편차(n−1)
 
 from stats import analyse
 from summarize import NAMES, gates
@@ -165,7 +165,7 @@ def main():
         for m in MODELS:
             aps = [r["models"][m]["fp32_ap"] for r in runs if r["dataset"] == dataset and m in r["models"]]
             if aps:
-                print(f"- {dataset} {NAMES[m]}: {mean(aps):.3f} ± {pstdev(aps):.3f} (n={len(aps)})")
+                print(f"- {dataset} {NAMES[m]}: {mean(aps):.3f} ± {stdev(aps) if len(aps) > 1 else 0.0:.3f} (n={len(aps)}, 표본 표준편차)")
 
     # 4) 심각도별 판정 게이트 통과: 실제 vs 검증셋 크기로 기대되는 값
     print("\n## 판정 게이트가 통과시킨 해로운 변형, 테스트 판정 변화 수별 (실제 / 기대)\n")

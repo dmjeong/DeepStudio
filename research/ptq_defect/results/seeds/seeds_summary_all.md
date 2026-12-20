@@ -46,15 +46,15 @@
 
 ## FP32 영상 AP, 시드 간 평균 ± 표준편차
 
-- KolektorSDD2 U-Net ResNet18: 0.949 ± 0.007 (n=3)
-- KolektorSDD2 U-Net MobileNetV2: 0.955 ± 0.004 (n=3)
-- KolektorSDD2 CNN + VSS: 0.930 ± 0.009 (n=3)
-- VisA U-Net ResNet18: 0.931 ± 0.010 (n=3)
-- VisA U-Net MobileNetV2: 0.919 ± 0.030 (n=3)
-- VisA CNN + VSS: 0.641 ± 0.012 (n=3)
-- MVTec AD U-Net ResNet18: 0.971 ± 0.008 (n=3)
-- MVTec AD U-Net MobileNetV2: 0.976 ± 0.002 (n=3)
-- MVTec AD CNN + VSS: 0.829 ± 0.010 (n=3)
+- KolektorSDD2 U-Net ResNet18: 0.949 ± 0.009 (n=3, 표본 표준편차)
+- KolektorSDD2 U-Net MobileNetV2: 0.955 ± 0.005 (n=3, 표본 표준편차)
+- KolektorSDD2 CNN + VSS: 0.930 ± 0.011 (n=3, 표본 표준편차)
+- VisA U-Net ResNet18: 0.931 ± 0.012 (n=3, 표본 표준편차)
+- VisA U-Net MobileNetV2: 0.919 ± 0.036 (n=3, 표본 표준편차)
+- VisA CNN + VSS: 0.641 ± 0.014 (n=3, 표본 표준편차)
+- MVTec AD U-Net ResNet18: 0.971 ± 0.010 (n=3, 표본 표준편차)
+- MVTec AD U-Net MobileNetV2: 0.976 ± 0.002 (n=3, 표본 표준편차)
+- MVTec AD CNN + VSS: 0.829 ± 0.012 (n=3, 표본 표준편차)
 
 ## 판정 게이트가 통과시킨 해로운 변형, 테스트 판정 변화 수별 (실제 / 기대)
 

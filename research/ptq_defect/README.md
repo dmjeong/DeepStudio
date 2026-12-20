@@ -150,8 +150,8 @@ python research/ptq_defect/mask_area.py "MVTec-s1-R18=exp/seeds/mvtec_s1/results
 
 - 모델 주장: MobileNetV2 비가산성은 9/9 실행, CNN+VSS의 SS2D만 최소는 8/9 실행(VisA 시드 2에서 한 장 차이로 깨짐)에서 유지.
 - 평균 게이트가 해로운 변형의 절반 넘게 통과시킨 실행은 8/9, 판정 게이트가 90% 이상 거부한 실행은 7/9(KolektorSDD2 시드 1, VisA 시드 0 예외).
-- FP32 영상 AP(평균 ± 표준편차, n=3): KolektorSDD2 R18 0.949±0.007 · MBV2 0.955±0.004 · VSS 0.930±0.009,
-  VisA 0.931±0.010 · 0.919±0.030 · 0.641±0.012, MVTec AD 0.971±0.008 · 0.976±0.002 · 0.829±0.010.
+- FP32 영상 AP(평균 ± 표본 표준편차, n=3): KolektorSDD2 R18 0.949±0.009 · MBV2 0.955±0.005 · VSS 0.930±0.011,
+  VisA 0.931±0.012 · 0.919±0.036 · 0.641±0.014, MVTec AD 0.971±0.010 · 0.976±0.002 · 0.829±0.012.
 
 ### VisA · MVTec AD
 
