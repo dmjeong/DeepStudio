@@ -1,0 +1,341 @@
+[
+ {
+  "dataset": "MVTec AD",
+  "seed": 0,
+  "totals": {
+   "variants": 38,
+   "harmful": 33,
+   "average_accepted_harmful": 18,
+   "decision_accepted_harmful": 0,
+   "not_harmful": 5,
+   "decision_false_rejections": 5
+  },
+  "models": {
+   "unet_resnet18": {
+    "fp32_ap": 0.9735732103634779,
+    "fp32_recall": 0.7617602427921093,
+    "int8_flips": [
+     5,
+     13
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     3,
+     4
+    ],
+    "encoder_only": 17,
+    "decoder_only": 1,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": -0.030109595111847853,
+    "other_calib_iou_change": [
+     -0.00012771307672088117,
+     0.0010465238796192322
+    ]
+   },
+   "unet_mobilenetv2": {
+    "fp32_ap": 0.9749187234979725,
+    "fp32_recall": 0.8042488619119879,
+    "int8_flips": [
+     16,
+     26
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     1,
+     1
+    ],
+    "encoder_only": 45,
+    "decoder_only": 1,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": -0.0048401769147312645,
+    "other_calib_iou_change": [
+     -0.008071295341171902,
+     -0.006033839428926213
+    ]
+   },
+   "vmamba_cnn_seg": {
+    "fp32_ap": 0.8275502292390994,
+    "fp32_recall": 0.575113808801214,
+    "int8_flips": [
+     20,
+     24
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     1,
+     2
+    ],
+    "encoder_only": 22,
+    "decoder_only": 11,
+    "no_ss2d": 20,
+    "ss2d_only": 3,
+    "normal_calib_iou_change": -0.004555742496004156,
+    "other_calib_iou_change": [
+     -0.007428230232193633,
+     0.0003075653853260585
+    ]
+   }
+  },
+  "severity": {
+   "n_val": 338,
+   "n_test": 953,
+   "rule_of_three": 0.008875739644970414,
+   "bins": {
+    "0": {
+     "harmful": 0,
+     "decision_accepted": 0,
+     "expected_accepted": 0.0
+    },
+    "1": {
+     "harmful": 7,
+     "decision_accepted": 0,
+     "expected_accepted": 4.908922528445099
+    },
+    "2–4": {
+     "harmful": 9,
+     "decision_accepted": 0,
+     "expected_accepted": 3.3353977112344664
+    },
+    "≥5": {
+     "harmful": 17,
+     "decision_accepted": 0,
+     "expected_accepted": 0.2615833473992881
+    }
+   }
+  },
+  "claims": {
+   "non_additive": true,
+   "ss2d_least": true,
+   "avg_blind": true,
+   "decision_catch": true
+  }
+ },
+ {
+  "dataset": "MVTec AD",
+  "seed": 1,
+  "totals": {
+   "variants": 38,
+   "harmful": 24,
+   "average_accepted_harmful": 9,
+   "decision_accepted_harmful": 0,
+   "not_harmful": 14,
+   "decision_false_rejections": 2
+  },
+  "models": {
+   "unet_resnet18": {
+    "fp32_ap": 0.9596365880073764,
+    "fp32_recall": 0.7511380880121397,
+    "int8_flips": [
+     5,
+     8
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     4,
+     6
+    ],
+    "encoder_only": 13,
+    "decoder_only": 5,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": -0.43112148769543907,
+    "other_calib_iou_change": [
+     -0.0038948822901887503,
+     0.0002754778469765684
+    ]
+   },
+   "unet_mobilenetv2": {
+    "fp32_ap": 0.9783465741736284,
+    "fp32_recall": 0.787556904400607,
+    "int8_flips": [
+     31,
+     36
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     0,
+     0
+    ],
+    "encoder_only": 76,
+    "decoder_only": 0,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": -0.013478023952342877,
+    "other_calib_iou_change": [
+     -0.013039375324886082,
+     -0.011403827779337461
+    ]
+   },
+   "vmamba_cnn_seg": {
+    "fp32_ap": 0.8174466088304447,
+    "fp32_recall": 0.5872534142640364,
+    "int8_flips": [
+     23,
+     38
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     0,
+     0
+    ],
+    "encoder_only": 32,
+    "decoder_only": 11,
+    "no_ss2d": 35,
+    "ss2d_only": 5,
+    "normal_calib_iou_change": 0.0029629577047265987,
+    "other_calib_iou_change": [
+     -0.007177717887752455,
+     -0.0024926452096393215
+    ]
+   }
+  },
+  "severity": {
+   "n_val": 338,
+   "n_test": 953,
+   "rule_of_three": 0.008875739644970414,
+   "bins": {
+    "0": {
+     "harmful": 0,
+     "decision_accepted": 0,
+     "expected_accepted": 0.0
+    },
+    "1": {
+     "harmful": 0,
+     "decision_accepted": 0,
+     "expected_accepted": 0.0
+    },
+    "2–4": {
+     "harmful": 2,
+     "decision_accepted": 0,
+     "expected_accepted": 0.482624517371864
+    },
+    "≥5": {
+     "harmful": 22,
+     "decision_accepted": 0,
+     "expected_accepted": 1.2011136368922526
+    }
+   }
+  },
+  "claims": {
+   "non_additive": true,
+   "ss2d_least": true,
+   "avg_blind": false,
+   "decision_catch": true
+  }
+ },
+ {
+  "dataset": "MVTec AD",
+  "seed": 2,
+  "totals": {
+   "variants": 38,
+   "harmful": 20,
+   "average_accepted_harmful": 14,
+   "decision_accepted_harmful": 0,
+   "not_harmful": 18,
+   "decision_false_rejections": 8
+  },
+  "models": {
+   "unet_resnet18": {
+    "fp32_ap": 0.9788239674837779,
+    "fp32_recall": 0.8042488619119879,
+    "int8_flips": [
+     6,
+     11
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     0,
+     0
+    ],
+    "encoder_only": 13,
+    "decoder_only": 0,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": -0.009710845676709434,
+    "other_calib_iou_change": [
+     -0.00034963711986457646,
+     0.0009230172172626228
+    ]
+   },
+   "unet_mobilenetv2": {
+    "fp32_ap": 0.9749900742089722,
+    "fp32_recall": 0.7617602427921093,
+    "int8_flips": [
+     17,
+     20
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     0,
+     0
+    ],
+    "encoder_only": 32,
+    "decoder_only": 1,
+    "no_ss2d": null,
+    "ss2d_only": null,
+    "normal_calib_iou_change": 0.002826382675864325,
+    "other_calib_iou_change": [
+     -0.0033512848273382634,
+     0.0001552010649175095
+    ]
+   },
+   "vmamba_cnn_seg": {
+    "fp32_ap": 0.8409382282708,
+    "fp32_recall": 0.590288315629742,
+    "int8_flips": [
+     20,
+     27
+    ],
+    "int8_mcnemar_significant": 0,
+    "ramp_flips": [
+     0,
+     0
+    ],
+    "encoder_only": 21,
+    "decoder_only": 8,
+    "no_ss2d": 19,
+    "ss2d_only": 4,
+    "normal_calib_iou_change": -0.0007353626980642902,
+    "other_calib_iou_change": [
+     -0.0024260999891064783,
+     0.00046721067003563377
+    ]
+   }
+  },
+  "severity": {
+   "n_val": 338,
+   "n_test": 953,
+   "rule_of_three": 0.008875739644970414,
+   "bins": {
+    "0": {
+     "harmful": 0,
+     "decision_accepted": 0,
+     "expected_accepted": 0.0
+    },
+    "1": {
+     "harmful": 2,
+     "decision_accepted": 0,
+     "expected_accepted": 1.4025492938414568
+    },
+    "2–4": {
+     "harmful": 1,
+     "decision_accepted": 0,
+     "expected_accepted": 0.241312258685932
+    },
+    "≥5": {
+     "harmful": 17,
+     "decision_accepted": 0,
+     "expected_accepted": 0.45186304776092373
+    }
+   }
+  },
+  "claims": {
+   "non_additive": true,
+   "ss2d_least": true,
+   "avg_blind": true,
+   "decision_catch": true
+  }
+ }
+]
