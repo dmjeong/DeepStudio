@@ -10,6 +10,13 @@
 
     출력  <out>/app/{images,masks}/{train,val}/   <out>/test/{images,masks}/   <out>/calib/<조건>/  <out>/calib_masks/<조건>/
           <out>/split.json   (KolektorSDD2와 같은 이름이라 train_models.py · run_ptq.py를 그대로 쓴다)
+
+    파일 이름: <카테고리>__<원본 분할>-<종류>__<원래 이름>  (예: bottle__test-good__016)
+    MVTec AD는 train/good/016.png 와 test/good/016.png 처럼 원본 분할만 다른 같은 이름이 있어,
+    원본 분할을 이름에 넣지 않으면 같은 폴더에 쓸 때 서로 덮어쓴다.
+    --legacy-names 는 2026-12 실험 때의 이름(<카테고리>__<종류>__<원래 이름>)을 그대로 써서 그 결과를 재현한다.
+    이 이름으로는 MVTec AD 정상 영상 18장이 덮어써져 학습 999 · 검증 338 · 시험 953장만 남는다(split.json 목록은 1003 · 341 · 964).
+    분할 사이에는 섞이지 않는다(학습 · 검증 · 시험 폴더가 따로라 같은 폴더 안에서만 덮어쓴다). VisA는 겹치는 이름이 없다.
 """
 from __future__ import annotations
 
@@ -66,6 +73,8 @@ def main():
     parser.add_argument("--width", type=int, default=384)
     parser.add_argument("--height", type=int, default=256)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--legacy-names", action="store_true",
+                        help="원본 분할을 이름에 넣지 않는 예전 이름(2026-12 결과 재현용, MVTec AD에서 정상 18장이 덮어써짐)")
     args = parser.parse_args()
     rng = random.Random(args.seed)
     items = list((visa_items if args.dataset == "visa" else mvtec_items)(args.source))
@@ -99,7 +108,10 @@ def main():
         return int(label.sum())
 
     def stem(category, image_path):
-        return f"{category}__{image_path.parent.name}__{image_path.stem}"
+        """출력 파일 이름. 원본 분할(train/test)까지 넣어야 MVTec AD의 train/good/016 과 test/good/016 이 갈린다."""
+        if args.legacy_names:
+            return f"{category}__{image_path.parent.name}__{image_path.stem}"
+        return f"{category}__{image_path.parent.parent.name}-{image_path.parent.name}__{image_path.stem}"
 
     areas, counts = [], {}
     for part, rows in split.items():
@@ -134,6 +146,10 @@ def main():
                                             "p90": float(np.percentile(a, 90)), "under_32": float((a < 32).mean())},
                "calibration": {k: {"defect": len(v[0]), "normal": len(v[1])} for k, v in conditions.items()},
                "files": {part: [stem(c, i) for c, i, _ in rows] for part, rows in split.items()}}
+    for part, names in summary["files"].items():
+        dup = len(names) - len(set(names))
+        if dup:   # 같은 폴더에 같은 이름 → 앞의 영상이 덮어써진다
+            print(f"경고: {part} 분할에서 이름 {dup}개가 겹쳐 덮어써졌다 (--legacy-names 를 빼면 겹치지 않는다)")
     (args.out / "split.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     print(json.dumps({k: v for k, v in summary.items() if k != "files"}, indent=1))
 

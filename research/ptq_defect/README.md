@@ -160,7 +160,10 @@ python research/ptq_defect/mask_area.py "MVTec-s1-R18=exp/seeds/mvtec_s1/results
 python research/ptq_defect/prepare_anomaly.py visa VisA exp/visa_data --width 384 --height 288
 # MVTec AD (CC BY-NC-SA 4.0): 공식 페이지(양식 제출) 또는 같은 라이선스의 사본.
 # 이 실험은 Hugging Face foersben/mvtec-ad 사본(원본 readme·license 포함, 영상 5,354장 · 마스크 1,258장 일치)을 썼다.
-python research/ptq_defect/prepare_anomaly.py mvtec mvtec_anomaly_detection exp/mvtec_data --width 384 --height 384
+# 이 결과는 --legacy-names(예전 파일 이름)로 만들었다. 이 이름은 train/good/016 과 test/good/016 을 같은 이름으로 만들어
+# 정상 영상 18장이 같은 폴더 안에서 덮어써졌고, 평가에 쓰인 수는 학습 999 · 검증 338(정상 147 · 결함 191) · 시험 953(정상 514 · 결함 439)장이다.
+# 분할 사이 누출은 없다. 새로 만들 때는 이 옵션을 빼면 이름이 겹치지 않는다(수치는 조금 달라진다).
+python research/ptq_defect/prepare_anomaly.py mvtec mvtec_anomaly_detection exp/mvtec_data --width 384 --height 384 --legacy-names
 # 이후 KolektorSDD2와 같은 pipeline.sh · run_ptq.py. VisA는 결함이 작아 analyze · margin.py · collect_results.py에 최소 면적 8
 python research/ptq_defect/run_ptq.py analyze --data exp/visa_data --models-root exp/visa/models --results exp/visa/results --min-area 8
 python research/ptq_defect/summarize.py exp/visa/results/results.json > exp/visa/results/summary.md
@@ -225,7 +228,7 @@ FP32 대비로는 영상 판정 뒤집힘, 결함 덩어리 추가·삭제, 픽�
 
 ### MVTec AD (`results/mvtec/`, 384×384, 최소 면적 32px)
 
-15개 범주를 같은 방식으로 다시 나눴다(시험 964장 = 결함 439 + 정상 525, 정답 결함 덩어리 659개). 결함 덩어리 면적 중앙값 1,197px.
+15개 범주를 같은 방식으로 다시 나눴다(평가된 시험 953장 = 결함 439 + 정상 514, 정답 결함 덩어리 659개. 분할 목록은 964장이지만 정상 11장이 이름 충돌로 덮어써졌다). 결함 덩어리 면적 중앙값 1,197px.
 
 - 전체 INT8 12개: 판정이 5~26장(0.5~2.7%) 바뀌고, McNemar로는 정확도 변화가 유의하지 않다(p ≥ 0.078). 12개 모두 어떤 영상에서는 판정이 나빠졌다.
 - 결함이 커서 픽셀 불일치도 크다(일치 0.9977~0.9996). 평균 게이트가 전체 INT8 12개 중 9개를 거부했다.
