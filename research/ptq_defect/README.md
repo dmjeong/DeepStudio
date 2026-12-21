@@ -153,6 +153,32 @@ python research/ptq_defect/mask_area.py "MVTec-s1-R18=exp/seeds/mvtec_s1/results
 - FP32 영상 AP(평균 ± 표본 표준편차, n=3): KolektorSDD2 R18 0.949±0.009 · MBV2 0.955±0.005 · VSS 0.930±0.011,
   VisA 0.931±0.012 · 0.919±0.036 · 0.641±0.014, MVTec AD 0.971±0.010 · 0.976±0.002 · 0.829±0.012.
 
+### 게이트 · 배포 선택 · 보정 방법 추가 분석 (9개 실행, 재학습 없음)
+
+```bash
+cd research/ptq_defect
+python gate_sweep.py --figure results/seeds/fig_gate_sweep.pdf > results/seeds/gate_sweep.md   # 게이트 문턱 곡선
+python review_band.py --exp <실험> [--k 2] > results/seeds/review_band.md                      # A_min ± w 재검사 띠
+python deploy_choice.py --exp <실험> > results/seeds/deploy_choice.md                          # 게이트를 통과한 가장 빠른 변환
+python lodo.py > results/seeds/lodo.md                                                         # 두 데이터셋에서 k 를 골라 세 번째에서 확인
+# 보정 방법 비교: 실행마다(작업 폴더 = <실험>/main, visa, mvtec, seeds/<데이터셋>_s<시드>)
+python calib_methods.py --data <데이터> --models-root <작업>/models --results <작업>/results_calib \
+    --fp32-predictions <작업>/results --model <모델> --methods entropy percentile
+python calib_methods.py ... --results <작업>/results_calib_m --methods entropy_matched
+python run_ptq.py analyze --data <데이터> --models-root <작업>/models --results <작업>/results_calib[_m] --min-area <32|8>
+python calib_compare.py --exp <실험> > results/seeds/calib_compare.md
+```
+
+보정 방법 비교 (`results/seeds/calib_compare.md`, 전부-INT8 27개 모델 × 보정 조건 2)
+- Entropy-128: ORT 의 KL 탐색이 양자화 128칸 = 한쪽 64단계(7비트) 격자를 가정. Entropy-맞춤: 텐서마다 실제 uint8 격자에
+  맞춤(음수 없는 텐서 512칸, 부호 있는 텐서 256칸 = TensorRT 설정). Percentile: 99.999, 비대칭 범위.
+- 활성 범위 상단(MinMax 대비 중앙값)과 테스트 판정 변화(중앙값, 정상/불량 보정):
+  MinMax 1.00 · 10/12, Percentile 0.85 · 10/10, Entropy-맞춤 0.50 · 42/33, Entropy-128 0.38–0.44 · 41/37.
+- 같은 모델·같은 보정에서 MinMax 대비 판정 변화가 적음/같음/많음: Percentile 30/7/17(부호 검정 p = 0.08),
+  Entropy-맞춤 3/0/51, Entropy-128 1/0/53. 해로운 모델은 Percentile 51/54, Entropy 54/54 (MinMax 51/54).
+- MVTec AD 시드 1 ResNet18 의 정상 보정 마스크 붕괴는 방법을 바꿔도 남는다(IoU MinMax −43, Percentile −51, Entropy −69pt).
+  불량 보정에서는 모든 방법에서 사라진다(최악 MinMax −1.3, Percentile −1.1, Entropy-맞춤 −11.9pt).
+
 ### VisA · MVTec AD
 
 ```bash
