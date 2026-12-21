@@ -1,0 +1,457 @@
+{
+ "missed": [
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 0,
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_ss2d_only",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 39
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_mobilenetv2",
+   "variant": "int8_normal",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 33
+    },
+    {
+     "kind": "alarm_added",
+     "int8_largest": 54
+    },
+    {
+     "kind": "alarm_added",
+     "int8_largest": 39
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectgt",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectpred",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-normal",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_xb_normal_probe-defectgt",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 47
+    },
+    {
+     "kind": "alarm_added",
+     "int8_largest": 33
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_resnet18",
+   "variant": "ramp_normal_probe-defectgt",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 42
+    },
+    {
+     "kind": "alarm_added",
+     "int8_largest": 33
+    },
+    {
+     "kind": "alarm_added",
+     "int8_largest": 66
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_resnet18",
+   "variant": "ramp_normal_probe-defectpred",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-defectgt",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-defectpred",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 32
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_normal_probe-defectgt",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 35
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_normal_probe-defectpred",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 35
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "vmamba_cnn_seg",
+   "variant": "ramp_xb_normal_probe-defectpred",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 35
+    }
+   ]
+  },
+  {
+   "dataset": "KolektorSDD2",
+   "seed": 1,
+   "model": "vmamba_cnn_seg",
+   "variant": "scope_normal_ss2d_only",
+   "area_min": 32,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 36
+    }
+   ]
+  },
+  {
+   "dataset": "VisA",
+   "seed": 0,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectgt",
+   "area_min": 8,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 9
+    },
+    {
+     "kind": "component_lost",
+     "int8_largest": 298
+    }
+   ]
+  },
+  {
+   "dataset": "VisA",
+   "seed": 0,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-defectpred",
+   "area_min": 8,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 9
+    },
+    {
+     "kind": "component_lost",
+     "int8_largest": 298
+    }
+   ]
+  },
+  {
+   "dataset": "VisA",
+   "seed": 0,
+   "model": "unet_mobilenetv2",
+   "variant": "ramp_normal_probe-normal",
+   "area_min": 8,
+   "harmful_images": [
+    {
+     "kind": "alarm_added",
+     "int8_largest": 9
+    },
+    {
+     "kind": "component_lost",
+     "int8_largest": 298
+    }
+   ]
+  },
+  {
+   "dataset": "VisA",
+   "seed": 0,
+   "model": "unet_resnet18",
+   "variant": "ramp_xb_normal_probe-normal",
+   "area_min": 8,
+   "harmful_images": [
+    {
+     "kind": "component_lost",
+     "int8_largest": 3380
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "2": {
+   "caught": 6,
+   "missed": 18,
+   "images_caught": 12,
+   "images": 26,
+   "per_dataset": {
+    "KolektorSDD2": [
+     6,
+     14
+    ],
+    "VisA": [
+     0,
+     4
+    ]
+   }
+  },
+  "4": {
+   "caught": 9,
+   "missed": 18,
+   "images_caught": 15,
+   "images": 26,
+   "per_dataset": {
+    "KolektorSDD2": [
+     9,
+     14
+    ],
+    "VisA": [
+     0,
+     4
+    ]
+   }
+  },
+  "8": {
+   "caught": 11,
+   "missed": 18,
+   "images_caught": 18,
+   "images": 26,
+   "per_dataset": {
+    "KolektorSDD2": [
+     11,
+     14
+    ],
+    "VisA": [
+     0,
+     4
+    ]
+   }
+  }
+ },
+ "review_rates": {
+  "KolektorSDD2|fp32|2": {
+   "mean": 0.0015493581230633024,
+   "min": 0.0,
+   "max": 0.00398406374501992
+  },
+  "KolektorSDD2|all_int8|2": {
+   "mean": 0.0011620185922974766,
+   "min": 0.0,
+   "max": 0.00398406374501992
+  },
+  "KolektorSDD2|other|2": {
+   "mean": 0.0013535601185003575,
+   "min": 0.0,
+   "max": 0.00398406374501992
+  },
+  "KolektorSDD2|fp32|4": {
+   "mean": 0.0026560424966799467,
+   "min": 0.0,
+   "max": 0.0069721115537848604
+  },
+  "KolektorSDD2|all_int8|4": {
+   "mean": 0.002019698981850376,
+   "min": 0.0,
+   "max": 0.0069721115537848604
+  },
+  "KolektorSDD2|other|4": {
+   "mean": 0.0026049647563591784,
+   "min": 0.0,
+   "max": 0.008964143426294821
+  },
+  "KolektorSDD2|fp32|8": {
+   "mean": 0.0049800796812749,
+   "min": 0.00099601593625498,
+   "max": 0.01195219123505976
+  },
+  "KolektorSDD2|all_int8|8": {
+   "mean": 0.00475874280655157,
+   "min": 0.00099601593625498,
+   "max": 0.01195219123505976
+  },
+  "KolektorSDD2|other|8": {
+   "mean": 0.005107774032076821,
+   "min": 0.0,
+   "max": 0.012948207171314742
+  },
+  "VisA|fp32|2": {
+   "mean": 0.01044973544973545,
+   "min": 0.0035714285714285713,
+   "max": 0.02261904761904762
+  },
+  "VisA|all_int8|2": {
+   "mean": 0.008994708994708993,
+   "min": 0.0011904761904761906,
+   "max": 0.01904761904761905
+  },
+  "VisA|other|2": {
+   "mean": 0.009142246642246641,
+   "min": 0.0011904761904761906,
+   "max": 0.023809523809523808
+  },
+  "VisA|fp32|4": {
+   "mean": 0.019312169312169312,
+   "min": 0.009523809523809525,
+   "max": 0.04047619047619048
+  },
+  "VisA|all_int8|4": {
+   "mean": 0.01848544973544973,
+   "min": 0.007142857142857143,
+   "max": 0.039285714285714285
+  },
+  "VisA|other|4": {
+   "mean": 0.017902930402930402,
+   "min": 0.004761904761904762,
+   "max": 0.04047619047619048
+  },
+  "VisA|fp32|8": {
+   "mean": 0.03425925925925925,
+   "min": 0.016666666666666666,
+   "max": 0.07380952380952381
+  },
+  "VisA|all_int8|8": {
+   "mean": 0.034093915343915336,
+   "min": 0.013095238095238096,
+   "max": 0.07023809523809524
+  },
+  "VisA|other|8": {
+   "mean": 0.03379120879120878,
+   "min": 0.014285714285714285,
+   "max": 0.07380952380952381
+  },
+  "MVTec AD|fp32|2": {
+   "mean": 0.0018654541214876998,
+   "min": 0.0,
+   "max": 0.004197271773347324
+  },
+  "MVTec AD|all_int8|2": {
+   "mean": 0.0020111927247289264,
+   "min": 0.0,
+   "max": 0.008394543546694649
+  },
+  "MVTec AD|other|2": {
+   "mean": 0.0018699383862028145,
+   "min": 0.0,
+   "max": 0.007345225603357817
+  },
+  "MVTec AD|fp32|4": {
+   "mean": 0.003964090008161362,
+   "min": 0.0,
+   "max": 0.00944386149003148
+  },
+  "MVTec AD|all_int8|4": {
+   "mean": 0.004022385449457853,
+   "min": 0.0,
+   "max": 0.013641133263378805
+  },
+  "MVTec AD|other|4": {
+   "mean": 0.003941668684585788,
+   "min": 0.0,
+   "max": 0.01049317943336831
+  },
+  "MVTec AD|fp32|8": {
+   "mean": 0.00664568030779993,
+   "min": 0.001049317943336831,
+   "max": 0.016789087093389297
+  },
+  "MVTec AD|all_int8|8": {
+   "mean": 0.00801562317826746,
+   "min": 0.001049317943336831,
+   "max": 0.02098635886673662
+  },
+  "MVTec AD|other|8": {
+   "mean": 0.007883337369171578,
+   "min": 0.0,
+   "max": 0.02098635886673662
+  }
+ }
+}

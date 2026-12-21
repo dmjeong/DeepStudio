@@ -1,0 +1,1443 @@
+{
+ "decision": [
+  {
+   "threshold": 0,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 14,
+    "harmless": 43,
+    "harmless_rejected": 14,
+    "all_int8": 36,
+    "all_int8_accepted": 1
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 4,
+    "harmless": 27,
+    "harmless_rejected": 21,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 0,
+    "harmless": 37,
+    "harmless_rejected": 15,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 18,
+    "harmless": 107,
+    "harmless_rejected": 50,
+    "all_int8": 108,
+    "all_int8_accepted": 1
+   }
+  },
+  {
+   "threshold": 1,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 19,
+    "harmless": 43,
+    "harmless_rejected": 12,
+    "all_int8": 36,
+    "all_int8_accepted": 1
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 5,
+    "harmless": 27,
+    "harmless_rejected": 10,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 3,
+    "harmless": 37,
+    "harmless_rejected": 9,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 27,
+    "harmless": 107,
+    "harmless_rejected": 31,
+    "all_int8": 108,
+    "all_int8_accepted": 1
+   }
+  },
+  {
+   "threshold": 2,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 25,
+    "harmless": 43,
+    "harmless_rejected": 7,
+    "all_int8": 36,
+    "all_int8_accepted": 5
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 7,
+    "harmless": 27,
+    "harmless_rejected": 4,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 5,
+    "harmless": 37,
+    "harmless_rejected": 6,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 37,
+    "harmless": 107,
+    "harmless_rejected": 17,
+    "all_int8": 108,
+    "all_int8_accepted": 5
+   }
+  },
+  {
+   "threshold": 3,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 34,
+    "harmless": 43,
+    "harmless_rejected": 4,
+    "all_int8": 36,
+    "all_int8_accepted": 11
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 9,
+    "harmless": 27,
+    "harmless_rejected": 3,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 12,
+    "harmless": 37,
+    "harmless_rejected": 4,
+    "all_int8": 36,
+    "all_int8_accepted": 1
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 55,
+    "harmless": 107,
+    "harmless_rejected": 11,
+    "all_int8": 108,
+    "all_int8_accepted": 12
+   }
+  },
+  {
+   "threshold": 4,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 43,
+    "harmless": 43,
+    "harmless_rejected": 3,
+    "all_int8": 36,
+    "all_int8_accepted": 16
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 13,
+    "harmless": 27,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 13,
+    "harmless": 37,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 2
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 69,
+    "harmless": 107,
+    "harmless_rejected": 6,
+    "all_int8": 108,
+    "all_int8_accepted": 18
+   }
+  },
+  {
+   "threshold": 5,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 49,
+    "harmless": 43,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 22
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 14,
+    "harmless": 27,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 18,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 3
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 81,
+    "harmless": 107,
+    "harmless_rejected": 4,
+    "all_int8": 108,
+    "all_int8_accepted": 25
+   }
+  },
+  {
+   "threshold": 6,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 55,
+    "harmless": 43,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 26
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 19,
+    "harmless": 27,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 23,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 4
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 97,
+    "harmless": 107,
+    "harmless_rejected": 4,
+    "all_int8": 108,
+    "all_int8_accepted": 30
+   }
+  },
+  {
+   "threshold": 8,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 62,
+    "harmless": 43,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 31
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 21,
+    "harmless": 27,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 26,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 6
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 109,
+    "harmless": 107,
+    "harmless_rejected": 4,
+    "all_int8": 108,
+    "all_int8_accepted": 37
+   }
+  },
+  {
+   "threshold": 10,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 64,
+    "harmless": 43,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 33
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 25,
+    "harmless": 27,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 2
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 31,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 9
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 120,
+    "harmless": 107,
+    "harmless_rejected": 3,
+    "all_int8": 108,
+    "all_int8_accepted": 44
+   }
+  },
+  {
+   "threshold": 15,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 69,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 43,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 7
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 40,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 11
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 152,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 54
+   }
+  },
+  {
+   "threshold": 20,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 60,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 17
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 43,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 13
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 174,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 66
+   }
+  },
+  {
+   "threshold": 30,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 73,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 29
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 47,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 16
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 191,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 81
+   }
+  },
+  {
+   "threshold": 50,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 85,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 69,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 31
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 225,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 103
+   }
+  },
+  {
+   "threshold": 100,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 87,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 77,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 235,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 108
+   }
+  }
+ ],
+ "flips_only": [
+  {
+   "threshold": 0,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 40,
+    "harmless": 43,
+    "harmless_rejected": 4,
+    "all_int8": 36,
+    "all_int8_accepted": 13
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 15,
+    "harmless": 27,
+    "harmless_rejected": 6,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 8,
+    "harmless": 37,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 2
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 63,
+    "harmless": 107,
+    "harmless_rejected": 12,
+    "all_int8": 108,
+    "all_int8_accepted": 15
+   }
+  },
+  {
+   "threshold": 1,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 59,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 29
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 22,
+    "harmless": 27,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 1
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 24,
+    "harmless": 37,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 6
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 105,
+    "harmless": 107,
+    "harmless_rejected": 2,
+    "all_int8": 108,
+    "all_int8_accepted": 36
+   }
+  },
+  {
+   "threshold": 2,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 67,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 33,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 5
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 35,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 9
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 135,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 49
+   }
+  },
+  {
+   "threshold": 3,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 69,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 44,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 9
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 39,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 12
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 152,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 57
+   }
+  },
+  {
+   "threshold": 4,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 70,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 57,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 18
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 46,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 14
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 173,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 68
+   }
+  },
+  {
+   "threshold": 5,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 73,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 29
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 52,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 18
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 196,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 83
+   }
+  },
+  {
+   "threshold": 6,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 78,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 32
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 55,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 20
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 204,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 88
+   }
+  },
+  {
+   "threshold": 8,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 83,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 65,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 29
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 219,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 100
+   }
+  },
+  {
+   "threshold": 10,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 84,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 69,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 33
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 224,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 105
+   }
+  },
+  {
+   "threshold": 15,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 85,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 74,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 230,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 107
+   }
+  },
+  {
+   "threshold": 20,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 87,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 76,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 234,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 108
+   }
+  },
+  {
+   "threshold": 30,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 87,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 77,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 235,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 108
+   }
+  },
+  {
+   "threshold": 50,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 87,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 77,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 235,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 108
+   }
+  },
+  {
+   "threshold": 100,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 71,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 87,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 77,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 36
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 235,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 108
+   }
+  }
+ ],
+ "average": [
+  {
+   "threshold": 0.99,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 67,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 82,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 70,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 33
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 219,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 103
+   }
+  },
+  {
+   "threshold": 0.995,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 67,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 82,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 70,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 33
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 219,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 103
+   }
+  },
+  {
+   "threshold": 0.998,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 67,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 82,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 60,
+    "harmless": 37,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 27
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 209,
+    "harmless": 107,
+    "harmless_rejected": 0,
+    "all_int8": 108,
+    "all_int8_accepted": 97
+   }
+  },
+  {
+   "threshold": 0.999,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 63,
+    "harmless": 43,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 34
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 82,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 41,
+    "harmless": 37,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 13
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 186,
+    "harmless": 107,
+    "harmless_rejected": 1,
+    "all_int8": 108,
+    "all_int8_accepted": 82
+   }
+  },
+  {
+   "threshold": 0.9995,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 62,
+    "harmless": 43,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 32
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 82,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 35
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 20,
+    "harmless": 37,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 164,
+    "harmless": 107,
+    "harmless_rejected": 4,
+    "all_int8": 108,
+    "all_int8_accepted": 67
+   }
+  },
+  {
+   "threshold": 0.9998,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 19,
+    "harmless": 43,
+    "harmless_rejected": 6,
+    "all_int8": 36,
+    "all_int8_accepted": 3
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 56,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 14
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 10,
+    "harmless": 37,
+    "harmless_rejected": 8,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 85,
+    "harmless": 107,
+    "harmless_rejected": 14,
+    "all_int8": 108,
+    "all_int8_accepted": 17
+   }
+  },
+  {
+   "threshold": 0.9999,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 13,
+    "harmless": 43,
+    "harmless_rejected": 7,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 30,
+    "harmless": 27,
+    "harmless_rejected": 0,
+    "all_int8": 36,
+    "all_int8_accepted": 2
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 4,
+    "harmless": 37,
+    "harmless_rejected": 14,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 47,
+    "harmless": 107,
+    "harmless_rejected": 21,
+    "all_int8": 108,
+    "all_int8_accepted": 2
+   }
+  },
+  {
+   "threshold": 0.99995,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 11,
+    "harmless": 43,
+    "harmless_rejected": 9,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 9,
+    "harmless": 27,
+    "harmless_rejected": 1,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 4,
+    "harmless": 37,
+    "harmless_rejected": 17,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 24,
+    "harmless": 107,
+    "harmless_rejected": 27,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  },
+  {
+   "threshold": 0.99996,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 11,
+    "harmless": 43,
+    "harmless_rejected": 11,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 6,
+    "harmless": 27,
+    "harmless_rejected": 2,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 4,
+    "harmless": 37,
+    "harmless_rejected": 26,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 21,
+    "harmless": 107,
+    "harmless_rejected": 39,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  },
+  {
+   "threshold": 0.99997,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 11,
+    "harmless": 43,
+    "harmless_rejected": 14,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 2,
+    "harmless": 27,
+    "harmless_rejected": 3,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 4,
+    "harmless": 37,
+    "harmless_rejected": 28,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 17,
+    "harmless": 107,
+    "harmless_rejected": 45,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  },
+  {
+   "threshold": 0.99998,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 8,
+    "harmless": 43,
+    "harmless_rejected": 17,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 1,
+    "harmless": 27,
+    "harmless_rejected": 8,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 0,
+    "harmless": 37,
+    "harmless_rejected": 31,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 9,
+    "harmless": 107,
+    "harmless_rejected": 56,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  },
+  {
+   "threshold": 0.99999,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 6,
+    "harmless": 43,
+    "harmless_rejected": 19,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 0,
+    "harmless": 27,
+    "harmless_rejected": 13,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 0,
+    "harmless": 37,
+    "harmless_rejected": 37,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 6,
+    "harmless": 107,
+    "harmless_rejected": 69,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  },
+  {
+   "threshold": 1.0,
+   "KolektorSDD2": {
+    "harmful": 71,
+    "harmful_accepted": 0,
+    "harmless": 43,
+    "harmless_rejected": 43,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "VisA": {
+    "harmful": 87,
+    "harmful_accepted": 0,
+    "harmless": 27,
+    "harmless_rejected": 27,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "MVTec AD": {
+    "harmful": 77,
+    "harmful_accepted": 0,
+    "harmless": 37,
+    "harmless_rejected": 37,
+    "all_int8": 36,
+    "all_int8_accepted": 0
+   },
+   "All": {
+    "harmful": 235,
+    "harmful_accepted": 0,
+    "harmless": 107,
+    "harmless_rejected": 107,
+    "all_int8": 108,
+    "all_int8_accepted": 0
+   }
+  }
+ ]
+}
