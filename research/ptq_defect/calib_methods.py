@@ -7,8 +7,13 @@
   · 앱의 변환(export.quantize_onnx.quantize_segment)을 그대로 쓰고, ONNX Runtime 의 quantize_static 호출만 감싸
     calibrate_method 를 바꾼다. 앱 코드는 건드리지 않는다.
   · 결과는 기본 실험과 섞이지 않게 별도 폴더(results_calib)에 둔다. FP32 예측은 기본 실험의 것을 링크해 다시 돌리지 않는다.
-  · 변형 이름: int8ent_<조건>, int8pct_<조건>  (기본 실험의 int8_<조건> 은 MinMax)
-  · Entropy: 히스토그램 2048칸 · 양자화 128칸 (ORT 기본 128/128 은 MinMax 와 같아진다)
+  · 변형 이름: int8ent_<조건>, int8entm_<조건>, int8pct_<조건>  (기본 실험의 int8_<조건> 은 MinMax)
+  · Entropy (entropy): 히스토그램 2048칸 · 양자화 128칸 (ORT 기본 128/128 은 MinMax 와 같아진다)
+      ORT 의 KL 탐색은 (-t, t) 전체를 양자화 칸 수로 나눠 흉내 내므로, 128칸이면 한쪽에 64단계 = 7비트 격자로
+      손실을 계산한다 → 실제 uint8 보다 거친 격자를 가정해 문턱을 지나치게 낮춘다(상단을 잘라낸다).
+  · Entropy, 격자 맞춤 (entropy_matched): KL 이 흉내 내는 격자를 실제 uint8 격자에 텐서마다 맞춘다.
+      음수가 없는 텐서(ReLU 뒤, 영점 0 → 한쪽 256단계)는 512칸, 부호 있는 텐서(영점≈128 → 한쪽 128단계)는 256칸
+      (부호 있는 쪽 256칸 = TensorRT 의 |x| 히스토그램 · 128칸과 같은 설정)
     Percentile: 99.999 백분위, 범위는 비대칭 (활성값이 uint8 이므로)
 
     FP32 ──quantize_segment(calibrate_method=…)──▶ INT8 ──run_ptq eval──▶ predictions/*.npz ──run_ptq analyze──▶ results.json
@@ -24,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_ptq  # noqa: E402  (gui/·python/ 를 sys.path 에 넣는다)
 
-TAGS = {"entropy": "ent", "percentile": "pct"}
+TAGS = {"entropy": "ent", "entropy_matched": "entm", "percentile": "pct"}
 
 
 def patch_calibration(method):
@@ -33,7 +38,8 @@ def patch_calibration(method):
     import onnxruntime.quantization as q
     original = getattr(q, "_original_quantize_static", q.quantize_static)
     q._original_quantize_static = original
-    chosen = {"entropy": q.CalibrationMethod.Entropy, "percentile": q.CalibrationMethod.Percentile}[method]
+    chosen = {"entropy": q.CalibrationMethod.Entropy, "entropy_matched": q.CalibrationMethod.Entropy,
+              "percentile": q.CalibrationMethod.Percentile}[method]
 
     # ORT 의 Entropy 기본값(히스토그램 128칸, 양자화 128칸)은 고를 문턱이 하나뿐이라 MinMax 와 똑같은 범위를 낸다
     # (114개 텐서 모두 같음을 확인). TensorRT 와 같은 2048칸 히스토그램 · 128칸 양자화로 문턱을 찾게 한다.
@@ -45,13 +51,31 @@ def patch_calibration(method):
 
     def create_calibrator(*args, **kwargs):
         options = dict(kwargs.get("extra_options") or {})
-        if method == "entropy":
+        if method in ("entropy", "entropy_matched"):
             options.setdefault("num_bins", 2048)
-            options.setdefault("num_quantized_bins", 128)
+            options.setdefault("num_quantized_bins", 128)   # entropy_matched 는 아래에서 텐서마다 덮어쓴다
         kwargs["extra_options"] = options
         return original_calibrator(*args, **kwargs)
 
     qq.create_calibrator = create_calibrator
+
+    # 격자 맞춤: KL 문턱 탐색에 넘기는 양자화 칸 수를 텐서마다 실제 uint8 격자에 맞춘다.
+    #   histogram = (hist, edges, min, max, threshold) — min ≥ 0 이면 음수 쪽이 비어 있는 텐서
+    #
+    #   실제 격자            (-t ─────── 0 ─────── t)      KL 이 흉내 내는 칸 수
+    #   부호 있음 (영점≈128)    128단계 │ 128단계         256  (한쪽 128)
+    #   음수 없음 (영점 0)         없음 │ 256단계         512  (한쪽 256)
+    from onnxruntime.quantization.calibrate import HistogramCollector
+    original_threshold = getattr(HistogramCollector, "_original_get_entropy_threshold",
+                                 HistogramCollector.get_entropy_threshold)
+    HistogramCollector._original_get_entropy_threshold = original_threshold
+    if method == "entropy_matched":
+        def get_entropy_threshold(self, histogram, num_quantized_bins):
+            one_sided = float(histogram[2]) >= 0.0
+            return original_threshold(self, histogram, 512 if one_sided else 256)
+        HistogramCollector.get_entropy_threshold = get_entropy_threshold
+    else:
+        HistogramCollector.get_entropy_threshold = original_threshold
 
     def quantize_static(*args, **kwargs):
         kwargs["calibrate_method"] = chosen
@@ -92,7 +116,8 @@ def main():
     ap.add_argument("--results", type=Path, required=True, help="이 비교 전용 결과 폴더")
     ap.add_argument("--fp32-predictions", type=Path, required=True, help="기본 실험의 results 폴더 (fp32.npz 를 링크)")
     ap.add_argument("--model", required=True)
-    ap.add_argument("--methods", nargs="+", default=["entropy", "percentile"])
+    ap.add_argument("--methods", nargs="+", default=["entropy", "percentile"],
+                    choices=sorted(TAGS))
     ap.add_argument("--calibs", nargs="+", default=["normal", "defect"])
     ap.add_argument("--threads", type=int, default=4)
     args = ap.parse_args()
