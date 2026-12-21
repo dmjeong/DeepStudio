@@ -149,8 +149,10 @@ def main():
             fewer += delta < 0
             same += delta == 0
             more += delta > 0
-        paired[method] = [fewer, same, more]
-        print(f"- {method}: {fewer} / {same} / {more}")
+        # 부호 검정: 차이가 난 짝 중 '적음'과 '많음'이 반반이라는 귀무가설 (같음은 뺀다)
+        sign_p = binomtest(fewer, fewer + more, 0.5).pvalue if fewer + more else 1.0
+        paired[method] = [fewer, same, more, sign_p]
+        print(f"- {method}: {fewer} / {same} / {more}  (부호 검정 p = {sign_p:.3g})")
 
     # 데이터셋별 테스트 판정 변화 중앙값
     print("\n데이터셋별 테스트 판정 변화 중앙값 (정상 / 불량 보정)\n")
