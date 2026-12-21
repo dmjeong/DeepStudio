@@ -6,9 +6,12 @@
 main.tex ── mva_style.cls · balance.sty   (MVA 공식 샘플, mva2025 작성 안내의 LaTeX 파일)
    ├─ fig_gate_sweep.pdf ── ../../gate_sweep.py (게이트 기준값 곡선, 그림 1)
    ├─ fig_parts.pdf  ┐
-   └─ fig_masks.pdf  ┴─ make_figures.py 가 results/ 와 실험 폴더에서 만든다 (그림 2, 3)
-   (fig_gates.pdf 는 예전 그림 1 — 기준값 곡선으로 바꿔 지금은 쓰지 않는다)
-재검사 구간 수치 ── ../../review_band.py --k 0 / --k 2 (results/seeds/review_band*.md)
+   └─ fig_masks.pdf  ┴─ make_figures.py 가 results/ 와 실험 폴더에서 만든다 (그림 2 · 예전 그림 3)
+   (fig_gates.pdf 는 예전 그림 1, fig_masks.pdf 는 4쪽에 맞추려 뺀 예전 그림 3 — 지금은 쓰지 않는다)
+재검사 구간 수치 ── ../../review_band.py --k 0 (results/seeds/review_band.md; k=2 는 review_band_k2.md)
+배포 선택 ── ../../deploy_choice.py (results/seeds/deploy_choice.md)
+보정 방법 비교 ── ../../calib_compare.py (results/seeds/calib_compare.md)
+기본 허용치는 k=0. k=2 는 그림 1 의 절충점(두 오류율이 16%로 같음)으로만 쓴다.
 numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
 ```
 
@@ -37,6 +40,6 @@ cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
 
 - [ ] 서론의 2.5 s → 0.74 s 수치
 - [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지)
-- [ ] 참고문헌: KolektorSDD2 권·번호, PTQ4VM 쪽수, FabricMamba 저자·권, SCSegamba 저자
+- [ ] 참고문헌: KolektorSDD2 권·번호 (PTQ4VM 쪽수 · FabricMamba · SCSegamba · LiSC · Kumar 는 검수 결과로 채움)
 - [ ] `\showconfirmfalse` 로 빨간 표시 끄기
 - [ ] 저장소·도구 이름이나 링크가 본문·그림·PDF 속성에 없는지 (이중 맹검)

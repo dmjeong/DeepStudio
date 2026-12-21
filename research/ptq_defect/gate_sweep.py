@@ -37,7 +37,7 @@ RUNS = [("KolektorSDD2", 0, "results/results.json"),
 DATASETS = ["KolektorSDD2", "VisA", "MVTec AD"]
 
 DECISION_K = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100]
-PROPOSED_K = 2          # 해로운 통과와 무해한 차단이 같아지는 점 (둘 다 16%) — 원고의 권장 허용치
+TRADEOFF_K = 2          # 해로운 통과와 무해한 차단이 같아지는 점 (둘 다 16%) — 원고는 k=0 을 기본으로, 이 점은 절충점으로만 표시
 AVERAGE_TAU = [0.99, 0.995, 0.998, 0.999, 0.9995, 0.9998, 0.9999, 0.99995, 0.99996, 0.99997, 0.99998,
                0.99999, 1.0]
 
@@ -131,12 +131,12 @@ def figure(result, path):
         for p, xi, yi in zip(pts, x, y):
             if p["threshold"] == now:          # 흔히 쓰는 기준 (판정 게이트 k = 0, 평균 게이트 τ = 0.999)
                 ax.plot(xi, yi, marker=marker, ms=7, color=color, markeredgecolor=INK, zorder=3)
-            if fam == "decision" and p["threshold"] == PROPOSED_K:   # 원고에서 권하는 기준: 빈 원으로 표시
+            if fam == "decision" and p["threshold"] == TRADEOFF_K:   # 두 오류율이 같아지는 절충점: 빈 원으로 표시
                 ax.plot(xi, yi, marker="o", ms=10, markerfacecolor="none", markeredgecolor=INK,
                         markeredgewidth=1.0, zorder=4)
             # 몇 개 기준값만 글자로 단다 (판정 게이트는 오른쪽 위, 평균 게이트는 왼쪽 아래에 적어 겹치지 않게)
             if fam == "decision" and p["threshold"] in (0, 1, 2, 3, 5, 10):
-                text = f"k={p['threshold']:g}" + (" (proposed)" if p["threshold"] == PROPOSED_K else "")
+                text = f"k={p['threshold']:g}" + (" (balanced)" if p["threshold"] == TRADEOFF_K else "")
                 ax.annotate(text, (xi, yi), textcoords="offset points", xytext=(6, 4),
                             fontsize=6, color=INK)
             if fam == "average" and p["threshold"] in (0.999, 0.9998, 0.9999, 0.99995, 0.99998):

@@ -35,7 +35,7 @@
 
 \section*{\centering Abstract}
 \textit{
-Post-training INT8 quantization is the usual way to run defect segmentation on an inspection line's CPU, and a converted model is accepted when its averaged agreement with FP32 stays high. We test this practice on KolektorSDD2, VisA and MVTec AD with two CNN U-Nets and a CNN with VMamba blocks, three training seeds each, through 342 conversions. INT8 runs 1.2--2.8$\times$ faster at one thread, and only 5 of 108 all-INT8 models change accuracy at $p<0.05$, about what chance gives; yet 104 make at least one test decision worse. At its usual 0.999 threshold, an averaged gate accepted 79\% of the 235 conversions that made a decision worse. A gate on the FP32 defect list that tolerates two changes on held-out images accepted 16\% of them and rejected 16\% of harmless ones, and it beats the averaged gate at every threshold that rejects up to a fifth of harmless conversions. Sending images whose largest component lies within 4 pixels of the area threshold to review, 0.2--1.8\% of images, catches a third of its misses. Changes come from CNN layers and do not add up across parts; normal-only calibration once shrank masks by 43 IoU points with decisions intact.
+Post-training INT8 quantization is the usual way to run defect segmentation on an inspection line's CPU, and a converted model is accepted when its averaged agreement with FP32 stays high. We test this practice on KolektorSDD2, VisA and MVTec AD with two CNN U-Nets and a CNN with VMamba blocks, three training seeds each, through 342 conversions. INT8 runs 1.2--2.8$\times$ faster at one thread, and only 5 of 108 all-INT8 models change accuracy at $p<0.05$, about what chance gives; yet 104 make at least one test decision worse, and Percentile or Entropy calibration does not help. At its usual 0.999 threshold, an averaged gate accepted 79\% of the 235 conversions that made a decision worse. A gate requiring the FP32 defect list on held-out images accepted 8\% of them and 1 of 108 all-INT8 models, while rejecting 47\% of harmless conversions; across thresholds it beats the averaged gate wherever up to a fifth may be rejected. Its fastest accepted conversions gain 1.04--1.29$\times$. Reviewing images whose largest component lies within 4 pixels of the area threshold, 0.2--1.8\% of images, catches half of its misses. Normal-only calibration once shrank masks by 43 IoU points while image AP barely moved.
 }
 
 %% ---------------------------------------------------------------------------
@@ -43,13 +43,13 @@ Post-training INT8 quantization is the usual way to run defect segmentation on a
 Inspection lines often run defect segmentation on an embedded CPU, because a GPU at every station is costly to install and maintain. Static post-training INT8 quantization (PTQ) is the usual way to meet the cycle time; \confirm{on one line PC it cut a ResNet18 U-Net from 2.5\,s to 0.74\,s per image}. Acceptance usually rests on averaged metrics, such as pixel agreement with FP32 above 0.999 and a negligible drop in IoU. A line, however, acts on decisions: whether an image holds a defect, and which components are defects. A few flipped decisions among a thousand images barely move an average.
 
 We ask whether averaged acceptance is safe, and what a safer rule costs. We convert three segmentation models on three public benchmarks, each trained with three seeds, through the open-source deployment path of an inspection tool, and compare every INT8 model with its FP32 source image by image. Our contributions are:
-(1) a deployment-oriented evaluation of 342 conversions that reports the direction of every FP32-to-INT8 decision change, with exact paired tests;
-(2) a decision-consistency gate that accepts an INT8 model only when its defect list matches FP32 on held-out images up to a tolerance, compared with averaged gates across thresholds, and a review band around the area threshold for the small changes that held-out images cannot see;
+(1) a deployment-oriented evaluation of 342 conversions that reports the direction of every FP32-to-INT8 decision change, with exact paired tests, and checks it under MinMax, Percentile and Entropy calibration;
+(2) a decision-consistency gate that accepts an INT8 model only when its defect list matches FP32 on held-out images, compared with averaged gates across thresholds, the speed-up it leaves, and a review band around the area threshold for the small changes that held-out images cannot see;
 (3) a localisation of decision changes by network part, showing that they come from CNN layers and are not additive, while the selective-scan (SS2D) projections of a VMamba hybrid tolerate INT8.
 
 %% ---------------------------------------------------------------------------
 \begin{table*}[t]
-\caption{Benchmarks and models. Images are train / validation / test; AP is FP32 image-level AP, mean $\pm$ sample s.d.\ over three training seeds. Speed-up is all-INT8 over FP32 at one thread.}
+\caption{Benchmarks and models. Images are train / validation / test; AP is FP32 image-level AP, mean $\pm$ sample s.d.\ over training seeds 0, 1 and 2. Speed-up is all-INT8 over FP32 at one thread.}
 \label{tab:setup}
 \begin{center}
 \footnotesize
@@ -66,18 +66,18 @@ VisA~\cite{zou2022} (12)          & 384$\times$288 & 900 / 300 / 420 + 420 & 28 
 MVTec AD~\cite{bergmann2019} (15) & 384$\times$384 & 999 / 338 / 439 + 514 & 1,197 & 32 & 0.971 $\pm$ 0.010 & 0.976 $\pm$ 0.002 & 0.829 $\pm$ 0.012\\
 \midrule
 \multicolumn{5}{l}{Parameters; initialisation; training epochs} & 14.4\,M; ImageNet; 25 & 1.9\,M; ImageNet; 25 & 1.7\,M; scratch; 40\\
-\multicolumn{5}{l}{All-INT8 speed-up at one thread (first seed, all benchmarks)} & 2.5--2.8$\times$ & 1.7--1.9$\times$ & 1.2--1.4$\times$\\
+\multicolumn{5}{l}{All-INT8 speed-up at one thread (seed 0, all benchmarks)} & 2.5--2.8$\times$ & 1.7--1.9$\times$ & 1.2--1.4$\times$\\
 \bottomrule
 \end{tabular}
 \end{center}
 \end{table*}
 
 \section{Related Work}
-Compression disproportionately harms the under-represented long tail of the data~\cite{hooker2019}, and a reliability benchmark of PTQ that also varies the calibration distribution found most methods unreliable in worst-case groups~\cite{yuan2023}; in LSTM text classifiers, class-imbalanced calibration hurts generative classifiers at low bit widths~\cite{rahaman2025}. In medical segmentation, LiSC~\cite{lim2026} reports that INT8 keeps Dice (0.766 to 0.757) while small-lesion recall falls from 0.563 to 0.462, MedPTQ~\cite{qu2026} reports INT8 Dice within 0.006 of FP32 under TensorRT with no loss on small organs, and Kumar et al.~\cite{kumar2026} accept a compressed model when Dice, calibration error and risk--coverage stay within tolerances of FP32. These rules are aggregate; ours compares the defect components of every held-out image. PTQ methods for visual Mamba models~\cite{cho2025,li2025} report ImageNet classification and, for PTQ4VM, COCO detection, with speed-ups measured on GPU. Mamba models for industrial defects exist~\cite{wang2024,fabricmamba,liu2025}, but we found none that deploys static INT8 through standard ONNX operators.
+Compression disproportionately harms the under-represented long tail of the data~\cite{hooker2019}, and a reliability benchmark of PTQ that also varies the calibration distribution found most methods unreliable in worst-case groups~\cite{yuan2023}; in LSTM text classifiers, class-imbalanced calibration hurts generative classifiers at low bit widths~\cite{rahaman2025}. In medical segmentation, LiSC~\cite{lim2026} reports that INT8 keeps Dice (0.766 to 0.757) while small-lesion recall falls from 0.563 to 0.462, MedPTQ~\cite{qu2026} reports INT8 Dice within 0.006 of FP32 under TensorRT with no loss on small organs, and Kumar et al.~\cite{kumar2026} accept a compressed model when Dice, calibration error and risk--coverage stay within tolerances of FP32. These rules are aggregate; ours compares the defect components of every held-out image. PTQ methods for visual Mamba models~\cite{cho2025,li2025} report ImageNet classification and, for PTQ4VM, COCO detection; PTQ4VM measures its speed-ups on GPU. Mamba models for industrial defects exist~\cite{wang2024,fabricmamba,liu2025}, but we found none that deploys static INT8 through standard ONNX operators.
 
 %% ---------------------------------------------------------------------------
 \section{Method}
-\textbf{Conversions.} Each FP32 model is exported to ONNX and converted with ONNX Runtime 1.29 static QDQ PTQ (per-channel weights, MinMax activation ranges); Conv, MatMul and Gemm run in INT8. Calibration uses 16 training images in four conditions: \emph{normal} (0 defective / 16 normal), \emph{natural} (2/14), \emph{balanced} (8/8) and \emph{defect} (16/0). Two families share the normal-condition ranges. Mixed precision (RAMP) scores each layer by the class-balanced Jensen--Shannon divergence of the output when that layer alone is quantized, on probe tiles from three sources (normal, predicted-defect and ground-truth-defect tiles), and keeps INT8 in one contiguous block so that CPU kernels stay in INT8; a variant also lets Clip, Concat and Resize join a block. Partial INT8 quantizes one part only: the encoder, the decoder or, in the hybrid, the SS2D projections. A CNN U-Net thus yields 12 conversions and the hybrid 14. The SS2D selective scan is exported to standard ONNX operators through a parallel associative scan~\cite{smith2023}; static QDQ leaves the recurrence in FP32.
+\textbf{Conversions.} Each FP32 model is exported to ONNX and converted with ONNX Runtime 1.29 static QDQ PTQ (per-channel weights, MinMax activation ranges); Conv, MatMul and Gemm run in INT8. Calibration uses 16 training images in four conditions: \emph{normal} (0 defective / 16 normal), \emph{natural} (2/14), \emph{balanced} (8/8) and \emph{defect} (16/0). For comparison, all-INT8 models with normal and defect images are also converted with Percentile (99.999, asymmetric) and Entropy (KL over 2048-bin histograms) ranges, the latter with ONNX Runtime's default search grid, which assumes 7-bit levels, and with one matched to uint8. Mixed precision and partial INT8 reuse the normal-condition ranges. Mixed precision (RAMP) scores each layer by the class-balanced Jensen--Shannon divergence of the output when that layer alone is quantized, on probe tiles from three sources (normal, predicted-defect and ground-truth-defect tiles), and keeps INT8 in one contiguous block so that CPU kernels stay in INT8; a variant also lets Clip, Concat and Resize join a block. Partial INT8 quantizes one part only: the encoder, the decoder or, in the hybrid, the SS2D projections or everything but them. A CNN U-Net thus yields $4+6+2=12$ conversions (calibration conditions, RAMP variants, parts) and the hybrid $4+6+4=14$. The SS2D selective scan is exported to standard ONNX operators through a parallel associative scan~\cite{smith2023}; static QDQ leaves the recurrence in FP32.
 
 \textbf{Decisions and gates.} A predicted defect is an 8-connected component of the argmax mask with area at least $A_{\min}$, and an image is defective if it has one. Let $\mathcal{V}$ be a labelled held-out set, $y_M(x)$ the image decision of model $M$, and $a_M(x)$, $r_M(x)$ the numbers of components that $M$ adds or removes relative to FP32. The decision gate with tolerance $k$ accepts
 \begin{equation}
@@ -88,7 +88,7 @@ The averaged gate, typical in practice, accepts when pixel agreement with FP32 o
 %% ---------------------------------------------------------------------------
 
 \section{Setup}
-Table~\ref{tab:setup} lists the benchmarks and models. VisA~\cite{zou2022} and MVTec AD~\cite{bergmann2019} are anomaly-detection sets; we re-split them for supervised training (defective images 50/15/35\% per category) and fit each image into a fixed size with edge padding. In our MVTec AD preparation, 18 normal images were overwritten because train and test images share file names; no image crossed splits. The CNN + VSS model is a CNN stem with two VMamba~\cite{liu2024} VSS blocks, trained from scratch. Seeds 1 and 2 fix all random generators; the first run fixed only the PyTorch generator. Latency is the median of 10 single-thread runs on one 2.3\,GHz Xeon with AVX-512 VNNI and AMX under ONNX Runtime.
+Table~\ref{tab:setup} lists the benchmarks and models. For KolektorSDD2 we keep the official test split and divide its 246 defective and 600 randomly drawn normal training images 80/20 into train and validation, to bound CPU training time. VisA~\cite{zou2022} and MVTec AD~\cite{bergmann2019} are anomaly-detection sets; we re-split them for supervised training (defective images 50/15/35\% per category) and fit each image into a fixed size with edge padding. In our MVTec AD preparation, 18 normal images were overwritten because train and test images share file names; no image crossed splits. The CNN + VSS model is a CNN stem with two VMamba~\cite{liu2024} VSS blocks, trained from scratch. Seeds 1 and 2 fix all random generators; seed 0 fixed only the PyTorch generator. Latency is the median of 10 single-thread runs on one 2.3\,GHz Xeon with AVX-512 VNNI and AMX under ONNX Runtime.
 
 %% ---------------------------------------------------------------------------
 \section{Results}
@@ -98,36 +98,38 @@ Table~\ref{tab:setup} lists the benchmarks and models. VisA~\cite{zou2022} and M
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{fig_gate_sweep.pdf}
-\caption{Gate trade-off over thresholds (342 conversions, nine runs); lower left is better. Large filled markers: common settings ($k=0$, $\tau=0.999$); ring: the proposed $k=2$. ``Image decisions only'' drops the component terms of Eq.~(1).}
+\caption{Gate trade-off over thresholds (342 conversions, nine runs); lower left is better. Large filled markers: common settings ($k=0$, $\tau=0.999$); ring: $k=2$, where harmful acceptance and harmless rejection are equal (16\%). ``Image decisions only'' drops the component terms of Eq.~(1).}
 \label{fig:sweep}
 \end{figure}
 
 \begin{table}[t]
-\caption{Gate outcomes per benchmark, summed over three seeds (38 conversions per seed): averaged gate at $\tau=0.999$ and decision gate at $k=0$ and $k=2$.}
+\caption{Gate outcomes per benchmark, summed over three seeds (38 conversions per seed, 12 of them all-INT8): averaged gate at $\tau=0.999$ and decision gate at $k=0$.}
 \label{tab:gates}
 \begin{center}
 \footnotesize
 \setlength{\tabcolsep}{2.6pt}
 \resizebox{\linewidth}{!}{%   표가 한 단 폭을 넘지 않게 맞춘다
-\begin{tabular}{l c c c c c c c}
+\begin{tabular}{l c c c c c c c c}
 \toprule
- & & \multicolumn{3}{c}{Accepted, of harmful} & & \multicolumn{2}{c}{Rejected, of harmless}\\
-\cmidrule(lr){3-5}\cmidrule(lr){7-8}
- & Harmful & avg. & $k{=}0$ & $k{=}2$ & Harmless & $k{=}0$ & $k{=}2$\\
+ & & \multicolumn{2}{c}{Accepted, of harmful} & & \multicolumn{2}{c}{Rejected, of harmless} & \multicolumn{2}{c}{All-INT8 accepted}\\
+\cmidrule(lr){3-4}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+ & Harmful & avg. & $k{=}0$ & Harmless & avg. & $k{=}0$ & avg. & $k{=}0$\\
 \midrule
-KolektorSDD2 & 71  & 63  & 14 & 25 & 43  & 14 & 7\\
-VisA         & 87  & 82  & 4  & 7  & 27  & 21 & 4\\
-MVTec AD     & 77  & 41  & 0  & 5  & 37  & 15 & 6\\
+KolektorSDD2 & 71  & 63  & 14 & 43  & 0 & 14 & 34/36  & 1\\
+VisA         & 87  & 82  & 4  & 27  & 0 & 21 & 35/36  & 0\\
+MVTec AD     & 77  & 41  & 0  & 37  & 1 & 15 & 13/36  & 0\\
 \midrule
-All          & 235 & 186 & 18 & 37 & 107 & 50 & 17\\
+All          & 235 & 186 & 18 & 107 & 1 & 50 & 82/108 & 1\\
 \bottomrule
 \end{tabular}}
 \end{center}
 \end{table}
 
-\textbf{Gates.} Fig.~\ref{fig:sweep} compares the gates over their thresholds. At its usual $\tau=0.999$ the averaged gate accepted 186 of the 235 harmful conversions (79\%) and rejected 1 of 107 harmless ones. A stricter $\tau$ helps, but wherever up to a fifth of harmless conversions may be rejected, the decision gate accepts fewer harmful ones: at about 10\% rejection, 23\% against 36\%. The curves meet beyond 25\% rejection, where both gates demand nearly identical masks ($\tau\ge0.99995$, about 7 differing pixels per image). The component terms matter: with image decisions only, $k=0$ accepted 27\% of harmful conversions. We adopt $k=2$, where harmful acceptance and harmless rejection balance at 16\% (37 and 17, Table~\ref{tab:gates}); $k=0$ is the strict end, at 8\% and 47\%. The gate does far better than an independence model predicts: at $k=0$, if validation images flipped independently at each conversion's test rate $p$, it would pass $\sum (1-p)^{|\mathcal{V}|} = 63$ harmful conversions rather than 18. What it cannot see is a change rarer than about $3/|\mathcal{V}|$ (0.9--1.8\% here).
+\textbf{Gates.} Fig.~\ref{fig:sweep} compares the gates over their thresholds. At its usual $\tau=0.999$ the averaged gate accepted 186 of the 235 harmful conversions (79\%), including 82 of the 108 all-INT8 models, and rejected 1 of 107 harmless ones. The decision gate at $k=0$ accepted 18 of them (8\%) and 1 of 108 all-INT8 models, at the cost of rejecting 50 harmless ones (47\%, Table~\ref{tab:gates}). A stricter $\tau$ helps, but wherever up to a fifth of harmless conversions may be rejected, the decision gate accepts fewer harmful ones: at about 10\% rejection, 23\% against 36\%. The curves meet beyond 25\% rejection, where both gates demand nearly identical masks ($\tau\ge0.99995$, about 7 differing pixels per image). The component terms matter: with image decisions only, $k=0$ accepted 27\% of harmful conversions. At $k=2$ the two errors balance at 16\% (37 and 17), but we keep $k=0$, because a line deploys the fastest conversion that passes and the tolerance goes to the riskiest ones (below). The gate does far better than an independence model predicts: at $k=0$, if validation images flipped independently at each conversion's test rate $p$, it would pass $\sum (1-p)^{|\mathcal{V}|} = 63$ harmful conversions rather than 18. Zero changes on $|\mathcal{V}|$ held-out images bound the change rate below about $3/|\mathcal{V}|$ at 95\% confidence (0.9--1.8\% here), so rarer changes can pass.
 
-\textbf{Review band.} Most misses are small, so the review band targets them. With $w=4$ pixels it caught 13 of the 37 harmful conversions that $k=2$ accepted (27 of their 64 harmful images), and 9 of the 18 that $k=0$ accepted, while sending 0.2--0.4\% of test images to review on KolektorSDD2 and MVTec AD and 1.8\% on VisA, whose minimum area is 8 pixels; $w=2$ and $w=8$ caught 9 and 17 of the 37. The band cannot catch false alarms far above the threshold or components lost on images that stay defective. The five all-INT8 models that $k=2$ accepted, all on KolektorSDD2, were harmful in this way: each added false alarms of 33--153 pixels.
+\textbf{Review band.} Most misses are small, so the review band targets them. With $w=4$ pixels it caught 9 of the 18 harmful conversions that $k=0$ accepted (15 of their 26 harmful images), while sending 0.2--0.4\% of test images to review on KolektorSDD2 and MVTec AD and 1.8\% on VisA, whose minimum area is 8 pixels; $w=2$ and $w=8$ caught 6 and 11. The band cannot catch false alarms far above the threshold or components lost on images that stay defective, and the other nine were of these kinds: false alarms of 39--66 pixels on KolektorSDD2 and large components lost on VisA.
+
+\textbf{What to deploy.} Picking, for each model and run, the fastest conversion that $k=0$ accepts gave a median 1.29$\times$ (ResNet18), 1.05$\times$ (MobileNetV2) and 1.04$\times$ (hybrid) at one thread, mostly RAMP or decoder-only INT8, and 5 of the 20 picks were harmful on test. With $k=2$ the picks ran 1.08--1.35$\times$, but 12 of 26 were harmful; deploying normal-calibrated all-INT8 without a gate was harmful in 25 of 27 cases.
 
 \begin{figure}[t]
 \centering
@@ -136,24 +138,17 @@ All          & 235 & 186 & 18 & 37 & 107 & 50 & 17\\
 \label{fig:parts}
 \end{figure}
 
-\textbf{Where changes come from.} Partial INT8 with the same ranges shows where decisions change (Fig.~\ref{fig:parts}). INT8 in a CNN U-Net decoder alone changed at most 6 decisions in any run. In MobileNetV2, INT8 in the encoder alone changed more decisions than INT8 in the whole network in all nine runs (12--76 against at most 9--36): errors are not additive, so a ranking built from single-layer sensitivities must be confirmed on the combined model. In the hybrid, INT8 on the SS2D projections changed 0--5 decisions, the fewest of any part in 8 of 9 runs; because static QDQ leaves the scan in FP32, the hybrid's speed-up stays near 1.4$\times$.
+\textbf{Where changes come from.} Partial INT8 with the same ranges shows where decisions change (Fig.~\ref{fig:parts}). INT8 in a CNN U-Net decoder alone changed at most 6 decisions in any run. In MobileNetV2, INT8 in the encoder alone changed more decisions than INT8 in the whole network in all nine runs (encoder only 12--76; all-INT8, worst of four calibrations 9--36): errors are not additive, so a ranking built from single-layer sensitivities must be confirmed on the combined model. In the hybrid, INT8 on the SS2D projections changed 0--5 decisions, the fewest of any part in 8 of 9 runs; because static QDQ leaves the scan in FP32, the hybrid's speed-up stays near 1.4$\times$.
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\linewidth]{fig_masks.pdf}
-\caption{MVTec AD ResNet18, seed~1, one test image whose kept share (35\%) is close to the pixel-weighted share over all images (36\%). Blue: predicted mask; orange: ground truth. ``Kept'' is the share of FP32 mask pixels the model keeps; the image score decides the image.}
-\label{fig:masks}
-\end{figure}
+\textbf{Calibration and masks.} Calibration content did not order decision changes: redrawing each condition five more times on KolektorSDD2 (60 further models) gave no condition effect (Kruskal--Wallis $p\ge0.09$), and the five significant changes above went both ways. Nor did the method remove them. Over the 54 all-INT8 models with normal or defect images, Percentile changed about as many test decisions as MinMax (median 10 against 10--12; fewer in 30, more in 17, sign test $p=0.08$), while Entropy, which kept a median 0.38--0.50 of MinMax's activation range, changed more in 51--53 of 54, also on the matched grid. Content did matter for masks. With normal-only ranges, MVTec AD ResNet18 (seed~1) lost 43.1 IoU points while image AP barely moved (0.960 to 0.957): inside FP32 masks its probability fell by a median 183/255 while the image score fell by 0.018, so masks shrank to 38\% of their area around surviving peaks. Percentile and Entropy ranges repeated the collapse (51 and 69 points); with defect-only ranges it vanished for MinMax, Percentile and matched Entropy, and only Entropy on the default grid still lost 41--69 points on MVTec AD ResNet18. Across all 27 models, normal-only MinMax ranges kept as little as 36\% of the FP32 mask pixels, while defect-only ones kept at least 95\% everywhere. Both gates rejected that model, but image-level metrics such as AP would not.
 
-\textbf{Calibration and masks.} Calibration content did not order decision changes: redrawing each condition five more times on KolektorSDD2 (60 further models) gave no condition effect (Kruskal--Wallis $p\ge0.09$), and the five significant changes above went both ways. It did matter for masks. With normal-only ranges, MVTec AD ResNet18 (seed~1) kept its decisions (AP 0.960 to 0.957) but lost 43.1 IoU points: inside FP32 masks its probability fell by a median 183/255 while the image score fell by 0.018, so masks shrank to 38\% of their area around surviving peaks (Fig.~\ref{fig:masks}). Across all 27 models, normal-only calibration kept as little as 36\% of the FP32 mask pixels, while defect-only calibration kept at least 95\% everywhere. Both gates rejected that model, but image-level metrics such as AP would not.
+\textbf{Mixed precision.} RAMP's contiguous INT8 blocks were cut short by Clip (from ReLU6), skip Concat, Resize and SS2D branches: in seed 0 it kept 2--16 layers in INT8 and gained only 1.0--1.3$\times$. It changed 0--9 test decisions, and 64 of its 162 conversions passed the decision gate; probe source moved decisions by at most four in seed 0. Mixed precision is a fallback that buys back decisions with most of the speed-up.
 
-\textbf{Mixed precision.} RAMP's contiguous INT8 blocks were cut short by Clip (from ReLU6), skip Concat, Resize and SS2D branches: in the first seed it kept 2--16 layers in INT8 and gained only 1.0--1.3$\times$. It changed 0--9 test decisions, and 64 of its 162 conversions passed the decision gate; probe source moved decisions by at most four in the first seed. Mixed precision is a fallback that buys back decisions with most of the speed-up.
-
-\textbf{Limitations.} Latency comes from one Xeon with AMX under ONNX Runtime; line PCs without AMX, and other runtimes such as OpenVINO, will show different speed-ups. We re-split VisA and MVTec AD for supervised training, and the scratch-trained hybrid is weaker than the CNNs in FP32. The gates rest on 169--338 held-out images per benchmark, and zero changes on $n$ images bound the change rate only near $3/n$. We chose $k=2$ and $w=4$ on these runs, not on separate data.
+\textbf{Limitations.} Latency comes from one Xeon with AMX under ONNX Runtime; line PCs without AMX, and other runtimes such as OpenVINO, will show different speed-ups. We re-split VisA and MVTec AD for supervised training, and the scratch-trained hybrid is weaker than the CNNs in FP32. The gates rest on 169--338 held-out images per benchmark. We did not tune $k$ ($k=0$ is the strictest setting); only $w=4$ was chosen on these runs, not on separate data.
 
 %% ---------------------------------------------------------------------------
 \section{Conclusion}
-CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without a significant change in accuracy, yet it changed up to 4\% of decisions, and an averaged 0.999 gate accepted four of five conversions that made a decision worse. We recommend calibrating with defect images; accepting an INT8 model only when it reproduces the FP32 defect list on as many labelled held-out images as the line can afford, up to a small tolerance (two changes here, none where no harmful model is acceptable); sending images whose largest component lies within 4 pixels of the area threshold to review; and checking IoU on held-out defects. Code, result tables and per-image decisions will be released upon acceptance.
+CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without an accuracy change that survives a Bonferroni correction, yet it changed up to 4\% of decisions, Percentile and Entropy ranges did not reduce this, and an averaged 0.999 gate accepted four of five conversions that made a decision worse. We recommend calibrating with defect images to protect mask extent; accepting an INT8 model only when it reproduces the FP32 defect list on as many labelled held-out images as the line can afford; sending images whose largest component lies within 4 pixels of the area threshold to review; and checking IoU on held-out defects. Keeping decisions left a speed-up of about 1.05--1.35$\times$. Code, result tables and per-image decisions will be released upon acceptance.
 
 %% ---------------------------------------------------------------------------
 \section*{AI Usage Statement}
@@ -163,21 +158,21 @@ CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without a significant 
 \small
 \raggedright   % 긴 arXiv 번호·제목이 단 밖으로 나가지 않게 (참고문헌은 오른쪽 맞춤 없이)
 \begin{thebibliography}{99}
-\bibitem{bozic2021} J.~Bo\v{z}i\v{c}, D.~Tabernik, D.~Sko\v{c}aj: ``Mixed supervision for surface-defect detection: from weakly to fully supervised learning,'' \textit{Computers in Industry}, \confirm{vol.~129, 103459}, 2021.
+\bibitem{bozic2021} J.~Bo\v{z}i\v{c}, D.~Tabernik, D.~Sko\v{c}aj: ``Mixed supervision for surface-defect detection: from weakly to fully supervised learning,'' \textit{Computers in Industry}, \confirm{vol.~129, 103459}, 2021, doi:\url{10.1016/j.compind.2021.103459}.
 \bibitem{zou2022} Y.~Zou, J.~Jeong, L.~Pemula, D.~Zhang, O.~Dabeer: ``SPot-the-difference self-supervised pre-training for anomaly detection and segmentation,'' \textit{ECCV}, 2022.
 \bibitem{bergmann2019} P.~Bergmann, M.~Fauser, D.~Sattlegger, C.~Steger: ``MVTec AD --- a comprehensive real-world dataset for unsupervised anomaly detection,'' \textit{CVPR}, 2019.
 \bibitem{liu2024} Y.~Liu, et al.: ``VMamba: visual state space model,'' \textit{NeurIPS}, 2024.
 \bibitem{hooker2019} S.~Hooker, A.~Courville, G.~Clark, Y.~Dauphin, A.~Frome: ``What do compressed deep neural networks forget?'' arXiv:1911.05248, 2019.
 \bibitem{yuan2023} Z.~Yuan, et al.: ``Benchmarking the reliability of post-training quantization: a particular focus on worst-case performance,'' arXiv:2303.13003, 2023.
 \bibitem{rahaman2025} M.~M.~Rahaman, E.~Chang, T.~Haque, S.~Das: ``Post-training quantization of generative and discriminative LSTM text classifiers: a study of calibration, class balance, and robustness,'' arXiv:2507.09687, 2025.
-\bibitem{lim2026} J.~Lim, K.~Kim, J.~Park, et al.: ``LiSC: lesion-size-stratified compression analysis shows small lesions vanish while Dice stays flat in white matter hyperintensity segmentation,'' \textit{IEEE ICCE}, 2027 (arXiv:2612.01194).
+\bibitem{lim2026} J.~Lim, S.~Park, K.~Y.-K.~Liao, et al.: ``LiSC: lesion-size-stratified compression analysis shows small lesions vanish while Dice stays flat in white matter hyperintensity segmentation,'' arXiv:2612.01194, 2026.
 \bibitem{qu2026} C.~Qu, et al.: ``MedPTQ: a practical pipeline for real post-training quantization in 3D medical image segmentation,'' \textit{J. Medical Imaging}, vol.~13, no.~1, 014006, 2026.
-\bibitem{kumar2026} S.~Kumar, S.~Sharma, T.~Baruah, P.~Rathore: ``Reliability-preserving compression for deployable medical image segmentation,'' arXiv:2610.25460, 2026.
-\bibitem{cho2025} Y.~Cho, C.~Lee, S.~Kim, E.~Park: ``PTQ4VM: post-training quantization for visual Mamba,'' \textit{WACV}, \confirm{pp.~xx--xx}, 2025.
+\bibitem{kumar2026} S.~Kumar, T.~Baruah, S.~Sharma, P.~Rathore: ``Reliability-preserving compression for deployable medical image segmentation,'' arXiv:2610.25460, 2026.
+\bibitem{cho2025} Y.~Cho, C.~Lee, S.~Kim, E.~Park: ``PTQ4VM: post-training quantization for visual Mamba,'' \textit{WACV}, pp.~1176--1185, 2025.
 \bibitem{li2025} Y.~Li, X.~Liu, J.~Li, et al.: ``QMamba: post-training quantization for vision state space models,'' arXiv:2501.13624, 2025.
 \bibitem{wang2024} Q.~Wang, H.~Hu, Y.~Zhou: ``MemoryMamba: memory-augmented state space model for defect recognition,'' arXiv:2405.03673, 2024.
-\bibitem{fabricmamba} \confirm{[authors]}: ``FabricMamba,'' \textit{Engineering Applications of Artificial Intelligence}, \confirm{vol.~[xx]}, 2025, doi:\url{10.1016/j.engappai.2025.112558}.
-\bibitem{liu2025} \confirm{[authors]}: ``SCSegamba: lightweight structure-aware vision Mamba for crack segmentation in structures,'' \textit{CVPR}, 2025.
+\bibitem{fabricmamba} N.~Bao, J.~Lin, Y.~Fan, R.~Bao, A.~Simeone: ``FabricMamba: a fabric surface defect detection system based on large kernel attention and visual state space,'' \textit{Engineering Applications of Artificial Intelligence}, vol.~162, 112558, 2025, doi:\url{10.1016/j.engappai.2025.112558}.
+\bibitem{liu2025} H.~Liu, C.~Jia, F.~Shi, X.~Cheng, S.~Chen: ``SCSegamba: lightweight structure-aware vision Mamba for crack segmentation in structures,'' \textit{CVPR}, pp.~29406--29416, 2025.
 \bibitem{smith2023} J.~T.~H.~Smith, A.~Warrington, S.~W.~Linderman: ``Simplified state space layers for sequence modeling,'' \textit{ICLR}, 2023.
 \end{thebibliography}
 
