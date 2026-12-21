@@ -74,15 +74,21 @@ def load_truth(data):
     return names, [cv2.imread(str(folder / f"{n}.png"), cv2.IMREAD_GRAYSCALE) > 0 for n in names]
 
 
-def missed_conversions(exp):
-    """판정 게이트가 통과시킨 해로운 변형마다 해로운 영상과 그 영상의 INT8 가장 큰 덩어리 면적."""
+def passes(rows, name, k):
+    """판정 게이트(허용치 k): 검증에서 [바뀐 영상 판정 + 생기거나 사라진 덩어리] ≤ k."""
+    val = rows[name]["val"]
+    return val["decision_flips"] + val["components_added"] + val["components_removed"] <= k
+
+
+def missed_conversions(exp, k=0):
+    """판정 게이트(허용치 k)가 통과시킨 해로운 변형마다 해로운 영상과 그 영상의 INT8 가장 큰 덩어리 면적."""
     out = []
     for ds, seed, res_dir, work, data, area_min in RUNS:
         res = json.load(open(HERE / res_dir / "results.json"))
         truth = None
         for model, rows in res.items():
             for name, g in gates(rows).items():
-                if not (g["harm"] and g["decision_gate"]):
+                if not (g["harm"] and passes(rows, name, k)):
                     continue
                 truth = truth or load_truth(exp / data)
                 pred_dir = exp / work / "results" / model / "predictions"
@@ -123,11 +129,14 @@ def review_rates(area_min_by_ds):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exp", type=Path, required=True, help="예측 npz 와 정답 마스크가 있는 실험 폴더")
-    ap.add_argument("--json", type=Path, default=HERE / "results/seeds/review_band.json")
+    ap.add_argument("--k", type=int, default=0, help="판정 게이트 허용치 (0 = 덩어리 목록이 FP32 와 같아야 함)")
+    ap.add_argument("--json", type=Path, default=None)
     args = ap.parse_args()
+    if args.json is None:
+        args.json = HERE / "results/seeds" / ("review_band.json" if args.k == 0 else f"review_band_k{args.k}.json")
 
-    missed = missed_conversions(args.exp)
-    print(f"판정 게이트가 통과시킨 해로운 변형: {len(missed)}개\n")
+    missed = missed_conversions(args.exp, args.k)
+    print(f"판정 게이트(허용치 k = {args.k})가 통과시킨 해로운 변형: {len(missed)}개\n")
     print("| 데이터셋 | 시드 | 모델 | 변형 | 해로운 영상 (종류: INT8 가장 큰 덩어리 px) |")
     print("|---|---|---|---|---|")
     for m in missed:

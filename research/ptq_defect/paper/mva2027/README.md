@@ -4,9 +4,11 @@
 
 ```
 main.tex ── mva_style.cls · balance.sty   (MVA 공식 샘플, mva2025 작성 안내의 LaTeX 파일)
-   ├─ fig_gates.pdf  ┐
-   ├─ fig_parts.pdf  ├─ make_figures.py 가 results/ 와 실험 폴더에서 만든다
-   └─ fig_masks.pdf  ┘
+   ├─ fig_gate_sweep.pdf ── ../../gate_sweep.py (게이트 기준값 곡선, 그림 1)
+   ├─ fig_parts.pdf  ┐
+   └─ fig_masks.pdf  ┴─ make_figures.py 가 results/ 와 실험 폴더에서 만든다 (그림 2, 3)
+   (fig_gates.pdf 는 예전 그림 1 — 기준값 곡선으로 바꿔 지금은 쓰지 않는다)
+재검사 구간 수치 ── ../../review_band.py --k 0 / --k 2 (results/seeds/review_band*.md)
 numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
 ```
 
@@ -15,6 +17,8 @@ numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
 ```bash
 cd research/ptq_defect
 python paper/mva2027/make_figures.py --exp <실험 폴더>   # --exp 없으면 fig_masks.pdf 는 건너뛴다
+python gate_sweep.py --figure paper/mva2027/fig_gate_sweep.pdf
+python review_band.py --exp <실험 폴더> --k 2
 cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
 ```
 

@@ -37,6 +37,7 @@ RUNS = [("KolektorSDD2", 0, "results/results.json"),
 DATASETS = ["KolektorSDD2", "VisA", "MVTec AD"]
 
 DECISION_K = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100]
+PROPOSED_K = 2          # 해로운 통과와 무해한 차단이 같아지는 점 (둘 다 16%) — 원고의 권장 허용치
 AVERAGE_TAU = [0.99, 0.995, 0.998, 0.999, 0.9995, 0.9998, 0.9999, 0.99995, 0.99996, 0.99997, 0.99998,
                0.99999, 1.0]
 
@@ -128,20 +129,23 @@ def figure(result, path):
         y = [100 * p["All"]["harmful_accepted"] / p["All"]["harmful"] for p in pts]
         ax.plot(x, y, color=color, linewidth=1.2, marker=marker, ms=3, label=label, zorder=2)
         for p, xi, yi in zip(pts, x, y):
-            if p["threshold"] == now:          # 현재 기준
+            if p["threshold"] == now:          # 흔히 쓰는 기준 (판정 게이트 k = 0, 평균 게이트 τ = 0.999)
                 ax.plot(xi, yi, marker=marker, ms=7, color=color, markeredgecolor=INK, zorder=3)
+            if fam == "decision" and p["threshold"] == PROPOSED_K:   # 원고에서 권하는 기준: 빈 원으로 표시
+                ax.plot(xi, yi, marker="o", ms=10, markerfacecolor="none", markeredgecolor=INK,
+                        markeredgewidth=1.0, zorder=4)
             # 몇 개 기준값만 글자로 단다 (판정 게이트는 오른쪽 위, 평균 게이트는 왼쪽 아래에 적어 겹치지 않게)
             if fam == "decision" and p["threshold"] in (0, 1, 2, 3, 5, 10):
-                ax.annotate(f"k={p['threshold']:g}", (xi, yi), textcoords="offset points", xytext=(4, 3),
+                text = f"k={p['threshold']:g}" + (" (proposed)" if p["threshold"] == PROPOSED_K else "")
+                ax.annotate(text, (xi, yi), textcoords="offset points", xytext=(6, 4),
                             fontsize=6, color=INK)
             if fam == "average" and p["threshold"] in (0.999, 0.9998, 0.9999, 0.99995, 0.99998):
-                left = p["threshold"] in (0.9999,)            # k=1 글자와 겹치는 점은 왼쪽 아래에
+                up = p["threshold"] == 0.9999                 # k=2 표시와 겹치지 않게 이 점만 오른쪽 위에
                 ax.annotate(f"τ={p['threshold']:g}", (xi, yi), textcoords="offset points",
-                            xytext=(-3, -9) if left else (3, -9), fontsize=6, color=INK2,
-                            ha="right" if left else "left")
+                            xytext=(4, 2) if up else (3, -9), fontsize=6, color=INK2, ha="left")
     ax.set_xlabel("Harmless conversions rejected (%)")
     ax.set_ylabel("Harmful conversions accepted (%)")
-    ax.set_xlim(-2, 102); ax.set_ylim(-2, 102)
+    ax.set_xlim(-2, 102); ax.set_ylim(-7, 102)   # 아래쪽 τ 글자가 축에 걸리지 않게
     ax.grid(True, color="#e6e6e6", linewidth=0.6, zorder=0)
     ax.legend(frameon=False, fontsize=6.5, loc="upper right")
     fig.tight_layout(pad=0.2)

@@ -35,7 +35,7 @@
 
 \section*{\centering Abstract}
 \textit{
-Post-training INT8 quantization is the usual way to run defect segmentation on an inspection line's CPU, and a converted model is usually accepted when its averaged agreement with FP32 stays high. We test this practice on KolektorSDD2, VisA and MVTec AD with two CNN U-Nets and a CNN with VMamba blocks, each trained with three seeds, through 342 conversions: all-INT8 with four calibration sets, sensitivity-guided mixed precision, and partial INT8 by network part. INT8 runs 1.2--2.8$\times$ faster at one thread, and only 5 of 108 all-INT8 models change accuracy at $p<0.05$, about what chance gives; yet 104 of them make at least one test decision worse. An averaged gate accepted 186 of the 235 conversions that made a decision worse, while a gate that requires the FP32 defect list on held-out images rejected 217. All but one of its misses changed four or fewer test decisions, the limit a few hundred held-out images can see. The changes come from CNN layers and do not add up across parts, and normal-only calibration once shrank masks by 43 IoU points with decisions intact, which calibration on defect images prevented.
+Post-training INT8 quantization is the usual way to run defect segmentation on an inspection line's CPU, and a converted model is accepted when its averaged agreement with FP32 stays high. We test this practice on KolektorSDD2, VisA and MVTec AD with two CNN U-Nets and a CNN with VMamba blocks, three training seeds each, through 342 conversions. INT8 runs 1.2--2.8$\times$ faster at one thread, and only 5 of 108 all-INT8 models change accuracy at $p<0.05$, about what chance gives; yet 104 make at least one test decision worse. At its usual 0.999 threshold, an averaged gate accepted 79\% of the 235 conversions that made a decision worse. A gate on the FP32 defect list that tolerates two changes on held-out images accepted 16\% of them and rejected 16\% of harmless ones, and it beats the averaged gate at every threshold that rejects up to a fifth of harmless conversions. Sending images whose largest component lies within 4 pixels of the area threshold to review, 0.2--1.8\% of images, catches a third of its misses. Changes come from CNN layers and do not add up across parts; normal-only calibration once shrank masks by 43 IoU points with decisions intact.
 }
 
 %% ---------------------------------------------------------------------------
@@ -44,7 +44,7 @@ Inspection lines often run defect segmentation on an embedded CPU, because a GPU
 
 We ask whether averaged acceptance is safe, and what a safer rule costs. We convert three segmentation models on three public benchmarks, each trained with three seeds, through the open-source deployment path of an inspection tool, and compare every INT8 model with its FP32 source image by image. Our contributions are:
 (1) a deployment-oriented evaluation of 342 conversions that reports the direction of every FP32-to-INT8 decision change, with exact paired tests;
-(2) a decision-consistency gate that accepts an INT8 model only when its defect list matches FP32 on held-out images, with its catch rate and its blind spot measured against an independence baseline;
+(2) a decision-consistency gate that accepts an INT8 model only when its defect list matches FP32 on held-out images up to a tolerance, compared with averaged gates across thresholds, and a review band around the area threshold for the small changes that held-out images cannot see;
 (3) a localisation of decision changes by network part, showing that they come from CNN layers and are not additive, while the selective-scan (SS2D) projections of a VMamba hybrid tolerate INT8.
 
 %% ---------------------------------------------------------------------------
@@ -79,11 +79,11 @@ Compression disproportionately harms the under-represented long tail of the data
 \section{Method}
 \textbf{Conversions.} Each FP32 model is exported to ONNX and converted with ONNX Runtime 1.29 static QDQ PTQ (per-channel weights, MinMax activation ranges); Conv, MatMul and Gemm run in INT8. Calibration uses 16 training images in four conditions: \emph{normal} (0 defective / 16 normal), \emph{natural} (2/14), \emph{balanced} (8/8) and \emph{defect} (16/0). Two families share the normal-condition ranges. Mixed precision (RAMP) scores each layer by the class-balanced Jensen--Shannon divergence of the output when that layer alone is quantized, on probe tiles from three sources (normal, predicted-defect and ground-truth-defect tiles), and keeps INT8 in one contiguous block so that CPU kernels stay in INT8; a variant also lets Clip, Concat and Resize join a block. Partial INT8 quantizes one part only: the encoder, the decoder or, in the hybrid, the SS2D projections. A CNN U-Net thus yields 12 conversions and the hybrid 14. The SS2D selective scan is exported to standard ONNX operators through a parallel associative scan~\cite{smith2023}; static QDQ leaves the recurrence in FP32.
 
-\textbf{Decisions and gates.} A predicted defect is an 8-connected component of the argmax mask with area at least $A_{\min}$, and an image is defective if it has one. Let $\mathcal{V}$ be a labelled held-out set, $y_M(x)$ the image decision of model $M$, and $a_M(x)$, $r_M(x)$ the numbers of components that $M$ adds or removes relative to FP32. The decision gate accepts
+\textbf{Decisions and gates.} A predicted defect is an 8-connected component of the argmax mask with area at least $A_{\min}$, and an image is defective if it has one. Let $\mathcal{V}$ be a labelled held-out set, $y_M(x)$ the image decision of model $M$, and $a_M(x)$, $r_M(x)$ the numbers of components that $M$ adds or removes relative to FP32. The decision gate with tolerance $k$ accepts
 \begin{equation}
-\textstyle \sum_{x\in\mathcal{V}} \big( [\,y_M(x)\neq y_{\mathrm{FP32}}(x)\,] + a_M(x) + r_M(x) \big) = 0 .
+\textstyle \sum_{x\in\mathcal{V}} \big( [\,y_M(x)\neq y_{\mathrm{FP32}}(x)\,] + a_M(x) + r_M(x) \big) \le k .
 \end{equation}
-The averaged gate, typical in practice, accepts when pixel agreement with FP32 on $\mathcal{V}$ is at least 0.999 and defect IoU drops by at most one point. A conversion is \emph{harmful} when, on the test split, it loses a defect component that FP32 found, loses a detected defective image, or adds a false alarm. Paired test decisions are compared with McNemar's exact test.
+The averaged gate, typical in practice, accepts when pixel agreement with FP32 on $\mathcal{V}$ is at least $\tau$ (usually 0.999) and defect IoU drops by at most one point. In deployment, a \emph{review band} sends an image to a human when its largest predicted component has an area within $A_{\min}\pm w$, instead of deciding it automatically. A conversion is \emph{harmful} when, on the test split, it loses a defect component that FP32 found, loses a detected defective image, or adds a false alarm. Paired test decisions are compared with McNemar's exact test.
 
 %% ---------------------------------------------------------------------------
 
@@ -97,33 +97,37 @@ Table~\ref{tab:setup} lists the benchmarks and models. VisA~\cite{zou2022} and M
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{fig_gates.pdf}
-\caption{Harmful conversions (all 342 conversions, nine runs) by the number of test decisions they changed, and how many each gate accepted. Black ticks: decision-gate passes expected if validation images flipped independently at each conversion's test rate.}
-\label{fig:gates}
+\includegraphics[width=\linewidth]{fig_gate_sweep.pdf}
+\caption{Gate trade-off over thresholds (342 conversions, nine runs); lower left is better. Large filled markers: common settings ($k=0$, $\tau=0.999$); ring: the proposed $k=2$. ``Image decisions only'' drops the component terms of Eq.~(1).}
+\label{fig:sweep}
 \end{figure}
 
 \begin{table}[t]
-\caption{Gate outcomes per benchmark, summed over three seeds (38 conversions per seed).}
+\caption{Gate outcomes per benchmark, summed over three seeds (38 conversions per seed): averaged gate at $\tau=0.999$ and decision gate at $k=0$ and $k=2$.}
 \label{tab:gates}
 \begin{center}
-\small
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{l c c c c}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\linewidth}{!}{%   표가 한 단 폭을 넘지 않게 맞춘다
+\begin{tabular}{l c c c c c c c}
 \toprule
- & Harmful & \multicolumn{2}{c}{Accepted, of harmful} & Rejected, \\
- & & averaged & decision & of harmless\\
+ & & \multicolumn{3}{c}{Accepted, of harmful} & & \multicolumn{2}{c}{Rejected, of harmless}\\
+\cmidrule(lr){3-5}\cmidrule(lr){7-8}
+ & Harmful & avg. & $k{=}0$ & $k{=}2$ & Harmless & $k{=}0$ & $k{=}2$\\
 \midrule
-KolektorSDD2 & 71  & 63  & 14 & 14 of 43\\
-VisA         & 87  & 82  & 4  & 21 of 27\\
-MVTec AD     & 77  & 41  & 0  & 15 of 37\\
+KolektorSDD2 & 71  & 63  & 14 & 25 & 43  & 14 & 7\\
+VisA         & 87  & 82  & 4  & 7  & 27  & 21 & 4\\
+MVTec AD     & 77  & 41  & 0  & 5  & 37  & 15 & 6\\
 \midrule
-All          & 235 & 186 & 18 & 50 of 107\\
+All          & 235 & 186 & 18 & 37 & 107 & 50 & 17\\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{center}
 \end{table}
 
-\textbf{Gates.} The averaged gate accepted 186 of the 235 harmful conversions (Table~\ref{tab:gates}), including 103 of the 148 that changed five or more test decisions (Fig.~\ref{fig:gates}). The decision gate accepted 18. It did far better than an independence model predicts: if each validation image flipped independently at the conversion's test flip rate $p$, it would pass $\sum (1-p)^{|\mathcal{V}|} = 63$ harmful conversions. A conversion that changes test decisions usually changes some validation decision too. What the gate cannot see is a change rarer than about $3/|\mathcal{V}|$ (0.9--1.8\% here): 17 of its 18 misses changed at most four test decisions. Thirteen came from one KolektorSDD2 seed, where half of the flipped images had their largest component within 4 pixels of $A_{\min}$; a guard band that sends such components to review targets exactly these. The cost is conservatism: the gate also rejected 50 of the 107 conversions that made no test decision worse.
+\textbf{Gates.} Fig.~\ref{fig:sweep} compares the gates over their thresholds. At its usual $\tau=0.999$ the averaged gate accepted 186 of the 235 harmful conversions (79\%) and rejected 1 of 107 harmless ones. A stricter $\tau$ helps, but wherever up to a fifth of harmless conversions may be rejected, the decision gate accepts fewer harmful ones: at about 10\% rejection, 23\% against 36\%. The curves meet beyond 25\% rejection, where both gates demand nearly identical masks ($\tau\ge0.99995$, about 7 differing pixels per image). The component terms matter: with image decisions only, $k=0$ accepted 27\% of harmful conversions. We adopt $k=2$, where harmful acceptance and harmless rejection balance at 16\% (37 and 17, Table~\ref{tab:gates}); $k=0$ is the strict end, at 8\% and 47\%. The gate does far better than an independence model predicts: at $k=0$, if validation images flipped independently at each conversion's test rate $p$, it would pass $\sum (1-p)^{|\mathcal{V}|} = 63$ harmful conversions rather than 18. What it cannot see is a change rarer than about $3/|\mathcal{V}|$ (0.9--1.8\% here).
+
+\textbf{Review band.} Most misses are small, so the review band targets them. With $w=4$ pixels it caught 13 of the 37 harmful conversions that $k=2$ accepted (27 of their 64 harmful images), and 9 of the 18 that $k=0$ accepted, while sending 0.2--0.4\% of test images to review on KolektorSDD2 and MVTec AD and 1.8\% on VisA, whose minimum area is 8 pixels; $w=2$ and $w=8$ caught 9 and 17 of the 37. The band cannot catch false alarms far above the threshold or components lost on images that stay defective. The five all-INT8 models that $k=2$ accepted, all on KolektorSDD2, were harmful in this way: each added false alarms of 33--153 pixels.
 
 \begin{figure}[t]
 \centering
@@ -145,11 +149,11 @@ All          & 235 & 186 & 18 & 50 of 107\\
 
 \textbf{Mixed precision.} RAMP's contiguous INT8 blocks were cut short by Clip (from ReLU6), skip Concat, Resize and SS2D branches: in the first seed it kept 2--16 layers in INT8 and gained only 1.0--1.3$\times$. It changed 0--9 test decisions, and 64 of its 162 conversions passed the decision gate; probe source moved decisions by at most four in the first seed. Mixed precision is a fallback that buys back decisions with most of the speed-up.
 
-\textbf{Limitations.} Latency comes from one Xeon with AMX under ONNX Runtime; line PCs without AMX, and other runtimes such as OpenVINO, will show different speed-ups. We re-split VisA and MVTec AD for supervised training, and the scratch-trained hybrid is weaker than the CNNs in FP32. The gates rest on 169--338 held-out images per benchmark, and zero changes on $n$ images bound the change rate only near $3/n$.
+\textbf{Limitations.} Latency comes from one Xeon with AMX under ONNX Runtime; line PCs without AMX, and other runtimes such as OpenVINO, will show different speed-ups. We re-split VisA and MVTec AD for supervised training, and the scratch-trained hybrid is weaker than the CNNs in FP32. The gates rest on 169--338 held-out images per benchmark, and zero changes on $n$ images bound the change rate only near $3/n$. We chose $k=2$ and $w=4$ on these runs, not on separate data.
 
 %% ---------------------------------------------------------------------------
 \section{Conclusion}
-CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without a significant change in accuracy, yet it changed up to 4\% of decisions, and an averaged 0.999 gate accepted four of five conversions that made a decision worse. We recommend calibrating with defect images, accepting an INT8 model only when it reproduces the FP32 defect list on as many labelled held-out images as the line can afford, checking IoU on held-out defects, and sending components near the area threshold to review. Code, result tables and per-image decisions will be released upon acceptance.
+CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without a significant change in accuracy, yet it changed up to 4\% of decisions, and an averaged 0.999 gate accepted four of five conversions that made a decision worse. We recommend calibrating with defect images; accepting an INT8 model only when it reproduces the FP32 defect list on as many labelled held-out images as the line can afford, up to a small tolerance (two changes here, none where no harmful model is acceptable); sending images whose largest component lies within 4 pixels of the area threshold to review; and checking IoU on held-out defects. Code, result tables and per-image decisions will be released upon acceptance.
 
 %% ---------------------------------------------------------------------------
 \section*{AI Usage Statement}
