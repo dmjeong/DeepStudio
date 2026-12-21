@@ -1,0 +1,134 @@
+{
+ "KolektorSDD2|balanced": {
+  "k": 4,
+  "oracle_k": 2,
+  "harmful_accepted": [
+   43,
+   71
+  ],
+  "harmless_rejected": [
+   3,
+   43
+  ],
+  "k2": {
+   "harmful_accepted": [
+    25,
+    71
+   ],
+   "harmless_rejected": [
+    7,
+    43
+   ]
+  }
+ },
+ "KolektorSDD2|safe": {
+  "k": 2,
+  "oracle_k": 2,
+  "harmful_accepted": [
+   25,
+   71
+  ],
+  "harmless_rejected": [
+   7,
+   43
+  ],
+  "k2": {
+   "harmful_accepted": [
+    25,
+    71
+   ],
+   "harmless_rejected": [
+    7,
+    43
+   ]
+  }
+ },
+ "VisA|balanced": {
+  "k": 2,
+  "oracle_k": 3,
+  "harmful_accepted": [
+   7,
+   87
+  ],
+  "harmless_rejected": [
+   4,
+   27
+  ],
+  "k2": {
+   "harmful_accepted": [
+    7,
+    87
+   ],
+   "harmless_rejected": [
+    4,
+    27
+   ]
+  }
+ },
+ "VisA|safe": {
+  "k": 2,
+  "oracle_k": 2,
+  "harmful_accepted": [
+   7,
+   87
+  ],
+  "harmless_rejected": [
+   4,
+   27
+  ],
+  "k2": {
+   "harmful_accepted": [
+    7,
+    87
+   ],
+   "harmless_rejected": [
+    4,
+    27
+   ]
+  }
+ },
+ "MVTec AD|balanced": {
+  "k": 2,
+  "oracle_k": 4,
+  "harmful_accepted": [
+   5,
+   77
+  ],
+  "harmless_rejected": [
+   6,
+   37
+  ],
+  "k2": {
+   "harmful_accepted": [
+    5,
+    77
+   ],
+   "harmless_rejected": [
+    6,
+    37
+   ]
+  }
+ },
+ "MVTec AD|safe": {
+  "k": 2,
+  "oracle_k": 2,
+  "harmful_accepted": [
+   5,
+   77
+  ],
+  "harmless_rejected": [
+   6,
+   37
+  ],
+  "k2": {
+   "harmful_accepted": [
+    5,
+    77
+   ],
+   "harmless_rejected": [
+    6,
+    37
+   ]
+  }
+ }
+}

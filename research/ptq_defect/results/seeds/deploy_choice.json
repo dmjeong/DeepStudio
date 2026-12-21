@@ -1,0 +1,774 @@
+{
+ "k0": {
+  "rows": [
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 5,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.0847707211647022,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 2,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3499134448592405,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0034637512223012,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 6,
+    "choice": {
+     "variant": "int8_normal",
+     "speedup": 1.8744417511159337,
+     "harm": true,
+     "test_flips": 9,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_normal_probe-defectpred",
+     "speedup": 1.2947607989838128,
+     "harm": true,
+     "test_flips": 1,
+     "approx_speed": true
+    },
+    "band_catches": true
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 4,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectpred",
+     "speedup": 0.9975370066386354,
+     "harm": true,
+     "test_flips": 1,
+     "approx_speed": false
+    },
+    "band_catches": true
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 4,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.0847707211647022,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 5,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3499134448592405,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 7,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0034637512223012,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 4,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.0077164520721855,
+     "harm": true,
+     "test_flips": 1,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0710565774267036,
+     "harm": true,
+     "test_flips": 0,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0710565774267036,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_normal_probe-defectgt",
+     "speedup": 0.9992659667553575,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 3,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0804458182376122,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.045901984201877,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0473326919155046,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0809557298904997,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 3,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0501673170719494,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.3156921285570533,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0809557298904997,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   }
+  ],
+  "summary": {
+   "unet_resnet18": {
+    "runs": 9,
+    "with_candidate": 7,
+    "kinds": {
+     "decoder-only": 2,
+     "RAMP": 5
+    },
+    "speedup_median": 1.2947607989838128,
+    "speedup_min": 1.0473326919155046,
+    "speedup_max": 1.3499134448592405,
+    "harmful": 2,
+    "band_caught": 1,
+    "approx_speed": 3
+   },
+   "unet_mobilenetv2": {
+    "runs": 9,
+    "with_candidate": 7,
+    "kinds": {
+     "decoder-only": 2,
+     "all-INT8": 1,
+     "RAMP": 4
+    },
+    "speedup_median": 1.0501673170719494,
+    "speedup_min": 0.9992659667553575,
+    "speedup_max": 1.8744417511159337,
+    "harmful": 2,
+    "band_caught": 0,
+    "approx_speed": 1
+   },
+   "vmamba_cnn_seg": {
+    "runs": 9,
+    "with_candidate": 6,
+    "kinds": {
+     "RAMP": 6
+    },
+    "speedup_median": 1.0419547847299566,
+    "speedup_min": 0.9975370066386354,
+    "speedup_max": 1.0809557298904997,
+    "harmful": 1,
+    "band_caught": 1,
+    "approx_speed": 0
+   }
+  }
+ },
+ "k2": {
+  "rows": [
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 8,
+    "choice": {
+     "variant": "int8_balanced",
+     "speedup": 1.8584878275729853,
+     "harm": true,
+     "test_flips": 9,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 3,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3499134448592405,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 8,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3309159206830192,
+     "harm": true,
+     "test_flips": 6,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 8,
+    "choice": {
+     "variant": "int8_normal",
+     "speedup": 1.8744417511159337,
+     "harm": true,
+     "test_flips": 9,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 9,
+    "choice": {
+     "variant": "int8_defect",
+     "speedup": 2.7920184339677925,
+     "harm": true,
+     "test_flips": 4,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0002186880368433,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.155444431860337,
+     "harm": true,
+     "test_flips": 4,
+     "approx_speed": true
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 6,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3499134448592405,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 7,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0034637512223012,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.0077164520721855,
+     "harm": true,
+     "test_flips": 1,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0710565774267036,
+     "harm": true,
+     "test_flips": 0,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "VisA",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0832078057342267,
+     "harm": false,
+     "test_flips": 1,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 2,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.0077164520721855,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 2,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.4403871036189433,
+     "harm": true,
+     "test_flips": 2,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "VisA",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 2,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0832078057342267,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 5,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.0077164520721855,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 2,
+    "choice": {
+     "variant": "ramp_normal_probe-normal",
+     "speedup": 1.087026020741098,
+     "harm": true,
+     "test_flips": 2,
+     "approx_speed": true
+    },
+    "band_catches": true
+   },
+   {
+    "dataset": "VisA",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0832078057342267,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "unet_mobilenetv2",
+    "candidates": 3,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-normal",
+     "speedup": 1.0501673170719494,
+     "harm": true,
+     "test_flips": 2,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "unet_resnet18",
+    "candidates": 1,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3508479219314058,
+     "harm": true,
+     "test_flips": 1,
+     "approx_speed": false
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 0,
+    "model": "vmamba_cnn_seg",
+    "candidates": 0,
+    "choice": null
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "unet_mobilenetv2",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectpred",
+     "speedup": 1.1220559719643457,
+     "harm": false,
+     "test_flips": 2,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "unet_resnet18",
+    "candidates": 3,
+    "choice": {
+     "variant": "ramp_normal_probe-defectpred",
+     "speedup": 1.1654981037736916,
+     "harm": true,
+     "test_flips": 4,
+     "approx_speed": true
+    },
+    "band_catches": false
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 1,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0809557298904997,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "unet_mobilenetv2",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectpred",
+     "speedup": 1.1220559719643457,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": true
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "unet_resnet18",
+    "candidates": 5,
+    "choice": {
+     "variant": "scope_normal_decoder_only",
+     "speedup": 1.3508479219314058,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   },
+   {
+    "dataset": "MVTec AD",
+    "seed": 2,
+    "model": "vmamba_cnn_seg",
+    "candidates": 6,
+    "choice": {
+     "variant": "ramp_xb_normal_probe-defectgt",
+     "speedup": 1.0809557298904997,
+     "harm": false,
+     "test_flips": 0,
+     "approx_speed": false
+    }
+   }
+  ],
+  "summary": {
+   "unet_resnet18": {
+    "runs": 9,
+    "with_candidate": 9,
+    "kinds": {
+     "decoder-only": 5,
+     "all-INT8": 1,
+     "RAMP": 3
+    },
+    "speedup_median": 1.3499134448592405,
+    "speedup_min": 1.0710565774267036,
+    "speedup_max": 2.7920184339677925,
+    "harmful": 6,
+    "band_caught": 1,
+    "approx_speed": 2
+   },
+   "unet_mobilenetv2": {
+    "runs": 9,
+    "with_candidate": 9,
+    "kinds": {
+     "all-INT8": 2,
+     "RAMP": 7
+    },
+    "speedup_median": 1.1220559719643457,
+    "speedup_min": 1.0077164520721855,
+    "speedup_max": 1.8744417511159337,
+    "harmful": 5,
+    "band_caught": 0,
+    "approx_speed": 5
+   },
+   "vmamba_cnn_seg": {
+    "runs": 9,
+    "with_candidate": 8,
+    "kinds": {
+     "decoder-only": 1,
+     "RAMP": 7
+    },
+    "speedup_median": 1.082081767812363,
+    "speedup_min": 1.0002186880368433,
+    "speedup_max": 1.3309159206830192,
+    "harmful": 1,
+    "band_caught": 0,
+    "approx_speed": 0
+   }
+  }
+ },
+ "baseline_int8_normal_harmful": [
+  25,
+  27
+ ]
+}
