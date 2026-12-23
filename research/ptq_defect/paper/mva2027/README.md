@@ -38,8 +38,8 @@ cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
 
 ## 제출 전 저자 확인 (빨간 글씨 `\confirm{}`)
 
-- [ ] 서론의 2.5 s → 0.74 s 수치
-- [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지)
-- [ ] 참고문헌: KolektorSDD2 권·번호 (PTQ4VM 쪽수 · FabricMamba · SCSegamba · LiSC · Kumar 는 검수 결과로 채움)
+- [x] 서론의 2.5 s → 0.74 s 수치 — 표 1(2.5–2.8×)과 맞지 않아 문장을 뺐다 (bc526ec)
+- [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지) — 새 문구로 바꿈, 저자 확인 전까지 빨간 표시 유지
+- [x] 참고문헌: KolektorSDD2 권 129 · 103459 (도서관 목록 · DOI 와 일치), PTQ4VM 쪽수 · FabricMamba · SCSegamba · LiSC · Kumar 는 검수 결과로 채움
 - [ ] `\showconfirmfalse` 로 빨간 표시 끄기
 - [ ] 저장소·도구 이름이나 링크가 본문·그림·PDF 속성에 없는지 (이중 맹검)
