@@ -40,7 +40,7 @@ Post-training INT8 quantization is the usual way to run defect segmentation on a
 
 %% ---------------------------------------------------------------------------
 \section{Introduction}
-Inspection lines often run defect segmentation on an embedded CPU, because a GPU at every station is costly to install and maintain. Static post-training INT8 quantization (PTQ) is the usual way to meet the cycle time; \confirm{on one line PC it cut a ResNet18 U-Net from 2.5\,s to 0.74\,s per image}. Acceptance usually rests on averaged metrics, such as pixel agreement with FP32 above 0.999 and a negligible drop in IoU. A line, however, acts on decisions: whether an image holds a defect, and which components are defects. A few flipped decisions among a thousand images barely move an average.
+Inspection lines often run defect segmentation on an embedded CPU, because a GPU at every station is costly to install and maintain. Static post-training INT8 quantization (PTQ) is the usual way to meet the cycle time. Acceptance usually rests on averaged metrics, such as pixel agreement with FP32 above 0.999 and a negligible drop in IoU. A line, however, acts on decisions: whether an image holds a defect, and which components are defects. A few flipped decisions among a thousand images barely move an average.
 
 We ask whether averaged acceptance is safe, and what a safer rule costs. We convert three segmentation models on three public benchmarks, each trained with three seeds, through the open-source deployment path of an inspection tool, and compare every INT8 model with its FP32 source image by image. Our contributions are:
 (1) a deployment-oriented evaluation of 342 conversions that reports the direction of every FP32-to-INT8 decision change, with exact paired tests, and checks it under MinMax, Percentile and Entropy calibration;
@@ -152,13 +152,13 @@ CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without an accuracy ch
 
 %% ---------------------------------------------------------------------------
 \section*{AI Usage Statement}
-\confirm{A large language model assisted in writing the experiment and analysis code, running the experiments, and drafting and editing this text. The authors designed the study, checked the code, numbers and references, and take full responsibility for the content.}
+\confirm{Claude (Anthropic), a large language model, was used at a substantial level in this work. It suggested experiments, wrote and ran the experiment and analysis code, performed the statistical analysis, produced the figures and tables, searched and checked the related literature, and drafted and revised the text of all sections, including the abstract. The authors directed the study, decided which experiments to run and which claims to make, reviewed the code, results, references and text, and take full responsibility for the content.}
 
 %% ---------------------------------------------------------------------------
 \small
 \raggedright   % 긴 arXiv 번호·제목이 단 밖으로 나가지 않게 (참고문헌은 오른쪽 맞춤 없이)
 \begin{thebibliography}{99}
-\bibitem{bozic2021} J.~Bo\v{z}i\v{c}, D.~Tabernik, D.~Sko\v{c}aj: ``Mixed supervision for surface-defect detection: from weakly to fully supervised learning,'' \textit{Computers in Industry}, \confirm{vol.~129, 103459}, 2021, doi:\url{10.1016/j.compind.2021.103459}.
+\bibitem{bozic2021} J.~Bo\v{z}i\v{c}, D.~Tabernik, D.~Sko\v{c}aj: ``Mixed supervision for surface-defect detection: from weakly to fully supervised learning,'' \textit{Computers in Industry}, vol.~129, 103459, 2021, doi:\url{10.1016/j.compind.2021.103459}.
 \bibitem{zou2022} Y.~Zou, J.~Jeong, L.~Pemula, D.~Zhang, O.~Dabeer: ``SPot-the-difference self-supervised pre-training for anomaly detection and segmentation,'' \textit{ECCV}, 2022.
 \bibitem{bergmann2019} P.~Bergmann, M.~Fauser, D.~Sattlegger, C.~Steger: ``MVTec AD --- a comprehensive real-world dataset for unsupervised anomaly detection,'' \textit{CVPR}, 2019.
 \bibitem{liu2024} Y.~Liu, et al.: ``VMamba: visual state space model,'' \textit{NeurIPS}, 2024.
