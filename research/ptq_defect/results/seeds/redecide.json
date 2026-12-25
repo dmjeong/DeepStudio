@@ -1,0 +1,584 @@
+{
+ "q": 0.1,
+ "direction": {
+  "models": 108,
+  "changed": 1404,
+  "worse": 715,
+  "better": 689,
+  "mismatch_with_results_json": []
+ },
+ "fp32_seed_pairs": {
+  "rows": [
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.02091633466135458
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.017928286852589643
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_resnet18",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.02091633466135458
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.021912350597609563
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.025896414342629483
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.025896414342629483
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.04282868525896414
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.06374501992031872
+   },
+   {
+    "dataset": "KolektorSDD2",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.060756972111553786
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.10476190476190476
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.0869047619047619
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_resnet18",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.10357142857142858
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.11428571428571428
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.09523809523809523
+   },
+   {
+    "dataset": "VisA",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.07380952380952381
+   },
+   {
+    "dataset": "VisA",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.3047619047619048
+   },
+   {
+    "dataset": "VisA",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.2726190476190476
+   },
+   {
+    "dataset": "VisA",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.23452380952380952
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.03987408184679958
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_resnet18",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.04931794333683106
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_resnet18",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.06820566631689402
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.0472193074501574
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.03777544596012592
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "unet_mobilenetv2",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.03252885624344176
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     1
+    ],
+    "rate": 0.18153200419727178
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     0,
+     2
+    ],
+    "rate": 0.1626442812172088
+   },
+   {
+    "dataset": "MVTec AD",
+    "model": "vmamba_cnn_seg",
+    "seeds": [
+     1,
+     2
+    ],
+    "rate": 0.1657922350472193
+   }
+  ],
+  "min": 0.017928286852589643,
+  "max": 0.3047619047619048
+ },
+ "at_q": {
+  "changed": 199,
+  "worse": 95,
+  "redo": 8750,
+  "images": 100692,
+  "random_changed": 1272.903113713138,
+  "random_worse": 648.4925223106974,
+  "redo_rate": 0.08689866126405275
+ },
+ "curve": {
+  "area": [
+   {
+    "q": 0.0,
+    "redo_rate": 0.0,
+    "changed": 1404,
+    "worse": 715,
+    "random_changed": 1404.0
+   },
+   {
+    "q": 0.01,
+    "redo_rate": 0.013119215031978708,
+    "changed": 965,
+    "worse": 485,
+    "random_changed": 1384.155069513581
+   },
+   {
+    "q": 0.02,
+    "redo_rate": 0.022047431772136812,
+    "changed": 768,
+    "worse": 390,
+    "random_changed": 1370.123284217848
+   },
+   {
+    "q": 0.03,
+    "redo_rate": 0.032753346839868115,
+    "changed": 592,
+    "worse": 289,
+    "random_changed": 1352.8514554434043
+   },
+   {
+    "q": 0.04,
+    "redo_rate": 0.039923727803599096,
+    "changed": 508,
+    "worse": 249,
+    "random_changed": 1342.1405108591762
+   },
+   {
+    "q": 0.06,
+    "redo_rate": 0.0558832876494657,
+    "changed": 410,
+    "worse": 200,
+    "random_changed": 1318.3619671466531
+   },
+   {
+    "q": 0.08,
+    "redo_rate": 0.07036308743495015,
+    "changed": 361,
+    "worse": 179,
+    "random_changed": 1293.3673961476827
+   },
+   {
+    "q": 0.1,
+    "redo_rate": 0.08337305843562547,
+    "changed": 330,
+    "worse": 163,
+    "random_changed": 1274.0678003819426
+   },
+   {
+    "q": 0.12,
+    "redo_rate": 0.09945179358836849,
+    "changed": 304,
+    "worse": 150,
+    "random_changed": 1248.814596747174
+   },
+   {
+    "q": 0.15,
+    "redo_rate": 0.11818217931911175,
+    "changed": 278,
+    "worse": 134,
+    "random_changed": 1220.1037047731727
+   },
+   {
+    "q": 0.2,
+    "redo_rate": 0.14814483772295714,
+    "changed": 260,
+    "worse": 125,
+    "random_changed": 1169.8416050583055
+   },
+   {
+    "q": 0.25,
+    "redo_rate": 0.1811961228300163,
+    "changed": 250,
+    "worse": 119,
+    "random_changed": 1115.0656844515206
+   },
+   {
+    "q": 0.3,
+    "redo_rate": 0.21455527747983952,
+    "changed": 248,
+    "worse": 117,
+    "random_changed": 1063.9685996532532
+   }
+  ],
+  "prob": [
+   {
+    "q": 0.0,
+    "redo_rate": 0.0,
+    "changed": 1404,
+    "worse": 715,
+    "random_changed": 1404.0
+   },
+   {
+    "q": 0.01,
+    "redo_rate": 0.012761689111349462,
+    "changed": 1210,
+    "worse": 617,
+    "random_changed": 1384.989103482139
+   },
+   {
+    "q": 0.02,
+    "redo_rate": 0.024619632145552774,
+    "changed": 1047,
+    "worse": 544,
+    "random_changed": 1368.5176694461352
+   },
+   {
+    "q": 0.03,
+    "redo_rate": 0.03799706034243038,
+    "changed": 864,
+    "worse": 448,
+    "random_changed": 1348.6603951853604
+   },
+   {
+    "q": 0.04,
+    "redo_rate": 0.04550510467564454,
+    "changed": 742,
+    "worse": 386,
+    "random_changed": 1337.1254651558163
+   },
+   {
+    "q": 0.06,
+    "redo_rate": 0.06783061216382633,
+    "changed": 502,
+    "worse": 257,
+    "random_changed": 1302.941588052427
+   },
+   {
+    "q": 0.08,
+    "redo_rate": 0.08708735549994041,
+    "changed": 346,
+    "worse": 165,
+    "random_changed": 1272.1476696123614
+   },
+   {
+    "q": 0.1,
+    "redo_rate": 0.10547014658562746,
+    "changed": 254,
+    "worse": 124,
+    "random_changed": 1245.2656223902668
+   },
+   {
+    "q": 0.12,
+    "redo_rate": 0.1294243832677869,
+    "changed": 185,
+    "worse": 93,
+    "random_changed": 1213.5081355734314
+   },
+   {
+    "q": 0.15,
+    "redo_rate": 0.16415405394668892,
+    "changed": 120,
+    "worse": 66,
+    "random_changed": 1165.8260786265826
+   },
+   {
+    "q": 0.2,
+    "redo_rate": 0.2189746951098399,
+    "changed": 64,
+    "worse": 34,
+    "random_changed": 1090.9184029982107
+   },
+   {
+    "q": 0.25,
+    "redo_rate": 0.2793667818694633,
+    "changed": 31,
+    "worse": 18,
+    "random_changed": 1014.2626210194449
+   },
+   {
+    "q": 0.3,
+    "redo_rate": 0.33372065308068166,
+    "changed": 23,
+    "worse": 12,
+    "random_changed": 939.2509598143675
+   }
+  ],
+  "both": [
+   {
+    "q": 0.0,
+    "redo_rate": 0.0,
+    "changed": 1404,
+    "worse": 715,
+    "random_changed": 1404.0
+   },
+   {
+    "q": 0.01,
+    "redo_rate": 0.01491677591069797,
+    "changed": 1007,
+    "worse": 511,
+    "random_changed": 1381.1693292387836
+   },
+   {
+    "q": 0.02,
+    "redo_rate": 0.024709013625710086,
+    "changed": 815,
+    "worse": 405,
+    "random_changed": 1366.6814925278643
+   },
+   {
+    "q": 0.03,
+    "redo_rate": 0.0355341040003178,
+    "changed": 626,
+    "worse": 313,
+    "random_changed": 1349.1543474132252
+   },
+   {
+    "q": 0.04,
+    "redo_rate": 0.042535653279307195,
+    "changed": 549,
+    "worse": 275,
+    "random_changed": 1339.9909354089168
+   },
+   {
+    "q": 0.06,
+    "redo_rate": 0.06181225916656735,
+    "changed": 335,
+    "worse": 159,
+    "random_changed": 1309.7249253771906
+   },
+   {
+    "q": 0.08,
+    "redo_rate": 0.07304453183966948,
+    "changed": 254,
+    "worse": 124,
+    "random_changed": 1292.486354432368
+   },
+   {
+    "q": 0.1,
+    "redo_rate": 0.08689866126405275,
+    "changed": 199,
+    "worse": 95,
+    "random_changed": 1272.903113713138
+   },
+   {
+    "q": 0.12,
+    "redo_rate": 0.10252055774043618,
+    "changed": 153,
+    "worse": 77,
+    "random_changed": 1248.4967422918132
+   },
+   {
+    "q": 0.15,
+    "redo_rate": 0.12159853811623565,
+    "changed": 110,
+    "worse": 54,
+    "random_changed": 1217.468551761076
+   },
+   {
+    "q": 0.2,
+    "redo_rate": 0.15393477138203632,
+    "changed": 81,
+    "worse": 42,
+    "random_changed": 1170.5609987372748
+   },
+   {
+    "q": 0.25,
+    "redo_rate": 0.19719540777817504,
+    "changed": 58,
+    "worse": 31,
+    "random_changed": 1111.0943273973512
+   },
+   {
+    "q": 0.3,
+    "redo_rate": 0.2316569340166051,
+    "changed": 38,
+    "worse": 21,
+    "random_changed": 1063.3791781606897
+   }
+  ]
+ },
+ "deploy_defect": {
+  "unet_resnet18": {
+   "speedup_median": 2.21774367857299,
+   "speedup_min": 1.9646404321858033,
+   "speedup_max": 2.4876331945372008,
+   "int8_only_median": 2.6771770200222655,
+   "changed_before": 74,
+   "changed_after": 0,
+   "redo_rate_median": 0.07738095238095238,
+   "redo_rate_min": 0.043824701195219126,
+   "redo_rate_max": 0.12172088142707241
+  },
+  "unet_mobilenetv2": {
+   "speedup_median": 1.5482661008738554,
+   "speedup_min": 1.4958799299870074,
+   "speedup_max": 1.6594451050672825,
+   "int8_only_median": 1.8268664518594633,
+   "changed_before": 170,
+   "changed_after": 28,
+   "redo_rate_median": 0.0944386149003148,
+   "redo_rate_min": 0.05976095617529881,
+   "redo_rate_max": 0.10598111227701994
+  },
+  "vmamba_cnn_seg": {
+   "speedup_median": 1.1673973321599207,
+   "speedup_min": 1.0747881656071316,
+   "speedup_max": 1.231787769579828,
+   "int8_only_median": 1.333005265261864,
+   "changed_before": 137,
+   "changed_after": 17,
+   "redo_rate_median": 0.09758656873032528,
+   "redo_rate_min": 0.05119047619047619,
+   "redo_rate_max": 0.1394422310756972
+  }
+ }
+}
