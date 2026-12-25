@@ -179,6 +179,24 @@ python calib_compare.py --exp <실험> > results/seeds/calib_compare.md
 - MVTec AD 시드 1 ResNet18 의 정상 보정 마스크 붕괴는 방법을 바꿔도 남는다(IoU MinMax −43, Percentile −51, Entropy −69pt).
   불량 보정에서는 모든 방법에서 사라진다(최악 MinMax −1.3, Percentile −1.1, Entropy-맞춤 −11.9pt).
 
+### 판정 변화의 방향과 FP32 재판정 (9개 실행, 재학습 없음)
+
+```bash
+cd research/ptq_defect
+python redecide.py --exp <실험> --figure results/seeds/fig_redecide.pdf > results/seeds/redecide.md
+python cascade_timing.py --exp <실험> > results/seeds/cascade_timing.md   # 다른 무거운 작업이 없을 때
+```
+
+- 전부-INT8 108개의 시험 판정 변화 1,404건 = 나빠짐 715 + 좋아짐 689 (results.json 의 decision_flips 와 일치).
+  시드만 바꾼 FP32 끼리도 시험 판정이 1.8–30.5% 다르다 → "정확도 저하"가 아니라 "승인한 FP32 판정이 넘어가지 않음".
+- 재판정(라벨 없음): INT8 출력의 면적 애매도 |log2(L/A_min)| 와 확률 애매도 |p_max − 0.5| 에서 검증 출력의 가장 작은
+  q/2 씩을 문턱으로, 둘 중 하나라도 문턱 이하면 FP32 로 다시 판정. q = 10%: 시험 영상 8.7% 재판정,
+  변화 1,404 → 199, 나빠짐 715 → 95 (같은 비율 무작위 1,273). 면적만은 같은 예산에서 330, 확률만은 346 이 남는다.
+- 결함 보정 INT8 + 재판정 (27개 모델 × 실행, 시드 0 지연): ResNet18 2.22× (변화 74 → 0), MobileNetV2 1.55× (170 → 28),
+  CNN + VSS 1.17× (137 → 17).
+- 실측: 재판정 영상 한 장 = FP32 의 1.35–1.79배 (INT8 → FP32 를 한 프로세스에서 이어 실행, t_INT8 + t_FP32 가정과 3% 안),
+  FP32 ResNet18 을 함께 올리면 상주 메모리 약 +210 MB. 측정 컨테이너(2.1 GHz)는 표 1 지연(2.3 GHz)과 다르다.
+
 ### VisA · MVTec AD
 
 ```bash

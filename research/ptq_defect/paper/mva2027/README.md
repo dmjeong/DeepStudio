@@ -5,14 +5,15 @@
 ```
 main.tex ── mva_style.cls · balance.sty   (MVA 공식 샘플, mva2025 작성 안내의 LaTeX 파일)
    ├─ fig_gate_sweep.pdf ── ../../gate_sweep.py (게이트 기준값 곡선, 그림 1)
-   ├─ fig_parts.pdf  ┐
-   └─ fig_masks.pdf  ┴─ make_figures.py 가 results/ 와 실험 폴더에서 만든다 (그림 2 · 예전 그림 3)
-   (fig_gates.pdf 는 예전 그림 1, fig_masks.pdf 는 4쪽에 맞추려 뺀 예전 그림 3 — 지금은 쓰지 않는다)
-재검사 구간 수치 ── ../../review_band.py --k 0 (results/seeds/review_band.md; k=2 는 review_band_k2.md)
-배포 선택 ── ../../deploy_choice.py (results/seeds/deploy_choice.md)
+   └─ fig_redecide.pdf   ── ../../redecide.py   (FP32 재판정 곡선, 그림 2)
+   (fig_parts.pdf · fig_masks.pdf · fig_gates.pdf 는 make_figures.py 가 만들지만 지금 원고는 쓰지 않는다)
+판정 방향 · FP32 시드 간 차이 · 재판정 수치 ── ../../redecide.py (results/seeds/redecide.md)
+재판정 비용 실측 ── ../../cascade_timing.py (results/seeds/cascade_timing.md)
+배포 선택 (게이트로 고른 가장 빠른 변환) ── ../../deploy_choice.py (results/seeds/deploy_choice.md)
 보정 방법 비교 ── ../../calib_compare.py (results/seeds/calib_compare.md)
-기본 허용치는 k=0. k=2 는 그림 1 의 절충점(두 오류율이 16%로 같음)으로만 쓴다.
 numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
+주장: 정확도가 나빠지는 것이 아니라, 승인한 FP32 판정이 INT8 에서 그대로 넘어가지 않는다 (나빠짐 715 · 좋아짐 689).
+게이트 기본 허용치는 k=0. 재판정 예산 q=10% (면적 q/2 + 확률 q/2, 검증 출력으로 문턱).
 ```
 
 ## 만들기
@@ -21,6 +22,7 @@ numbers.json ── 그림·표에 쓴 수치 (손으로 옮기지 않도록)
 cd research/ptq_defect
 python paper/mva2027/make_figures.py --exp <실험 폴더>   # --exp 없으면 fig_masks.pdf 는 건너뛴다
 python gate_sweep.py --figure paper/mva2027/fig_gate_sweep.pdf
+python redecide.py --exp <실험 폴더> --figure paper/mva2027/fig_redecide.pdf > results/seeds/redecide.md
 python review_band.py --exp <실험 폴더> --k 2
 cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
 ```
