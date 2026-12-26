@@ -85,7 +85,7 @@ Decision changes under compression are known. Dutta et al.~\cite{dutta2024} show
 \end{equation}
 The averaged gate, typical in practice, accepts when pixel agreement with FP32 on $\mathcal{V}$ is at least $\tau$ (usually 0.999) and defect IoU drops by at most one point. A conversion is \emph{harmful} when, on the test split, it loses a defect component that FP32 found, loses a detected defective image, or adds a false alarm. Paired test decisions are compared with McNemar's exact test.
 
-\textbf{Re-decision.} A segmentation decision can change only near two boundaries: a component area near $A_{\min}$, or a pixel probability near 0.5, where the argmax mask grows or vanishes. For each INT8 output we compute the margins
+\textbf{Re-decision.} Decision changes concentrate near two boundaries: a component area near $A_{\min}$, or a pixel probability near 0.5, where the argmax mask grows or vanishes. For each INT8 output we compute the margins
 \begin{equation}
 \textstyle m_A = \big|\log_2 (L/A_{\min})\big| , \qquad m_P = \big|\,p_{\max}-0.5\,\big| ,
 \end{equation}
@@ -140,7 +140,7 @@ All          & 235 & 186 & 18 & 107 & 1 & 50 & 82/108 & 1\\
 \label{fig:redecide}
 \end{figure}
 
-\textbf{Re-decision.} Fig.~\ref{fig:redecide} sweeps the budget. At $q=10\%$, 8.7\% of test images were re-decided, and the 1,404 decision changes fell to 199 (worse: 715 to 95); re-deciding as many images at random would leave 1,273. The two margins catch different changes: at a similar budget the area margin alone left 330 and the probability margin alone 346. Deploying defect-calibrated INT8 with re-decision at $q=10\%$ kept a median 2.22$\times$ at one thread for ResNet18 (1.96--2.49$\times$ over nine runs), 1.55$\times$ for MobileNetV2 and 1.17$\times$ for the hybrid, while their test decision changes fell from 74 to 0, 170 to 28 and 137 to 17. Run back to back, a re-decided image took 1.35--1.79$\times$ the FP32 time, matching $t_{\mathrm{INT8}}+t_{\mathrm{FP32}}$ within 3\%.
+\textbf{Re-decision.} Fig.~\ref{fig:redecide} sweeps the budget. At $q=10\%$, 8.7\% of test images were re-decided, and the 1,404 decision changes fell to 199 (worse: 715 to 95); re-deciding as many images at random would leave 1,273. The two margins catch different changes: at a similar budget the area margin alone left 330 and the probability margin alone 346. Deploying defect-calibrated INT8 with re-decision at $q=10\%$ kept a median 2.22$\times$ at one thread for ResNet18 (1.96--2.49$\times$ over nine runs), 1.55$\times$ for MobileNetV2 and 1.17$\times$ for the hybrid, while their test decision changes fell from 74 to 0, 170 to 28 and 137 to 17. The gate's picks changed fewer test decisions (16 against 45 over the same 27 model-runs, counting the 7 without a passing conversion as FP32) but gained only 1.04--1.29$\times$ over the 20 that had one; re-decision is the faster option, not the stricter one. Run back to back, a re-decided image took 1.35--1.79$\times$ the FP32 time, matching $t_{\mathrm{INT8}}+t_{\mathrm{FP32}}$ within 3\%.
 
 \textbf{Where changes come from.} Partial INT8 places the changes in CNN layers. A CNN U-Net decoder alone changed at most 6 decisions in any run; MobileNetV2's encoder alone changed more than the whole network in all nine runs (12--76 against at most 9--36), so errors are not additive; and the hybrid's SS2D projections changed 0--5, the fewest of any part in 8 of 9 runs. RAMP's contiguous INT8 blocks were cut short by Clip, skip Concat, Resize and SS2D branches, gaining only 1.0--1.3$\times$ in seed 0.
 
