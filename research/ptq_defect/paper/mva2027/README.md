@@ -25,6 +25,9 @@ python gate_sweep.py --figure paper/mva2027/fig_gate_sweep.pdf
 python redecide.py --exp <실험 폴더> --figure paper/mva2027/fig_redecide.pdf > results/seeds/redecide.md
 python review_band.py --exp <실험 폴더> --k 2
 cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
+# 제출본: 빨간 확인 표시를 끈 별도 PDF (main.tex 의 표시는 그대로)
+pdflatex -jobname=submission "\def\submissionbuild{}\input{main.tex}"   # 참조가 맞도록 두 번 돌린다
+pdflatex -jobname=submission "\def\submissionbuild{}\input{main.tex}"
 ```
 
 ## 규정 (공식 사이트 2026-12-20 확인)
@@ -41,7 +44,8 @@ cd paper/mva2027 && pdflatex main.tex && pdflatex main.tex
 ## 제출 전 저자 확인 (빨간 글씨 `\confirm{}`)
 
 - [x] 서론의 2.5 s → 0.74 s 수치 — 표 1(2.5–2.8×)과 맞지 않아 문장을 뺐다 (bc526ec)
-- [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지) — 새 문구로 바꿈, 저자 확인 전까지 빨간 표시 유지
+- [ ] AI Usage Statement 문구 (실제 사용 범위와 맞는지) — 기록으로 뒷받침되는 범위로 바꿈(저자가 코드·결과·본문을 검토했다는 문장 삭제), 저자 확인 전까지 main.tex 에서 빨간 표시 유지
 - [x] 참고문헌: KolektorSDD2 권 129 · 103459 (도서관 목록 · DOI 와 일치), PTQ4VM 쪽수 · FabricMamba · SCSegamba · LiSC · Kumar 는 검수 결과로 채움
-- [ ] `\showconfirmfalse` 로 빨간 표시 끄기
-- [ ] 저장소·도구 이름이나 링크가 본문·그림·PDF 속성에 없는지 (이중 맹검)
+- [x] 빨간 표시를 끈 제출본 `submission.pdf` — 4쪽, 빨간 화소 0, 글꼴 모두 포함, PDF 속성(Author/Title/XMP)에 이름 없음 확인
+- [x] 저장소·도구 이름이나 링크가 본문·그림·PDF 속성에 없는지 (이중 맹검) — 서론의 "open-source deployment path of an inspection tool" 을 "one ONNX Runtime deployment path" 로 바꿈
+- [ ] 저장소 비공개 전환, CMT 제출 (저자)

@@ -294,6 +294,7 @@ def draw(curve, total, path):
     ax.set_xlabel("Test images re-decided in FP32 (%)")
     ax.set_ylabel("Decision changes left (%)")
     ax.set_ylim(-3, 103)
+    ax.set_xlim(-1, 34.5)        # 마지막 점(33.4%)까지 보이고, 오른쪽 끝 눈금 "35" 가 잘리지 않게 그 눈금은 빼 둔다
     ax.grid(True, color="#e6e6e6", lw=0.6, zorder=0)
     # 범례는 무작위 점선(위)과 q=10% 글자(아래) 사이 빈 곳에
     ax.legend(frameon=False, fontsize=6.5, loc="upper right", bbox_to_anchor=(1.0, 0.64))

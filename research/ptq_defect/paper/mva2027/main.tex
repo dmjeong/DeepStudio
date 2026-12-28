@@ -20,6 +20,8 @@
 
 % 저자가 확인할 곳을 빨간 글씨로 표시한다. 제출 전에 \showconfirmfalse 로 끈다.
 \newif\ifshowconfirm \showconfirmtrue
+% 제출본(submission.pdf)은 \submissionbuild 를 정의해 빌드한다 → 빨간 표시를 모두 끈다 (이 파일의 표시는 그대로)
+\ifdefined\submissionbuild \showconfirmfalse \fi
 \newcommand{\confirm}[1]{\ifshowconfirm\textcolor{red}{#1}\else#1\fi}
 
 % \finalcopy % camera-ready only
@@ -28,7 +30,7 @@
 \title{Accuracy-Neutral but Decision-Changing:\\Keeping FP32-Approved Decisions in CPU INT8 Defect Segmentation}
 
 \author{
-  \textcolor{red}{Anonymous MVA 2027 submission}\\
+  \confirm{Anonymous MVA 2027 submission}\\
 }
 
 \maketitle
@@ -42,7 +44,7 @@ A defect segmentation model is approved on its FP32 decisions and then run on th
 \section{Introduction}
 Inspection lines often run defect segmentation on an embedded CPU, because a GPU at every station is costly to install and maintain. Static post-training INT8 quantization (PTQ) is the usual way to meet the cycle time. The model a line approves, however, is the FP32 one: its decisions on whether an image holds a defect, and which components are defects, are what was checked. INT8 acceptance usually rests on averaged metrics, such as pixel agreement with FP32 above 0.999 and a negligible drop in IoU, and a few changed decisions among a thousand images barely move an average.
 
-We ask whether the approved decisions carry over, how to accept a conversion, and what keeping them costs. We convert three segmentation models on three public benchmarks, each trained with three seeds, through the open-source deployment path of an inspection tool, and compare every INT8 model with its FP32 source image by image. Our contributions are:
+We ask whether the approved decisions carry over, how to accept a conversion, and what keeping them costs. We convert three segmentation models on three public benchmarks, each trained with three seeds, through one ONNX Runtime deployment path, and compare every INT8 model with its FP32 source image by image. Our contributions are:
 (1) an evaluation of 342 conversions that counts every FP32-to-INT8 decision change and its direction, set against the spread between FP32 models trained with different seeds;
 (2) a comparison of averaged and defect-list gates across thresholds;
 (3) a label-free FP32 re-decision of the images nearest the two decision boundaries of a segmentation model, the area threshold and probability 0.5, with its time budget and measured cost.
@@ -154,7 +156,7 @@ CPU INT8 made defect segmentation 1.2--2.8$\times$ faster without an accuracy ch
 
 %% ---------------------------------------------------------------------------
 \section*{AI Usage Statement}
-\confirm{Claude (Anthropic), a large language model, was used at a substantial level in this work. It suggested experiments, wrote and ran the experiment and analysis code, performed the statistical analysis, produced the figures and tables, searched and checked the related literature, and drafted and revised the text of all sections, including the abstract. The authors directed the study, decided which experiments to run and which claims to make, reviewed the code, results, references and text, and take full responsibility for the content.}
+\confirm{Claude (Anthropic), a large language model, was used at a substantial level in all sections of this work. It proposed experiments and claims, wrote and ran the experiment and analysis code, performed the statistical analysis, produced the figures and tables, searched and checked the related literature and the reported numbers, and drafted and revised the text, including the abstract. The authors initiated the study, requested or selected the experiments and revisions, and take full responsibility for the content.}
 
 %% ---------------------------------------------------------------------------
 \small

@@ -134,15 +134,19 @@ def figure(result, path):
             if fam == "decision" and p["threshold"] == TRADEOFF_K:   # 두 오류율이 같아지는 절충점: 빈 원으로 표시
                 ax.plot(xi, yi, marker="o", ms=10, markerfacecolor="none", markeredgecolor=INK,
                         markeredgewidth=1.0, zorder=4)
-            # 몇 개 기준값만 글자로 단다 (판정 게이트는 오른쪽 위, 평균 게이트는 왼쪽 아래에 적어 겹치지 않게)
+            # 몇 개 기준값만 글자로 단다. 판정 게이트의 k=2·k=3 은 곡선 아래 왼쪽(빈 곳)에, 나머지는 오른쪽 위에.
+            # 평균 게이트의 τ=0.9998·0.9999 는 오른쪽 위, 나머지는 오른쪽 아래에 적어 서로 겹치지 않게 한다.
             if fam == "decision" and p["threshold"] in (0, 1, 2, 3, 5, 10):
                 text = f"k={p['threshold']:g}" + (" (balanced)" if p["threshold"] == TRADEOFF_K else "")
-                ax.annotate(text, (xi, yi), textcoords="offset points", xytext=(6, 4),
-                            fontsize=6, color=INK)
+                below_left = p["threshold"] in (2, 3)
+                offset = (-3, -13) if p["threshold"] == 2 else (-7, -9)   # 긴 "k=2 (balanced)" 가 세로축에 닿지 않게
+                ax.annotate(text, (xi, yi), textcoords="offset points",
+                            xytext=offset if below_left else (6, 4),
+                            ha="right" if below_left else "left", fontsize=6, color=INK)
             if fam == "average" and p["threshold"] in (0.999, 0.9998, 0.9999, 0.99995, 0.99998):
-                up = p["threshold"] == 0.9999                 # k=2 표시와 겹치지 않게 이 점만 오른쪽 위에
+                up = p["threshold"] in (0.9998, 0.9999)
                 ax.annotate(f"τ={p['threshold']:g}", (xi, yi), textcoords="offset points",
-                            xytext=(4, 2) if up else (3, -9), fontsize=6, color=INK2, ha="left")
+                            xytext=(5, 2) if up else (3, -9), fontsize=6, color=INK2, ha="left")
     ax.set_xlabel("Harmless conversions rejected (%)")
     ax.set_ylabel("Harmful conversions accepted (%)")
     ax.set_xlim(-2, 102); ax.set_ylim(-7, 102)   # 아래쪽 τ 글자가 축에 걸리지 않게
