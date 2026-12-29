@@ -23,6 +23,11 @@
     5. 배포: 결함 보정 INT8 + 재판정의 1스레드 속도 (지연은 시드 0 에서만 쟀다: 구조와 입력 크기가 같으면
        시드와 무관하므로 같은 데이터셋의 시드 0 latency_t1.json 을 쓴다)
        속도 = t_FP32 / (t_INT8 + r · t_FP32),  r = 시험 영상 중 재판정 비율
+    6. 정상 영상만으로 잡은 문턱 (결함이 드문 실제 라인): 문턱을 검증 분할의 정상 영상 출력만으로 정한다.
+       재판정 비율은 정상 / 결함 / 전체 시험 영상으로 나눠 세고, 속도는 정상 시험 영상의 재판정 비율로 계산한다.
+       정상 검증 영상 중 덩어리가 있는 것이 q/2 보다 적으면 면적 문턱은 관측된 가장 큰 면적 여유로 대신한다
+       (threshold() 의 대체 규칙). 문턱만 정상 영상으로 잡을 뿐, INT8 보정은 여전히 결함 영상 16장을 쓴다.
+    7. FP32 기준 모델의 시험 미검률(결함 영상 중 놓친 비율) · 오검률(정상 영상 중 결함 판정 비율), 시드 3개 평균
 """
 import argparse
 import json
@@ -120,13 +125,26 @@ def threshold(values, fraction):
     return value
 
 
-def flags(int8, min_area, q, method):
-    """시험 영상 중 FP32 로 재판정할 것 (불리언). method: area / prob / both."""
+def flags(int8, min_area, q, method, val_mask=None):
+    """시험 영상 중 FP32 로 재판정할 것 (불리언). method: area / prob / both.
+    val_mask 를 주면 그 검증 영상(예: 정상 영상)의 출력만으로 문턱을 잡는다."""
     va, vp = ambiguity(int8["val"], min_area)
+    if val_mask is not None:
+        va, vp = va[val_mask], vp[val_mask]
     ta, tp = ambiguity(int8["test"], min_area)
     qa = {"area": q, "prob": 0.0, "both": q / 2}[method]
     qp = {"area": 0.0, "prob": q, "both": q / 2}[method]
     return (ta <= threshold(va, qa)) | (tp <= threshold(vp, qp))
+
+
+def area_fallback(int8, min_area, q, val_mask=None):
+    """면적 문턱이 대체 규칙으로 정해졌나 (문턱 영상 중 덩어리 있는 것이 q/2 보다 적을 때)."""
+    va, _ = ambiguity(int8["val"], min_area)
+    if val_mask is not None:
+        va = va[val_mask]
+    ordered = np.sort(va)
+    k = int(np.ceil(q / 2 * len(ordered))) - 1
+    return q > 0 and not np.isfinite(ordered[min(max(k, 0), len(ordered) - 1)])
 
 
 def count(fp32, int8, truth, redo=None):
@@ -262,6 +280,77 @@ def main():
               f"{st.median(plain):.2f}× | {before} → {after} | "
               f"{100 * st.median(rr):.1f}% [{100 * min(rr):.1f}–{100 * max(rr):.1f}] |")
     result["deploy_defect"] = deploy
+
+    # 6. 정상 영상만으로 잡은 문턱
+    print(f"\n## 6. 정상 검증 영상만으로 잡은 문턱, q = {100 * args.q:.0f}% (결함이 드문 실제 라인)\n")
+    changed0 = changed1 = fallback = 0
+    redo_n = redo_d = n_n = n_d = 0
+    per_model = {m: [0, 0] for m in MODELS}
+    for run, data in runs:
+        min_area = run[5]
+        truth = data["labels"]["test"][1]
+        val_normal = ~data["labels"]["val"][1]
+        for model in MODELS:
+            fp = data[model]["fp32"]["test"]["decision"]
+            for v in INT8:
+                int8 = data[model][v]
+                redo = flags(int8, min_area, args.q, "both", val_normal)
+                fallback += area_fallback(int8, min_area, args.q, val_normal)
+                c0 = count(fp, int8["test"]["decision"], truth)[0]
+                c1 = count(fp, int8["test"]["decision"], truth, redo)[0]
+                changed0, changed1 = changed0 + c0, changed1 + c1
+                per_model[model][0] += c0
+                per_model[model][1] += c1
+                redo_n += int(redo[~truth].sum())
+                redo_d += int(redo[truth].sum())
+                n_n += int((~truth).sum())
+                n_d += int(truth.sum())
+    seed0 = {run[0]: run[3] for run in RUNS if run[1] == 0}
+    normal_speed = {}
+    for model in MODELS:
+        vals = []
+        for run, data in runs:
+            lat = json.load(open(args.exp / seed0[run[0]] / "results" / model / "latency_t1.json"))
+            truth = data["labels"]["test"][1]
+            redo = flags(data[model]["int8_defect"], run[5], args.q, "both", ~data["labels"]["val"][1])
+            r = float(redo[~truth].mean())                          # 정상 시험 영상 중 재판정 비율
+            t32, t8 = lat["fp32"]["median_ms"], lat["int8_defect"]["median_ms"]
+            vals.append(t32 / (t8 + r * t32))
+        normal_speed[model] = st.median(vals)
+    result["normal_only_thresholds"] = {
+        "changed_before": changed0, "changed_after": changed1,
+        "redo_rate_normal": redo_n / n_n, "redo_rate_defective": redo_d / n_d,
+        "redo_rate_all": (redo_n + redo_d) / (n_n + n_d), "area_fallback_models": fallback,
+        "per_model": {m: {"before": a, "after": b} for m, (a, b) in per_model.items()},
+        "defect_int8_speedup_normal_images_median": normal_speed}
+    print(f"- 판정 변화 {changed0} → {changed1} ({100 * (1 - changed1 / changed0):.0f}% 제거)")
+    print(f"- 재판정: 정상 시험 영상 {100 * redo_n / n_n:.1f}%, 결함 시험 영상 {100 * redo_d / n_d:.1f}%, "
+          f"전체 {100 * (redo_n + redo_d) / (n_n + n_d):.1f}%")
+    print(f"- 면적 문턱을 대체 규칙(관측된 가장 큰 면적 여유)으로 정한 모델: {fallback}/108")
+    print("- 모델별 판정 변화: " + ", ".join(f"{LABEL[m]} {a} → {b} ({100 * (1 - b / a):.0f}%)"
+                                          for m, (a, b) in per_model.items()))
+    print("- 결함 보정 INT8 + 재판정, 정상 영상 기준 1스레드 속도 중앙값: "
+          + ", ".join(f"{LABEL[m]} {v:.2f}×" for m, v in normal_speed.items()))
+
+    # 7. FP32 기준 모델의 미검 · 오검
+    print("\n## 7. FP32 기준 모델의 시험 미검률 / 오검률 (영상 판정, 시드 3개 평균)\n")
+    print("| 데이터셋 | " + " | ".join(LABEL[m] for m in MODELS) + " |\n|---|---|---|---|")
+    fp32_err = {}
+    for ds in ("KolektorSDD2", "VisA", "MVTec AD"):
+        cells = []
+        for model in MODELS:
+            miss, alarm = [], []
+            for run, data in runs:
+                if run[0] != ds:
+                    continue
+                truth = data["labels"]["test"][1]
+                d = data[model]["fp32"]["test"]["decision"]
+                miss.append(float((~d & truth).sum() / truth.sum()))
+                alarm.append(float((d & ~truth).sum() / (~truth).sum()))
+            fp32_err[f"{ds}|{model}"] = {"miss": float(np.mean(miss)), "false_alarm": float(np.mean(alarm))}
+            cells.append(f"{100 * np.mean(miss):.1f} / {100 * np.mean(alarm):.1f}%")
+        print(f"| {ds} | " + " | ".join(cells) + " |")
+    result["fp32_errors"] = fp32_err
 
     args.json.write_text(json.dumps(result, indent=1, ensure_ascii=False,
                                     default=lambda o: o.item() if hasattr(o, "item") else str(o)), encoding="utf-8")
