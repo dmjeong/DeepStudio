@@ -79,10 +79,13 @@ void TestMixedModels() {
             "Startup accepted a corrupt segmentation graph");
     Require(vision.thd_classifiers.empty() && vision.thd_segmenters.empty(), "Startup published partial models");
 
-    if (!vision.InitializeModel(csv, directory, key, error)) throw std::runtime_error(error);
+    fs::copy_file(key, "inspection.key");
+    vision.StartFromDirectory(fs::current_path());
+    vision.StopWatching(); // The remaining checks trigger reloads explicitly.
     CameraRoi frame;
     auto old_cls = vision.ClassifierSnapshot(0);
     auto old_seg = vision.SegmenterSnapshot(1);
+    Require(old_seg->DeviceName() == "ONNX Runtime CPU", "The shipped example did not start segmentation in ONNX Runtime");
     std::weak_ptr<Deepstudio::seg> retired_seg = old_seg;
     auto old_context = old_cls->CreateContext();
     Require(vision.Infer(frame).class_name == "white_v1" && MaskId(vision.InferSeg(frame)) == 1,
@@ -333,12 +336,41 @@ void TestSegmentationOnly() {
     CheckUpdate(vision);
     Require(MaskId(vision.InferSeg(frame)) == 0, "Segmentation-only reload failed");
 }
+
+void TestSegmentationOrt() {
+    const fs::path csv = "seg-ort.csv";
+    auto write = [&](const char *runtime) {
+        std::ofstream out(csv);
+        out.exceptions(std::ios::failbit | std::ios::badbit);
+        out << "index,camtype,task,name,device,threads,requests,runtime\n"
+            << "1,TOP,segment,sevision_seg_261126_16H.dvsenc,CPU,4,2," << runtime << '\n';
+    };
+    write("");
+    CSeVision vision;
+    std::string error;
+    if (!vision.InitializeModel(csv, "models", "example-only.key", error)) throw std::runtime_error(error);
+    const auto vino = vision.SegmenterSnapshot(1);
+    CameraRoi frame;
+    const auto reference = vision.InferSeg(frame);
+    write("onnxruntime");
+    CheckUpdate(vision);
+    const auto ort = vision.SegmenterSnapshot(1);
+    Require(ort != vino && ort->DeviceName() == "ONNX Runtime CPU" &&
+            ort->RuntimeDetails().find("requested_threads=4 requests=2") != std::string::npos,
+            "Same-file CSV update did not switch to ONNX Runtime");
+    const auto actual = vision.InferSeg(frame);
+    Require(MaskId(actual) == 1 && actual->storage == reference->storage &&
+            actual->confidence == reference->confidence, "ONNX Runtime and OpenVINO disagree on the fixture");
+    CheckUpdate(vision);
+    Require(vision.SegmenterSnapshot(1) == ort, "Unchanged ONNX Runtime slot was reloaded");
+}
 } // namespace
 
 int main() {
     try {
         TestMixedModels();
         TestSegmentationOnly();
+        TestSegmentationOrt();
         TestWatchedDeployment();
         TestAllTasks();
 #ifdef DEEPSTUDIO_TEST_EVISION_ADAPTER

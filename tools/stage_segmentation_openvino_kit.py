@@ -40,13 +40,14 @@ def stage(wheel, dest, ort_sdk, exe=None):
     # Keep the source include tree, including explicit paths to the BW8 classifier.
     for rel in ("deepstudio.h", "inspection_models.h", "inspection_tasks.h", "inspect_rois.h", "model_crypto.h", "model_package.h", "with_evision/classifier.h", "with_evision/bw8_preprocess.h",
                 "with_evision/csv_model_manager.h", "with_evision/csv_model_watcher.h",
-                *("segmentation/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_pixels.h", "prompt_segmenter.h",
+                *("segmentation/" + n for n in ("segmenter.h", "seg_openvino.h", "seg_onnxruntime.h", "seg_pixels.h", "prompt_segmenter.h",
                                                    "evision_inspection.h", "deepstudio.h"))):
         output = include / rel
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CPP / rel, output)
     # Preserve the flat public names from the original segmentation kit.
-    for rel in ("segmentation/segmenter.h", "segmentation/seg_openvino.h", "segmentation/seg_pixels.h", "segmentation/prompt_segmenter.h",
+    for rel in ("segmentation/segmenter.h", "segmentation/seg_openvino.h", "segmentation/seg_onnxruntime.h",
+                "segmentation/seg_pixels.h", "segmentation/prompt_segmenter.h",
                 "segmentation/evision_inspection.h", "with_evision/bw8_preprocess.h"):
         (include / Path(rel).name).write_text(f'#pragma once\n#include "{rel}"\n', encoding="ascii")
     prepare = runpy.run_path(str(CPP / "setup_vs2017.py"))["prepare_headers"]

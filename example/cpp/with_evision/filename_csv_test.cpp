@@ -120,8 +120,25 @@ int main() {
         Text(csv, Rows() + "8,TOP,segment,mask_240229_163025.dvsenc\n");
         const auto models = Read(csv, true);
         Require(models.size() == 3 && models.at(8).family == "mask" &&
-                models.at(8).version == "20240229_163025_000000", "Mixed model CSV parsing failed");
+                models.at(8).version == "20240229_163025_000000" &&
+                models.at(8).runtime == "openvino", "Mixed model CSV parsing or runtime default failed");
         Reject([&] { Read(csv); }, "Classification-only manager accepted segmentation");
+        const std::string runtime_header = "index,camtype,task,name,device,threads,requests,key,runtime\n";
+        const std::string segment_row = "8,TOP,segment,mask_240229_163025.dvsenc,CPU,4,1,inspection.key,";
+        Text(csv, runtime_header + segment_row + "\n");
+        const auto blank_runtime = Read(csv, true);
+        Text(csv, runtime_header + segment_row + "openvino\n");
+        Require(Read(csv, true) == blank_runtime, "Blank and explicit OpenVINO runtime differ");
+        Text(csv, runtime_header + segment_row + "onnxruntime\n");
+        const auto ort = Read(csv, true);
+        Require(ort.at(8).runtime == "onnxruntime" && ort.at(8).key == "inspection.key" &&
+                ort != blank_runtime, "ONNX Runtime must distinguish otherwise-identical CSV settings");
+        Text(csv, runtime_header + segment_row + "invalid\n");
+        Reject([&] { Read(csv, true); }, "Unknown runtime accepted");
+        Text(csv, runtime_header + "8,TOP,segment,mask_240229_163025.dvsenc,GPU.0,4,1,,onnxruntime\n");
+        Reject([&] { Read(csv, true); }, "ONNX Runtime GPU accepted");
+        Text(csv, runtime_header + "8,TOP,classify,model_240229_163025.dvsenc,CPU,4,1,,onnxruntime\n");
+        Reject([&] { Read(csv, true); }, "ONNX Runtime classification accepted by mixed-task manager");
         for (const auto* row : {"8,TOP,classify,mask_261126_16H.json",
                                 "8,TOP,segment,mask_261126_16H.json",
                                 "8,TOP,segment,../mask_261126_16H.dvsenc",

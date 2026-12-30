@@ -39,14 +39,14 @@ static void CheckRequests(const std::filesystem::path &manifest) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc != 3) throw std::invalid_argument("Expected classification and segmentation JSON paths");
+        if (argc != 3 && argc != 4) throw std::invalid_argument("Expected classification and segmentation JSON paths");
         int workers = 0;
 #pragma omp parallel reduction(+:workers)
         { ++workers; }
         if (workers < 2) throw std::runtime_error("Expected multiple OpenMP workers");
         CheckRequests(std::filesystem::u8path(argv[2]));
         Deepstudio::cls classifier(std::filesystem::u8path(argv[1]));
-        Deepstudio::seg segmenter(argv[2], Deepstudio::seg::Device::CPU, 4, 2);
+        Deepstudio::seg segmenter(argv[2], Deepstudio::seg::Device::CPU, 4, 2, argc == 4 ? argv[3] : "openvino");
         std::vector<CameraRoi> frames;
         std::vector<RoiInspection> serial;
         for (int k = 0; k < 8; ++k) {

@@ -10,7 +10,7 @@
 | --- | --- |
 | `onnx/include/` | [deepstudio.h](../example/cpp/deepstudio.h), [inspection_models.h](../example/cpp/inspection_models.h), [inspection_tasks.h](../example/cpp/inspection_tasks.h), [model_package.h](../example/cpp/model_package.h), [model_crypto.h](../example/cpp/model_crypto.h) |
 | `onnx/include/` | [classifier.h](../example/cpp/with_evision/classifier.h), [bw8_preprocess.h](../example/cpp/with_evision/bw8_preprocess.h), [csv_model_manager.h](../example/cpp/with_evision/csv_model_manager.h), [csv_model_watcher.h](../example/cpp/with_evision/csv_model_watcher.h) |
-| `onnx/include/segmentation/` | [segmenter.h](../example/cpp/segmentation/segmenter.h), [seg_openvino.h](../example/cpp/segmentation/seg_openvino.h), [seg_pixels.h](../example/cpp/segmentation/seg_pixels.h), [prompt_segmenter.h](../example/cpp/segmentation/prompt_segmenter.h) |
+| `onnx/include/segmentation/` | [segmenter.h](../example/cpp/segmentation/segmenter.h), [seg_openvino.h](../example/cpp/segmentation/seg_openvino.h), [seg_onnxruntime.h](../example/cpp/segmentation/seg_onnxruntime.h), [seg_pixels.h](../example/cpp/segmentation/seg_pixels.h), [prompt_segmenter.h](../example/cpp/segmentation/prompt_segmenter.h) |
 | SDK 헤더와 라이브러리 | `openvino/c/` 헤더 트리, 기존 VS2017용 ONNX Runtime 헤더·`onnxruntime.lib`, `nlohmann/json.hpp` |
 | 검사 EXE 옆 | `onnxruntime.dll`, Intel의 `openvino.dll`, `openvino_c.dll`, `openvino_onnx_frontend.dll`, `openvino_intel_cpu_plugin.dll`, `tbb*.dll`. GPU 사용 시 `openvino_intel_gpu_plugin.dll`과 PC에 맞는 Intel 그래픽 드라이버도 필요 |
 | 검사 설정 | [models.csv](models.csv), 암호화한 `.dvsenc`, 내보내기에 사용한 `.key` |
@@ -19,43 +19,41 @@ VS2017 15.9, x64 Release, C++17, `/Zc:noexceptTypes`, `/openmp`, `/utf-8`로 빌
 
 ## CSV에 모델과 장치 지정하기
 
-아래는 분류만 CPU, 분할만 Intel GPU에 배정하고 다른 두 태스크도 등록한 예입니다. 프로그램에 필요한 행만 넣으세요.
+아래는 분할에 ONNX Runtime CPU를 지정하고 다른 태스크에 OpenVINO 기본값을 사용한 예입니다. 프로그램에 필요한 행만 넣으세요.
 
 ```csv
-index,camtype,task,name,device,threads,requests,key
-0,TOP,classify,inspect_cls_261204_10H.dvsenc,CPU,4,2,inspection.key
-1,TOP,segment,inspect_seg_261204_10H.dvsenc,GPU.0,0,1,inspection.key
-2,TOP,detect,inspect_det_261204_10H.dvsenc,CPU,4,2,inspection.key
-3,TOP,anomaly,inspect_ad_261204_10H.dvsenc,CPU,4,2,inspection.key
+index,camtype,task,name,device,threads,requests,key,runtime
+0,TOP,classify,inspect_cls_261204_10H.dvsenc,CPU,4,2,inspection.key,
+1,TOP,segment,inspect_seg_261204_10H.dvsenc,CPU,4,1,inspection.key,onnxruntime
+2,TOP,detect,inspect_det_261204_10H.dvsenc,CPU,4,2,inspection.key,
+3,TOP,anomaly,inspect_ad_261204_10H.dvsenc,CPU,4,2,inspection.key,
 ```
 
+- `runtime`을 생략하거나 비우면 `openvino`입니다. `onnxruntime`은 U-Net·DINOv2 같은 의미 분할의 `segment` 행과 `CPU`에서 쓸 수 있습니다. 기존 암호화 모델과 키, `InferSeg(roi, 1)`을 그대로 씁니다. 이 추론 경로는 OpenCV가 필요 없습니다.
 - `device`는 `CPU`, `GPU`, `GPU.0` 등입니다. 실제로 열린 장치 이름은 `vision.Snapshot()->DeviceName(1)`에서 읽습니다. UHD 630은 현장 드라이버가 해당 GPU를 노출하고 그 모델이 컴파일돼야 합니다. 장치나 연산이 맞지 않으면 슬롯과 장치명을 포함한 오류를 반환합니다. [Intel GPU 설정](https://docs.openvino.ai/2024/get-started/configurations/configurations-intel-gpu.html)
-- `threads`는 해당 모델의 CPU 계산 스레드 수입니다. 0은 런타임 기본값입니다. `requests`는 동시에 처리할 ROI 수이자 OpenVINO에 요청하는 스트림 수입니다. 분할을 한 장씩 실행하면 `CPU,4,1`을 사용합니다. 이 값이 2이면 세 번째 호출은 앞선 요청 하나가 끝날 때까지 기다립니다.
-- `name`은 모델 폴더 안의 파일명입니다. 접미사는 연월일과 시각(예: `261204_10H`) 또는 초까지 있는 `261204_101530`을 씁니다. 더 최신 파일로 교체하거나 같은 파일의 장치·요청 수를 바꿀 수 있습니다. 파일 내용을 교체할 때는 새 버전 이름을 사용하세요.
+- `threads`는 해당 모델의 CPU 계산 스레드 수입니다. 0은 런타임 기본값입니다. `requests`는 동시에 처리할 ROI 수입니다. OpenVINO에서는 요청하는 스트림 수도 이 값으로 정합니다. 분할을 한 장씩 실행하면 `CPU,4,1`을 사용합니다. 요청 수가 2이면 세 번째 호출은 앞선 요청 하나가 끝날 때까지 기다립니다.
+- `name`은 모델 폴더 안의 파일명입니다. 접미사는 연월일과 시각(예: `261204_10H`) 또는 초까지 있는 `261204_101530`을 씁니다. 더 최신 파일로 교체하거나 같은 파일의 장치·요청 수·런타임을 바꿀 수 있습니다. 파일 내용을 교체할 때는 새 버전 이름을 사용하세요.
 - `key`는 CSV 옆의 키 파일명입니다. 공통 키도, 모델별 키도 가능합니다. 비우면 초기화 때 지정한 키를 사용합니다. `requests`를 생략하면 분할은 1, 다른 태스크는 2를 사용합니다. 장치와 스레드 수를 생략한 기본값은 `CPU,4`입니다.
 
 ## 기존 코드에서 호출할 위치
 
-검사 클래스에 `Deepstudio::Models vision;`을 멤버로 선언합니다. 기존 `CSeVision` 자체에 이 인터페이스를 붙이려면 [ex.h](ex.h)처럼 상속해도 됩니다. 먼저 모델 파일의 복사를 끝내고, 완성한 새 CSV를 기존 CSV에 교체하세요.
+솔루션에 [ex.h](ex.h)와 [ex.cpp](ex.cpp)를 추가하고, EXE 옆에 [models.csv](models.csv)와 `inspection.key`를 둡니다. `.dvsenc` 파일은 EXE 옆의 `models` 폴더에 둡니다. 샘플 CSV는 분할 슬롯 1을 ONNX Runtime CPU로 엽니다.
 
 ```cpp
-#include "deepstudio.h"
+#include "ex.h"
 
-void StartInspection(Deepstudio::Models& vision, const std::filesystem::path& bin) {
-    std::string error;
-    if (!vision.InitializeModel(bin / L"models.csv", L"models", L"inspection.key", error))
-        throw std::runtime_error(error);
-    vision.StartWatching();
-}
+CSeVision vision;                              // 검사 프로그램에서 한 번 생성
+vision.StartFromDirectory(exeDir);              // 시작 시 한 번 호출
+const auto seg = vision.InferSeg(fullFrame, 1);  // 이미지 한 장을 검사할 때 호출
 ```
 
-위 배치에서는 모델은 `bin/models/`, 키는 `bin/`에 둡니다. 기본 감시 간격은 1초입니다. 기존 CSV 감시 스레드를 유지하는 앱은 그 스레드에서 `vision.ChangeModel(error)`만 주기적으로 호출하세요. 내장 감시 스레드의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
+`exeDir`에는 검사 EXE가 들어 있는 폴더를 전달합니다. `StartFromDirectory`는 모델을 로드하고 워밍업한 뒤 CSV를 1초 간격으로 감시합니다. 기존 CSV 감시 스레드를 사용하는 앱은 시작할 때 `InitializeModel`을 호출하고 그 스레드에서 `vision.ChangeModel(error)`를 주기적으로 호출하세요. 내장 감시의 최근 오류는 `vision.LastReloadError()`로 읽습니다.
 
 모델을 읽는 동안 검사는 계속됩니다. 변경한 행들이 모두 복호화·장치 로드·워밍업을 마치면 모델 묶음을 한 번에 교체합니다. 실패한 경우 직전 모델 묶음으로 계속 검사하고 다음 주기에 재시도합니다. 실행 중에는 시작할 때 등록한 슬롯 번호·카메라·태스크 구성을 유지합니다.
 
 ### 직접 작성한 LoadShadow에서 분할 모델 열기
 
-`Deepstudio::Models`는 시작할 때와 교체할 때 모두 CSV의 장치, 스레드, 요청 수를 전달합니다. 자체 `LoadShadow`에서 분할 생성자를 직접 호출한다면 읽어 둔 CSV 값도 생성자에 넘겨야 합니다. 생성자의 끝에 `4, 2`를 쓰면 CSV에 `4,1`을 넣어도 두 스트림으로 열립니다.
+`Deepstudio::Models`는 시작할 때와 교체할 때 모두 CSV의 장치, 스레드, 요청 수, 런타임을 전달합니다. 자체 `LoadShadow`에서 분할 생성자를 직접 호출한다면 읽어 둔 CSV 값을 생성자에 넘겨야 합니다.
 
 ```cpp
 #include "deepstudio.h"
@@ -65,15 +63,16 @@ std::shared_ptr<Deepstudio::seg> LoadSegShadow(
     const std::filesystem::path& key_file,
     const std::string& device,
     int threads,
-    int requests) {
+    int requests,
+    const std::string& runtime) {
     const dvs_crypto::ScopedKey key(key_file);
-    auto shadow = std::make_shared<Deepstudio::seg>(model_file, key.value, device, threads, requests);
+    auto shadow = std::make_shared<Deepstudio::seg>(model_file, key.value, device, threads, requests, runtime);
     shadow->Warmup();
     return shadow;
 }
 ```
 
-CSV의 `device,threads,requests`가 `CPU,4,1`이면 함수에 `"CPU", 4, 1`을 넘깁니다. 워밍업이 성공한 뒤 기존 `std::atomic_store`에서 반환된 포인터를 교체에 사용하세요.
+ONNX Runtime CPU는 함수의 마지막 인자 네 개에 `"CPU", 4, 1, "onnxruntime"`을 넘깁니다. 반환된 포인터를 기존 `std::atomic_store`에 전달해 모델을 교체하세요.
 
 ### 트레이 검사 호출
 
@@ -102,7 +101,7 @@ for (int i = 0; i < chip_count; ++i) {
 const auto segmentation = active->InferSeg(full_frame, 1);
 ```
 
-OpenVINO는 `InferSeg` 한 번 안에서 CSV의 CPU 스레드를 사용합니다. OpenMP 작업자가 대기하며 CPU 시간을 쓰면 이 호출이 느려질 수 있습니다. `InspectTray` 예제도 ROI가 한 개일 때 OpenMP 작업자 생성을 건너뜁니다.
+분할 런타임은 `InferSeg` 한 번 안에서 CSV의 CPU 스레드를 사용합니다. OpenMP 작업자가 대기하며 CPU 시간을 쓰면 이 호출이 느려질 수 있습니다. `InspectTray` 예제도 ROI가 한 개일 때 OpenMP 작업자 생성을 건너뜁니다.
 
 ## 분할 판정 읽기
 
@@ -143,7 +142,7 @@ HVision과 별도로 미리 빌드된 C++ 예제까지 비교하려면, [Windows
 
 ## C++에서 실제 실행 조건 읽기
 
-`example/cpp/segmentation`의 `seg_openvino.h`, `segmenter.h`, `prompt_segmenter.h`를 솔루션의 `onnx/include/segmentation`에 반영합니다. 다음 예시는 하나의 스냅샷으로 실행 정보와 실제 결과를 함께 읽습니다. `RuntimeDetails()`는 진단할 때 호출하며, CSV의 요청값 대신 컴파일된 OpenVINO 모델에서 스레드와 스트림을 읽습니다.
+다음 예시는 하나의 스냅샷으로 실행 정보와 실제 결과를 함께 읽습니다. `RuntimeDetails()`는 진단할 때 호출합니다. OpenVINO로 열었다면 컴파일된 모델에서 스레드와 스트림을 읽습니다.
 
 ```cpp
 const auto active = vision.Snapshot();

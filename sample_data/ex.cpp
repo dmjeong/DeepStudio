@@ -2,6 +2,13 @@
 #include <exception>
 #include <ostream>
 
+void CSeVision::StartFromDirectory(const std::filesystem::path& exeDir) {
+    std::string error;
+    if (!InitializeModel(exeDir / "models.csv", "models", "inspection.key", error))
+        throw std::runtime_error(error);
+    StartWatching();
+}
+
 #if __has_include(<Open_eVision.h>)
 std::vector<CSeVision::ChipResult>
 CSeVision::InspectTray(const std::vector<Euresys::Open_eVision::EROIBW8*>& rois) const {
@@ -11,7 +18,7 @@ CSeVision::InspectTray(const std::vector<Euresys::Open_eVision::EROIBW8*>& rois)
     std::vector<std::exception_ptr> errors(rois.size());
     const auto count = static_cast<std::ptrdiff_t>(rois.size());
 #ifdef _OPENMP
-    // A single ROI lets OpenVINO use the CPU without idle OpenMP workers competing.
+    // With one ROI, leave the CPU threads available to the model runtime.
 #pragma omp parallel for if(count > 1)
 #endif
     for (std::ptrdiff_t i = 0; i < count; ++i) {

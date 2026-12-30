@@ -1,7 +1,7 @@
 name: Segmentation OpenVINO standalone Windows example
 on:
   push:
-    branches: [main]
+    branches: [main, wpf]
     paths:
       - 'example/cpp/segmentation/**'
       - 'example/cpp/with_evision/*.h'
