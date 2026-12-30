@@ -13,20 +13,39 @@ public partial class PackActionsWindow : Window
     private readonly string modelId;
     private bool running;
     private string outputPath = "";
-    private readonly string displayName;
+    private readonly string displayName, activeVersion;
 
     internal PackActionsWindow(Workspace workspace, string modelId, string displayName, string version,
-        string[] versions, string[] capabilities)
+        string[] versions, string[] capabilities, JsonElement options)
     {
         this.workspace = workspace;
         this.modelId = modelId;
+        activeVersion = version;
         this.displayName = displayName;
         InitializeComponent();
         PackTitle.Text = displayName;
         PackStatus.Text = $"현재 버전 {version} · {modelId}";
         Versions.ItemsSource = versions;
         Versions.SelectedItem = version;
-        PackTrain.IsEnabled = capabilities.Contains("train");
+        if (options.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var item in options.EnumerateObject())
+            {
+                var field = item.Value;
+                var label = Field(field, "label");
+                OptionsPanel.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+                var box = new ComboBox
+                {
+                    Tag = item.Name, MinWidth = 90, Margin = new Thickness(8, 0, 14, 8),
+                    ItemsSource = field.GetProperty("choices").EnumerateArray().Select(c => c.GetString()).ToArray(),
+                    SelectedItem = Field(field, "default")
+                };
+                System.Windows.Automation.AutomationProperties.SetName(box, label);
+                OptionsPanel.Children.Add(box);
+            }
+        }
+        PackTrain.IsEnabled = capabilities.Contains("train") || capabilities.Contains("fit");
+        if (capabilities.Contains("fit")) PackTrain.Content = "특징 수집";
         PackInfer.IsEnabled = capabilities.Contains("infer");
         PackExport.IsEnabled = capabilities.Contains("export_onnx");
     }
@@ -69,8 +88,16 @@ public partial class PackActionsWindow : Window
             PackStatus.Text = "같은 태스크의 기존 프로젝트를 먼저 여세요.";
             return;
         }
+        if (!Equals(Versions.SelectedItem, activeVersion))
+        {
+            PackStatus.Text = "선택한 버전을 먼저 활성화하세요.";
+            return;
+        }
+        var options = OptionsPanel.Children.OfType<ComboBox>()
+            .ToDictionary(box => (string)box.Tag, box => box.SelectedItem?.ToString());
         var response = await ExecuteAsync(new { kind = "model_settings_job", action = "pack_run",
-                                                 model_id = modelId, operation, project_path = workspace.ProjectPath });
+                                                 model_id = modelId, version = activeVersion, operation, options,
+                                                 project_path = workspace.ProjectPath, project_digest = workspace.DatasetDigest });
         if (response is null)
             return;
         outputPath = Field(response.Output, "work_dir");
@@ -87,6 +114,7 @@ public partial class PackActionsWindow : Window
         try
         {
             running = true;
+            OptionsPanel.IsEnabled = Versions.IsEnabled = false;
             Cancellation.IsEnabled = true;
             PackStatus.Text = "모델 팩 작업 중";
             return await workspace.RunWorkspaceJobAsync(options, "모델 팩 작업 중", ReadEvent);
@@ -100,6 +128,7 @@ public partial class PackActionsWindow : Window
         {
             Cancellation.IsEnabled = false;
             running = false;
+            OptionsPanel.IsEnabled = Versions.IsEnabled = true;
         }
     }
 

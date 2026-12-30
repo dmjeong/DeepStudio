@@ -1,28 +1,38 @@
 <UserControl x:Class="DeepStudio.App.ModelSettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             AllowDrop="True" PreviewDragOver="CheckDrop" PreviewDrop="DropModel"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel>
         <StackPanel DockPanel.Dock="Top">
-            <TextBlock Text="모델 관리" Style="{StaticResource Heading}" />
+            <DockPanel Margin="0,0,0,6">
+                <Button Content="모델 추가" Click="AddModel" DockPanel.Dock="Right"
+                        AutomationProperties.AutomationId="ImportDvModel" Margin="12,0,0,0" />
+                <TextBlock Text="모델 관리" Style="{StaticResource Heading}" />
+            </DockPanel>
+            <TextBlock Text="파일 하나를 끌어 놓거나 모델 추가를 누르세요. 서명된 팩 · 사전학습 가중치 · 학습 결과 · ONNX · 암호화 모델"
+                       TextWrapping="Wrap" Margin="0,0,0,5" />
             <TextBlock x:Name="Message" Margin="0,0,0,10" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="ModelSettingsStatus" />
         </StackPanel>
-        <TabControl Style="{StaticResource ReportTabs}">
+        <TabControl x:Name="CatalogTabs" Style="{StaticResource ReportTabs}">
             <TabItem Header="기본 모델과 추가 모델" AutomationProperties.AutomationId="ModelCatalogTab">
                 <DockPanel Margin="8">
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                         <TextBlock x:Name="ModelRootLabel" TextWrapping="Wrap" />
                         <WrapPanel Margin="0,6,0,0">
-                            <Button Content=".dvmodel 가져오기" Style="{StaticResource SecondaryButton}" Click="InstallPack" Margin="0,0,8,0"
-                                    AutomationProperties.AutomationId="ImportDvModel" />
                             <Button Content="선택 팩 실행 및 관리" Click="ShowPackActions" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ManageSelectedDvModel" />
                             <Button Content="보관한 팩 복원" Click="RestorePack" Margin="0,0,8,0" />
-                            <Button Content="설치용 공개 키 목록 선택" Click="ChooseTrustStore" Margin="0,0,8,0" />
+                            <Button Content="Docker 공개 키 선택" Click="ChooseTrustStore" Margin="0,0,8,0" />
                             <Button Content="모델 폴더 열기" Click="OpenModels" Margin="0,0,8,0" />
                             <Button Content="목록 새로 고침" Click="Refresh" />
                         </WrapPanel>
                     </StackPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock DockPanel.Dock="Left" Text="검색" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Content="연결된 가중치" Click="LinkedWeight" Margin="8,0,0,0" />
+                        <TextBox x:Name="ModelFilter" TextChanged="FilterModels" AutomationProperties.Name="모델 이름, 태스크, 실행 환경 검색" />
+                    </DockPanel>
                     <DataGrid x:Name="ModelRows" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserAddRows="False" RowBackground="White" AlternatingRowBackground="White"
                               GridLinesVisibility="Horizontal" AutomationProperties.AutomationId="ModelSettingsCatalog">

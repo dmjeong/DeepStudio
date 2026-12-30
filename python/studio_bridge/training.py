@@ -66,8 +66,11 @@ def _accept_mode(task, mode, model_id):
     return True
 
 
-def _container_only(spec):
-    return spec and "container" in spec.runtimes and "windows_native" not in spec.runtimes
+def _extension_pack(spec):
+    if not spec:
+        return False
+    return (("container" in spec.runtimes and "windows_native" not in spec.runtimes)
+            or spec.metadata.get("runtime_requirements", {}).get("windows_api") == 1)
 
 
 def _has_training(spec):
@@ -78,10 +81,10 @@ def _models(project, registry):
     values = registry.list(project.task, surface="desktop")
     models = []
     for spec in values:
-        container = _container_only(spec)
-        pack = installed_model_path(spec.model_id) if container else None
-        operation = "pack_train" if container else "train"
-        runnable = _has_training(spec) and bool(pack if container else _native_modes(project.task, spec.model_id))
+        extension = _extension_pack(spec)
+        pack = installed_model_path(spec.model_id) if extension else None
+        operation = "pack_train" if extension else "train"
+        runnable = _has_training(spec) and bool(pack if extension else _native_modes(project.task, spec.model_id))
         models.append({"model_id": spec.model_id, "display_name": spec.display_name, "operation": operation,
                        "runnable": runnable, "pack_path": str(pack) if pack else None,
                        "reason": "" if runnable else "설치된 학습 실행기 또는 모델 팩을 확인하세요."})
@@ -221,6 +224,8 @@ def training_options(project, model_id=None):
     default_mode = next((row for row in modes if row["id"] == cfg.training_mode), None)
     if default_mode:
         caps = default_mode["capabilities"]
+        if caps.get("layer_debug") and not cfg.layer_debug_enabled:
+            cfg.layer_debug_patterns = caps["default_layer_patterns"]
         if not caps["patch_training"]:
             cfg.patch_training = False
         if not caps["original_size_training"]:
@@ -268,7 +273,7 @@ def apply_training_options(project, options):
     spec = registry.get(model_id) if model_id else None
     if spec and (spec.task != project.task or not _has_training(spec)):
         raise ValueError("프로젝트 태스크의 학습 모델을 선택하세요.")
-    if _container_only(spec):
+    if _extension_pack(spec):
         raise ValueError("이 학습은 설치된 모델 팩의 pack_train 작업을 사용하세요.")
     _configure_selection(project, model_id, spec)
     cfg = project.training
@@ -281,6 +286,8 @@ def apply_training_options(project, options):
     if mode not in modes:
         raise ValueError("선택한 모델은 이 학습 모드를 지원하지 않습니다.")
     cfg.training_mode = mode
+    if checked.get("layer_debug_enabled") and not cfg.layer_debug_enabled and "layer_debug_patterns" not in checked:
+        cfg.layer_debug_patterns = "auto"
     if checked.get("patchcore_weight_source", cfg.patchcore_weight_source) != cfg.patchcore_weight_source:
         cfg.patchcore_weights = ""
         cfg.patchcore_append = False

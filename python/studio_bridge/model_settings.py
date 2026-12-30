@@ -1,4 +1,4 @@
-"""Read model metadata and run verified asset imports without loading pack code."""
+"""Catalog, trusted model installation and out-of-process model operations."""
 import os
 from pathlib import Path
 import uuid
@@ -50,6 +50,13 @@ def model_settings(bridge, data):
             "asset_id": BUILTIN_BACKBONE_ASSETS.get(spec.model_id,
                 spec.model_id if spec.model_id in ASSET_FILES else None),
         }
+        if path and "windows_native" in spec.runtimes:
+            from model_runtime.windows_pack import option_fields
+            try:
+                row["options"] = option_fields(spec.metadata.get("contracts", {}))
+            except ValueError as exc:
+                warnings = (*warnings, f"{spec.model_id} · {exc}")
+                continue
         models.append(row)
     return {"models": models, "assets": [_read_asset(asset_id) for asset_id in ASSET_FILES],
             "model_root": str(root), "weights_root": str(user_asset_root()), "warnings": warnings}
@@ -67,7 +74,7 @@ def _source_path(data, suffix=None):
 
 def _installed_pack(model_id):
     if not isinstance(model_id, str) or not MODEL_ID_RE.fullmatch(model_id):
-        raise ValueError("설치된 Docker 모델을 선택하세요.")
+        raise ValueError("설치된 추가 모델을 선택하세요.")
     if model_id in {model.model_id for model in builtin_model_specs()}:
         raise ValueError("기본 모델의 버전은 설치본에서 관리합니다.")
     path = installed_model_path(model_id)
@@ -89,7 +96,22 @@ def _signed_record(target, model_id):
     return checksum
 
 
-def _activate_pack(model_id, version):
+def _check_version(target, model_id, version, context, native=None):
+    from model_runtime.windows_pack import run_native
+
+    candidate = ModelRegistry.builtin().load_installed_pack(target)
+    is_native = "windows_native" in candidate.runtimes
+    if (candidate.model_id != model_id or is_native == ("container" in candidate.runtimes)
+            or (native is not None and native != is_native)):
+        raise ValueError("선택한 모델과 설치 팩의 ID 또는 실행기가 다릅니다.")
+    if is_native:
+        context.emit("log_message", [f"Windows 모델 팩 시험 · {model_id} {version}"])
+        run_native(context, target.resolve(), candidate, version)
+    if context.cancelled():
+        raise InterruptedError("모델 팩 작업이 취소되었습니다.")
+
+
+def _activate_pack(model_id, version, context):
     from model_runtime.pack_installer import PACK_VERSION_RE
 
     selected = _installed_pack(model_id)
@@ -99,9 +121,7 @@ def _activate_pack(model_id, version):
     if target.is_symlink() or not target.is_dir():
         raise ValueError("해당 버전이 설치되어 있지 않습니다.")
     checksum = _signed_record(target, model_id)
-    candidate = ModelRegistry.builtin().load_installed_pack(target)
-    if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
-        raise ValueError("선택한 버전은 Docker 팩이 아닙니다.")
+    _check_version(target, model_id, version, context)
     write_json(target.parent / "current.json", {"model_id": model_id, "pack_version": version,
                                                "content_hash": checksum, "path": str(target)})
     return target
@@ -119,7 +139,7 @@ def _archive_pack(model_id):
     return target
 
 
-def _restore_archived_pack(raw):
+def _restore_archived_pack(raw, context):
     from model_runtime.pack_installer import PACK_VERSION_RE
 
     root = default_installed_model_root()
@@ -143,9 +163,7 @@ def _restore_archived_pack(raw):
     if selected.is_symlink() or not selected.is_dir():
         raise ValueError("보관한 모델의 활성 버전이 누락되었습니다.")
     checksum = _signed_record(selected, model_id)
-    candidate = ModelRegistry.builtin().load_installed_pack(selected)
-    if candidate.model_id != model_id or "container" not in candidate.runtimes:
-        raise ValueError("보관본의 모델 팩 계약이 다릅니다.")
+    _check_version(selected, model_id, version, context)
     target = root / model_id
     if target.exists() or target.is_symlink():
         raise FileExistsError("같은 ID의 팩이 설치되어 있습니다. 먼저 보관하세요.")
@@ -168,7 +186,13 @@ def _run_pack(context, data):
     pack = _installed_pack(model_id)
     _signed_record(pack, model_id)
     spec = ModelRegistry.builtin().load_installed_pack(pack)
+    if spec.model_id != model_id:
+        raise ValueError("프로젝트 모델과 설치된 팩 ID가 다릅니다.")
+    if data.get("version") and data["version"] != pack.name:
+        raise ValueError("실행 요청 전에 모델 버전이 변경되었습니다. 목록을 새로 고치세요.")
     capability = "export_onnx" if operation == "export" else operation
+    if capability == "train" and "fit" in spec.capabilities:
+        capability = "fit"
     if capability not in spec.capabilities:
         raise ValueError("선택한 모델 팩은 이 작업을 제공하지 않습니다.")
     raw = data.get("project")
@@ -185,6 +209,23 @@ def _run_pack(context, data):
     work.mkdir(exist_ok=True)
     request = {key: raw[key] for key in ("task", "training", "data")}
     request.update(project_path=raw["filepath"], model={**raw["model"], "model_id": spec.model_id, "pack_path": str(pack)})
+    if "windows_native" in spec.runtimes:
+        from filelock import FileLock
+        from model_runtime.windows_pack import run_native
+
+        # Keep previous versions' checkpoints separate and pin this job to the
+        # directory resolved above even if another client changes current.json.
+        for name in (spec.model_id, pack.name):
+            work = work / name
+            if work.is_symlink() or work.resolve().parent != work.parent.resolve():
+                raise ValueError("모델의 결과 폴더가 안전하지 않습니다.")
+            work.mkdir(exist_ok=True)
+        context.emit("log_message", [f"Windows 모델 · {model_id} {pack.name} · {work}"])
+        request["options"] = data.get("options", {})
+        with FileLock(work / ".job.lock", timeout=1):
+            output = run_native(context, pack, spec, pack.name, operation=operation, request=request, work=work)
+        return {"status": "completed", "output": {"result": output, "work_dir": str(work),
+                                                   "id": model_id, "version": pack.name}}
     context.emit("log_message", [f"모델 팩 결과 폴더 · {work}"])
     result = model_pack_operation(context, {"operation": operation, "pack_dir": str(pack), "data_dir": str(dataset),
                                             "work_dir": str(work), "request": request,
@@ -195,6 +236,15 @@ def _run_pack(context, data):
 
 
 def model_settings_job(context, data):
+    try:
+        return _settings_job(context, data)
+    except InterruptedError:
+        if context.cancelled():
+            return {"status": "cancelled"}
+        raise
+
+
+def _settings_job(context, data):
     action = data.get("action")
     if context.cancelled():
         return {"status": "cancelled"}
@@ -209,6 +259,16 @@ def model_settings_job(context, data):
         if prepare_weight(context, asset_id) is None:
             return {"status": "cancelled"}
         return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
+    if action == "model_preview":
+        from .model_import import inspect_model
+        details = inspect_model(_source_path(data), data.get("project"), data.get("asset_id"))
+        return {"status": "completed", "output": details}
+    if action == "weights_add":
+        from .model_import import import_approved
+        asset_id = data.get("asset_id")
+        path = import_approved(asset_id, _source_path(data), data.get("digest"))
+        context.emit("log_message", [f"승인된 가중치 등록 · {path}"])
+        return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
     if action == "weights_import":
         asset_id = data.get("asset_id")
         if asset_id not in ASSET_FILES:
@@ -216,27 +276,41 @@ def model_settings_job(context, data):
         path = import_asset(asset_id, _source_path(data))
         context.emit("log_message", [f"검증한 가중치 저장 · {path}"])
         return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
-    if action == "pack_install":
+    if action in ("pack_preview", "pack_install"):
         from model_runtime.pack_installer import PackInstaller
+        from model_runtime.windows_pack import preview, native_trust_store
 
         source = _source_path(data, ".dvmodel")
-        candidate = ModelRegistry.builtin().load_pack(source)
-        if "container" not in candidate.runtimes or "windows_native" in candidate.runtimes:
-            raise ValueError("추가 모델은 Docker 모델 팩이어야 합니다.")
-        trust_store = _source_path({"path": data["trust_store"]}, ".json") if data.get("trust_store") else None
-        package = PackInstaller(default_installed_model_root(), trust_store=trust_store).install(source)
+        docker_store = data.get("trust_store")
+        info = preview(source, docker_store)
+        if action == "pack_preview":
+            return {"status": "completed", "output": info}
+        if data.get("digest") and info["digest"] != data["digest"]:
+            raise ValueError("미리보기 이후 모델 팩이 변경되었습니다. 파일을 다시 선택하세요.")
+        native = info["runtime"] == "Windows"
+        trust_store = native_trust_store() if native else docker_store
+
+        def check(staging, manifest):
+            if (manifest.get("model_id"), manifest.get("pack_version")) != (info["id"], info["version"]):
+                raise ValueError("선택한 모델과 팩 ID 또는 버전이 다릅니다.")
+            _check_version(staging, info["id"], info["version"], context, native)
+
+        package = PackInstaller(default_installed_model_root(), trust_store=trust_store).install(
+            source, check_staged=check, expected_digest=info["digest"])
+        if installed_model_path(package.model_id) != package.path:
+            _activate_pack(package.model_id, package.pack_version, context)
         context.emit("log_message", [f"모델 팩 설치 · {package.model_id} {package.pack_version}"])
         return {"status": "completed", "output": {
             "id": package.model_id, "version": package.pack_version, "path": str(package.path), "signed": package.signed,
         }}
     if action == "pack_activate":
-        path = _activate_pack(data.get("model_id"), data.get("version"))
+        path = _activate_pack(data.get("model_id"), data.get("version"), context)
         return {"status": "completed", "output": {"path": str(path)}}
     if action == "pack_archive":
         path = _archive_pack(data.get("model_id"))
         return {"status": "completed", "output": {"path": str(path)}}
     if action == "pack_restore":
-        path = _restore_archived_pack(data.get("path"))
+        path = _restore_archived_pack(data.get("path"), context)
         return {"status": "completed", "output": {"path": str(path)}}
     if action == "pack_run":
         return _run_pack(context, data)

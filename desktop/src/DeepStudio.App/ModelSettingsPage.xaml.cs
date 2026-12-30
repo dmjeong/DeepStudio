@@ -11,7 +11,7 @@ namespace DeepStudio.App;
 public partial class ModelSettingsPage : UserControl
 {
     private sealed record ModelRow(string Id, string Task, string Name, string Runtime, string Operations,
-        string Version, string[] Versions, string[] Capabilities);
+        string Version, string[] Versions, string[] Capabilities, string AssetId, JsonElement Options);
     private sealed record WeightRow(string Id, string Name, string Status, string Source, string Path, string Detail);
 
     private Workspace? workspace;
@@ -44,11 +44,14 @@ public partial class ModelSettingsPage : UserControl
                 var capabilities = row.GetProperty("capabilities").EnumerateArray()
                     .Select(value => value.GetString() ?? "").ToArray();
                 return new ModelRow(Field(row, "id"), DisplayTask(Field(row, "task")), Field(row, "name"),
-                    row.GetProperty("built_in").GetBoolean() ? "내장" : "Docker",
+                    row.GetProperty("built_in").GetBoolean() ? "내장" :
+                        row.GetProperty("runtimes").EnumerateArray().Any(r => r.GetString() == "windows_native") ? "Windows" : "Docker",
                     string.Join(" · ", capabilities.Where(value => value is "train" or "fit" or "infer" or "export_onnx")
                         .Select(DisplayOperation)), Field(row, "version"),
-                    row.GetProperty("versions").EnumerateArray().Select(value => value.GetString() ?? "").ToArray(), capabilities);
+                    row.GetProperty("versions").EnumerateArray().Select(value => value.GetString() ?? "").ToArray(), capabilities, Field(row, "asset_id"),
+                    row.TryGetProperty("options", out var options) ? options.Clone() : default);
             }).ToArray();
+            ApplyFilter();
             modelRoot = Field(result, "model_root");
             weightRoot = Field(result, "weights_root");
             ModelRootLabel.Text = modelRoot;
@@ -75,34 +78,6 @@ public partial class ModelSettingsPage : UserControl
 
     private async void Refresh(object sender, RoutedEventArgs e) => await ActivateAsync();
 
-    private async void InstallPack(object sender, RoutedEventArgs e)
-    {
-        if (workspace?.CanEdit != true || loading)
-            return;
-        var pick = new OpenFileDialog
-        {
-            Title = "서명된 모델 팩 선택",
-            Filter = "DeepStudio 모델 팩 (*.dvmodel)|*.dvmodel",
-        };
-        if (pick.ShowDialog(Window.GetWindow(this)) != true)
-            return;
-        string? message = null;
-        try
-        {
-            var result = await workspace.RunWorkspaceJobAsync(
-                new { kind = "model_settings_job", action = "pack_install", path = pick.FileName, trust_store = trustStore },
-                "모델 팩 검증 및 설치 중");
-            message = $"{Field(result.Output, "id")} {Field(result.Output, "version")} 설치 완료";
-            CatalogChanged?.Invoke(this, EventArgs.Empty);
-            await ActivateAsync();
-        }
-        catch (Exception error)
-        {
-            message = error.Message;
-        }
-        Message.Text = message;
-    }
-
     private async void VerifyWeight(object sender, RoutedEventArgs e)
     {
         if (WeightRows.SelectedItem is WeightRow selected)
@@ -125,7 +100,7 @@ public partial class ModelSettingsPage : UserControl
             Filter = "가중치 (*.pth;*.pt;*.safetensors;*.tar)|*.pth;*.pt;*.safetensors;*.tar|모든 파일|*.*",
         };
         if (pick.ShowDialog(Window.GetWindow(this)) == true)
-            await UpdateWeightAsync(selected, "weights_import", pick.FileName);
+            await ImportAsync(pick.FileName, selected);
     }
 
     private async Task UpdateWeightAsync(WeightRow selected, string action, string? path)

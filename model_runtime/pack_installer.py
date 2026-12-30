@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import tempfile
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 import uuid
 import zipfile
 
@@ -73,6 +73,10 @@ def _safe_name(name: str) -> str:
     path = PurePosixPath(normalized)
     if path.is_absolute() or ".." in path.parts or any(part == "" for part in path.parts):
         raise PackInstallError(f"unsafe model pack path: {name}")
+    if not path.parts or any(part.endswith((" ", ".")) or
+                             part.partition(".")[0].casefold() in WINDOWS_RESERVED_NAMES
+                             for part in path.parts):
+        raise PackInstallError(f"unsafe model pack path: {name}")
     return "/".join(path.parts)
 
 
@@ -124,7 +128,10 @@ class PackInstaller:
         if self.max_entries < 1 or self.max_uncompressed_bytes < 1:
             raise ValueError("pack limits must be positive")
 
-    def install(self, pack_path: str | Path, *, allow_unsigned: bool = False) -> InstalledPack:
+    def install(self, pack_path: str | Path, *, allow_unsigned: bool = False,
+                expected_digest: str | None = None,
+                check_staged: Callable[[Path, Mapping[str, Any]], None] | None = None) -> InstalledPack:
+        """A host may validate the verified staging area before publishing any version."""
         if not self.root.is_absolute():
             raise PackInstallError("installed model root must be an absolute directory")
         if self.root.exists() and self.root.is_symlink():
@@ -147,6 +154,8 @@ class PackInstaller:
             model_id = self._required_text(manifest, "model_id")
             version = self._required_text(manifest, "pack_version")
             content_hash = _sha256(source)
+            if expected_digest is not None and content_hash != expected_digest:
+                raise PackInstallError("model pack changed after preview")
             model_root = self.root / model_id
             if model_root.is_symlink():
                 raise PackInstallError("model install directory cannot be a symlink")
@@ -167,8 +176,13 @@ class PackInstaller:
                     raise PackInstallError("model version path must be a directory")
                 existing = target / "pack.sha256"
                 if existing.is_file() and existing.read_text(encoding="ascii").strip() == content_hash:
+                    if check_staged:
+                        check_staged(target, manifest)
+                    shutil.rmtree(staging)
                     return InstalledPack(model_id, version, content_hash, target, signed)
                 raise PackInstallError(f"pack version already installed with different content: {model_id}/{version}")
+            if check_staged:
+                check_staged(staging, manifest)
             staged_target = target.parent / f".{version}.{uuid.uuid4().hex}.staging"
             shutil.move(str(staging), str(staged_target))
             staging = None
@@ -228,6 +242,11 @@ class PackInstaller:
                     raise PackInstallError("model pack uncompressed size limit exceeded")
             if "manifest.json" not in names or "checksums.json" not in names:
                 raise PackInstallError("model pack requires manifest.json and checksums.json")
+            if (names["manifest.json"].file_size > 1024 * 1024
+                    or names["checksums.json"].file_size > 4 * 1024 * 1024):
+                raise PackInstallError("model pack metadata size limit exceeded")
+            if {"installed.json", "pack.sha256"} & names.keys():
+                raise PackInstallError("model pack contains reserved installer metadata")
             manifest = _read_json(archive, "manifest.json")
             checksums = _read_json(archive, "checksums.json")
             if manifest.get("schema_version") != 1:
@@ -300,6 +319,6 @@ class PackInstaller:
             if "/" in value or "\\" in value or ".." in value or ":" in value:
                 raise PackInstallError(f"manifest {key} must be a safe non-empty string")
         elif (not pattern.fullmatch(value) or
-              value.casefold() in WINDOWS_RESERVED_NAMES):
+              value.endswith(".") or value.partition(".")[0].casefold() in WINDOWS_RESERVED_NAMES):
             raise PackInstallError(f"manifest {key} must be a safe non-empty string")
         return value

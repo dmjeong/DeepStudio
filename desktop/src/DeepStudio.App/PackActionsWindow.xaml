@@ -1,7 +1,7 @@
 <Window x:Class="DeepStudio.App.PackActionsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Docker 모델 팩" Width="630" MinHeight="430" SizeToContent="Height"
+        Title="모델 팩 실행 및 관리" Width="630" MinHeight="430" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top">
@@ -15,6 +15,9 @@
             </DockPanel>
             <TextBlock Text="현재 프로젝트의 데이터 폴더를 팩에 연결합니다."
                        TextWrapping="Wrap" Margin="0,3,0,7" />
+            <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto">
+                <WrapPanel x:Name="OptionsPanel" />
+            </ScrollViewer>
             <WrapPanel>
                 <Button x:Name="PackTrain" Content="학습" Tag="train" Click="Run" Margin="0,0,6,0" />
                 <Button x:Name="PackInfer" Content="추론" Tag="infer" Click="Run" Margin="0,0,6,0" />

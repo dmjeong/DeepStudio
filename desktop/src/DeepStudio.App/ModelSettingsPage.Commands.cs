@@ -14,7 +14,7 @@ public partial class ModelSettingsPage
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
         {
             trustStore = picker.FileName;
-            Message.Text = $"현재 창에서 사용할 설치용 공개 키 목록 · {trustStore}";
+            Message.Text = $"현재 창에서 사용할 Docker 팩 공개 키 목록 · {trustStore}";
         }
     }
 
@@ -45,10 +45,10 @@ public partial class ModelSettingsPage
             return;
         if (ModelRows.SelectedItem is not ModelRow { Version.Length: > 0 } pack)
         {
-            Message.Text = "설치된 Docker 모델 팩을 선택하세요.";
+            Message.Text = "설치된 추가 모델 팩을 선택하세요.";
             return;
         }
-        var window = new PackActionsWindow(workspace, pack.Id, pack.Name, pack.Version, pack.Versions, pack.Capabilities)
+        var window = new PackActionsWindow(workspace, pack.Id, pack.Name, pack.Version, pack.Versions, pack.Capabilities, pack.Options)
         {
             Owner = Window.GetWindow(this)
         };
