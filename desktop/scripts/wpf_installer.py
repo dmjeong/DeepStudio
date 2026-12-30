@@ -37,7 +37,7 @@ PYTHON_SHA256 = "ae1f5a86e700982f23eefec97fd71622a5719b5b7b952c0a43bad94c63a4782
 SAM2_SOURCE = "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 BAL_EXTENSION = "WixToolset.BootstrapperApplications.wixext/5.0.2"
 MINIMUM_PAYLOAD = (
-    "DeepStudio.App.exe", "runtime/python/python.exe", "runtime/python/python311.dll",
+    "DeepStudio.App.exe", "wpf_runtime.py", "runtime/python/python.exe", "runtime/python/python311.dll",
     "runtime/python/msvcp140.dll", "python/studio_bridge/__main__.py",
     "Examples/cpp/CMakeLists.txt", "Examples/csharp/OnnxExample.csproj", "THIRD_PARTY_NOTICES.md",
     "model-assets.json", "runtime/python/installed-packages.json", "licenses/.NET/LICENSE.txt",
@@ -108,7 +108,14 @@ def stage_source(payload):
         target = payload / PLACEMENTS[prefix] / Path(*suffix.parts)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    # Do not distribute sample captures, work logs or private project material.
+    integration = payload / "Examples" / "sample_data"
+    integration.mkdir(parents=True, exist_ok=True)
+    for filename in ("ex.cpp", "ex.h", "models.csv", "SEG_CPP.md"):
+        shutil.copy2(ROOT / "sample_data" / filename, integration)
     shutil.copy2(INSTALLER / "INSTALL.ko.md", payload)
+    shutil.copy2(INSTALLER / "Runtime.ko.md", payload)
+    shutil.copy2(DESKTOP / "scripts" / "wpf_runtime.py", payload)
 
 
 def stage_assets(payload, source, approved):
@@ -272,7 +279,7 @@ def stage_dotnet_notices(payload):
     write_json(destination / "packages.json", {"packages": packages, "package_notices": found})
 
 
-def stage(output, archive, assets, approved):
+def stage(output, archive, assets, approved, runtime_public_key=None):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     run("dotnet", "publish", APP, "-c", "Release", "-r", "win-x64", "--self-contained", "-o", output, cwd=DESKTOP)
@@ -280,6 +287,12 @@ def stage(output, archive, assets, approved):
     stage_dotnet_notices(output)
     stage_assets(output, assets, approved)
     install_python(output, archive)
+    if runtime_public_key is not None:
+        from wpf_runtime import public_key
+
+        data = runtime_public_key.read_bytes()
+        public_key(data)
+        (output / "runtime/gpu-public.pem").write_bytes(data)
     print(f"Staged offline Windows x64 payload: {output}", flush=True)
 
 
@@ -401,6 +414,9 @@ def preflight(payload, log_dir):
         environment = isolated_environment(work)
         environment.pop("PYTHONHOME")
         environment["PYTHONPATH"] = str(payload / "python")
+        # Execute the same optimizer/save/reload probe as first launch in a private environment.
+        run(payload / "runtime/python/python.exe", "-B", payload / "wpf_runtime.py", "probe-cpu",
+            cwd=work, env=environment, timeout=120)
         requests = request_frame("hello", "hello", payload=b'{"protocol_version":1}').encode()
         requests += request_frame("catalog", "catalog").encode()
         probe = subprocess.run(
@@ -522,6 +538,7 @@ def main():
     stage_args.add_argument("--output", required=True, type=Path)
     stage_args.add_argument("--python-archive", type=Path)
     stage_args.add_argument("--assets-dir", type=Path)
+    stage_args.add_argument("--runtime-public-key", type=Path, help="Require an Ed25519 GPU pack signature")
     stage_args.add_argument("--approved-asset", default=[], action="append")
     probe = sub.add_parser("preflight")
     probe.add_argument("--payload", type=Path, required=True)
@@ -550,12 +567,12 @@ def main():
         cli.error("Run this release build on Windows x64 with a 64-bit Python.")
     if args.step == "stage":
         if args.python_archive:
-            stage(args.output, args.python_archive, args.assets_dir, args.approved_asset)
+            stage(args.output, args.python_archive, args.assets_dir, args.approved_asset, args.runtime_public_key)
         else:
             with TemporaryDirectory(prefix="dvs-portable-python-") as work:
                 archive = Path(work) / "python.tar.gz"
                 urlretrieve(PYTHON_URL, archive)
-                stage(args.output, archive, args.assets_dir, args.approved_asset)
+                stage(args.output, archive, args.assets_dir, args.approved_asset, args.runtime_public_key)
     elif args.step == "preflight":
         preflight(args.payload, args.logs)
     elif args.step == "build":

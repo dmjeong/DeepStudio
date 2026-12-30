@@ -8,6 +8,8 @@ on:
       - 'desktop/src/**'
       - 'desktop/scripts/wpf.py'
       - 'desktop/scripts/wpf_installer.py'
+      - 'desktop/scripts/wpf_runtime.py'
+      - 'desktop/tests/test_wpf_runtime.py'
       - 'python/**'
       - 'gui/core/**'
       - 'webapp/**'
@@ -47,7 +49,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           wix extension add -g WixToolset.BootstrapperApplications.wixext/5.0.2
       - name: Validate installer archive and package inventory
-        run: python -B -m unittest discover -s desktop/tests -p test_wpf_installer.py -v
+        run: |
+          python -B -m unittest discover -s desktop/tests -p test_wpf_installer.py -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s desktop/tests -p test_wpf_runtime.py -v
       - name: Prepare redistributable starter checkpoints
         run: python python/prepare_builtin_assets.py --output "$env:RUNNER_TEMP/assets" --only "dinov2_vits14,sam2_hiera_tiny,efficientvit_b1" --strict
       - name: Stage offline Python runtime and WPF

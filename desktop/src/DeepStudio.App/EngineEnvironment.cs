@@ -11,7 +11,7 @@ internal sealed class EngineEnvironment(string root, string settingsFolder)
     internal string? StateDirectory => Environment.GetEnvironmentVariable("DEEPSTUDIO_STATE_DIR");
     internal string SetupFile => Path.Combine(root, "desktop", "Setup-Python.bat");
     internal string SetupPython => Path.Combine(root, "desktop", "artifacts", "python-env", "Scripts", "python.exe");
-    private string Bundled => Path.Combine(root, "runtime", "python", "python.exe");
+    internal string Bundled => Path.Combine(root, "runtime", "python", "python.exe");
     internal bool IsInstalled => File.Exists(Path.Combine(root, "release-manifest.json")) || File.Exists(Bundled);
 
     private static bool HasBridge(string path) =>
@@ -21,7 +21,8 @@ internal sealed class EngineEnvironment(string root, string settingsFolder)
     {
         string? path = Environment.GetEnvironmentVariable("DEEPSTUDIO_ROOT")?.Trim().Trim('"');
         // An installer includes its own engine and must not pick up a developer checkout.
-        if (HasBridge(AppContext.BaseDirectory) && File.Exists(Path.Combine(AppContext.BaseDirectory, "release-manifest.json")))
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "release-manifest.json")) ||
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "runtime", "python", "python.exe")))
             path = AppContext.BaseDirectory;
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -32,7 +33,8 @@ internal sealed class EngineEnvironment(string root, string settingsFolder)
                 break;
             }
         }
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !HasBridge(path))
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||
+            (!HasBridge(path) && !string.Equals(path, AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase)))
             throw new DirectoryNotFoundException("python\\studio_bridge 폴더를 찾지 못했습니다. 저장소 안에서 실행하거나 " +
                 "DEEPSTUDIO_ROOT에 desktop과 python 폴더가 함께 있는 저장소 경로를 지정하세요.");
         return new(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)),

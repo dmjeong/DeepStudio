@@ -7,7 +7,9 @@
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" />
     </BootstrapperApplication>
     <Chain>
-      <MsiPackage SourceFile="$(var.MsiPath)" Vital="yes" Compressed="yes" />
+      <MsiPackage SourceFile="$(var.MsiPath)" Vital="yes" Compressed="yes">
+        <MsiProperty Name="DVS_SOURCE" Value="[WixBundleOriginalSourceFolder]" />
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>

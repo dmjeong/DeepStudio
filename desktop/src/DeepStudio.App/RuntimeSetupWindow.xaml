@@ -1,0 +1,38 @@
+<Window x:Class="DeepStudio.App.RuntimeSetupWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeepStudio · 실행 환경 진단 및 복구" WindowStartupLocation="CenterScreen"
+        Width="650" MinWidth="480" SizeToContent="Height" MaxHeight="670">
+    <DockPanel LastChildFill="True">
+        <Border DockPanel.Dock="Top" Background="{StaticResource ShellBackground}" Padding="22,14">
+            <TextBlock Foreground="White" FontWeight="SemiBold" FontSize="17" Text="DeepStudio   ·   실행 환경 진단 및 복구"/>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,18">
+                <TextBlock x:Name="Status" FontWeight="SemiBold" FontSize="16"/>
+                <ProgressBar x:Name="Bar" Height="4" IsIndeterminate="True" Margin="0,12" Visibility="Collapsed"/>
+                <TextBox x:Name="Report" Margin="0,10" IsReadOnly="True" MaxHeight="172" TextWrapping="Wrap"
+                         VerticalScrollBarVisibility="Auto"/>
+                <StackPanel x:Name="Actions">
+                    <TextBlock Text="검사 결과와 수동 복구 방법" FontWeight="SemiBold" Margin="0,6"/>
+                    <TextBlock Text="ENV-01   Python·DLL이 없으면 다른 DeepStudio 창을 닫고 기본 환경을 복구하세요. 실패하면 같은 버전의 Setup에서 복구를 선택하세요."/>
+                    <TextBlock Margin="0,7" Text="GPU-02   IT 승인 NVIDIA 드라이버를 설치하고 재부팅하세요. 장치 관리자에서 디스플레이 어댑터를 확인하세요."/>
+                    <TextBlock Text="GPU-03 · NET-04   설치 파일 옆 또는 사내 저장소의 DeepStudio-GPU 폴더를 지정하세요. 서명이 맞지 않으면 IT에 새 팩을 요청하세요."/>
+                    <TextBlock Margin="0,7" Text="DISK-06   설치 드라이브에 표시된 여유 공간을 확보한 후 다시 시도하세요. 프로젝트와 학습 결과는 그대로 유지됩니다."/>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Margin="0,0,8,8" Style="{StaticResource PrimaryButton}" Click="Retry" Content="자동 설정 재시도"/>
+                        <Button Margin="0,0,8,8" Click="ChooseGpu" Content="GPU 환경 가져오기"/>
+                        <Button Margin="0,0,8,8" Click="SelectCpu" Content="CPU 환경 사용"/>
+                        <Button Margin="0,0,8,8" Click="Test" Content="연산 재검사"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <Button Margin="0,0,8,8" Click="Restore" Content="이전 환경 복원"/>
+                        <Button Margin="0,0,8,8" Click="Repair" Content="기본 환경 복구"/>
+                        <Button Margin="0,0,8,8" Click="SaveReport" Content="진단 저장"/>
+                        <Button Margin="0,0,8,8" IsCancel="True" Content="닫기"/>
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

@@ -36,12 +36,30 @@ public partial class ApplicationHost : Application
     {
         var engine = EngineEnvironment.Locate();
         string? selected = null;
+        if (args is ["--repair"])
+        {
+            if (engine.IsInstalled)
+                new RuntimeSetupWindow(engine, "검사와 복구는 기존 프로젝트를 변경하지 않습니다.", repairOnly: true).ShowDialog();
+            else
+            {
+                var choose = new PythonSetupWindow(engine, "개발 환경 설정입니다. 설치판은 시작 메뉴의 DeepStudio Repair를 사용하세요.");
+                if (choose.ShowDialog() == true && choose.SelectedPython is { } candidate)
+                    engine.Remember(await engine.FindPythonAsync(candidate));
+            }
+            return;
+        }
+        if (engine.IsInstalled)
+        {
+            var startup = new RuntimeSetupWindow(engine);
+            if (startup.ShowDialog() != true) return;
+            selected = startup.SelectedPython;
+        }
         while (true)
         {
             string error;
             try
             {
-                string python = await engine.FindPythonAsync(selected);
+                string python = engine.IsInstalled && selected is not null ? selected : await engine.FindPythonAsync(selected);
                 await using var session = EngineConnection.Start(python, engine.Root, engine.StateDirectory);
                 var workspace = new Workspace(session);
                 var window = new MainWindow(workspace);
@@ -53,7 +71,7 @@ public partial class ApplicationHost : Application
                 if (closed.Task.IsCompleted) return;
                 if (workspace.Connected)
                 {
-                    if (selected is not null)
+                    if (!engine.IsInstalled && selected is not null)
                     {
                         try { engine.Remember(python); }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -75,7 +93,13 @@ public partial class ApplicationHost : Application
             {
                 error = ex.Message;
             }
-            if (engine.IsInstalled) throw new IOException(error);
+            if (engine.IsInstalled)
+            {
+                var repair = new RuntimeSetupWindow(engine, "ENV-01 · 엔진 연결 실패\n" + error);
+                if (repair.ShowDialog() != true) return;
+                selected = repair.SelectedPython;
+                continue;
+            }
             var dialog = new PythonSetupWindow(engine, error);
             if (dialog.ShowDialog() != true) return;
             selected = dialog.SelectedPython;
@@ -85,6 +109,11 @@ public partial class ApplicationHost : Application
     private static async Task RunSmokeAsync(string[] args)
     {
         var settings = EngineEnvironment.Locate();
+        if (settings.IsInstalled && args is ["--smoke-test-e2e", var installedTestRoot])
+        {
+            await RuntimeSetupWindow.VerifyRecoveryAsync(settings, installedTestRoot);
+            WriteSmokeLog("WPF recovery: missing Python detected; installed optimizer and runtime bridge passed");
+        }
         string python = await settings.FindPythonAsync();
         WriteSmokeLog("Python executable: " + python);
         await using var session = EngineConnection.Start(python, settings.Root, settings.StateDirectory);
