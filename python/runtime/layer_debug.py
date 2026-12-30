@@ -19,11 +19,15 @@ class LayerInspector:
     @staticmethod
     def summary(tensor):
         detached = tensor.detach().float()
+        size = detached.numel()
         return {"shape": list(tensor.shape), "dtype": str(tensor.dtype),
                 "device": str(tensor.device), "requires_grad": tensor.requires_grad,
                 "finite": bool(torch.isfinite(detached).all().item()),
                 "min": detached.min().item() if detached.numel() else None,
                 "max": detached.max().item() if detached.numel() else None,
+                "variance": detached.var(unbiased=False).item() if size else None,
+                "zero_fraction": 1.0 - torch.count_nonzero(detached).item() / size if size else None,
+                "norm": torch.linalg.vector_norm(detached).item() if size else None,
                 "mean": detached.mean().item() if detached.numel() else None}
 
     def _capture(self, name, output):
@@ -51,6 +55,13 @@ class LayerInspector:
         self.values.clear()
         selected = [(name, module) for name, module in model.named_modules()
                     if name and any(fnmatchcase(name, pattern) for pattern in self.patterns)]
+        if self.patterns == ("auto",):
+            # Sample evenly over structural stages. Avoid hooking every block of a ViT.
+            candidates = [(name, module) for name, module in model.named_modules()
+                          if name and isinstance(module, (torch.nn.Conv2d, torch.nn.Linear))]
+            count = min(8, len(candidates))
+            selected = [candidates[round(i * (len(candidates) - 1) / max(1, count - 1))]
+                        for i in range(count)]
         if self.max_layers is not None and len(selected) > self.max_layers:
             raise ValueError(f"관찰 레이어 {len(selected)}개: {self.max_layers}개 이하로 패턴을 좁혀 주세요")
         for name, module in selected:
@@ -58,6 +69,10 @@ class LayerInspector:
                 def forward_hook(_module, _inputs, output, layer_name=name):
                     self._capture(layer_name, output)
                     if layer_name in self.records:
+                        params = list(_module.parameters())
+                        self.records[layer_name]["parameter_state"] = (
+                            "parameterless" if not params else "frozen" if not any(p.requires_grad for p in params)
+                            else "trainable")
                         self.records[layer_name]["input_shapes"] = [list(value.shape) for value in _inputs if isinstance(value, torch.Tensor)]
                 self._handles.append(module.register_forward_hook(forward_hook))
         if not self._handles:

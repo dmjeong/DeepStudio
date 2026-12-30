@@ -99,6 +99,7 @@ public partial class MainWindow
                 return;
             updatingTraining = true;
             trainingProject = path;
+            ProbeStatus.Text = "";
             TrainingAdvice.Visibility = workspace.DatasetTask == "segment" ? Visibility.Visible : Visibility.Collapsed;
             if (modelId is null)
             {

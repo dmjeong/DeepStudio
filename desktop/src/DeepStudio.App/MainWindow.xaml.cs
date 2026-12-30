@@ -23,6 +23,8 @@ public partial class MainWindow : Window
         Review.Attach(workspace);
         Generation.Attach(workspace);
         ModelSettings.Attach(workspace);
+        ModelSettings.InferenceRequested += path => { Navigation.SelectedIndex = 3; Review.SelectImportedModel(path); };
+        KeyDown += ShellKey;
         VlmReview.Attach(workspace);
         Analysis.Attach(workspace);
         ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
@@ -76,7 +78,7 @@ public partial class MainWindow : Window
     {
         await ModelSettings.ActivateAsync();
         await VlmReview.ActivateAsync();
-        return ModelSettings.CatalogCount >= 44 && VlmReview.ModelCount >= 2 &&
+        return ModelSettings.CatalogCount >= 60 && VlmReview.ModelCount >= 2 &&
             await VlmReview.VerifyPreviewAsync(images[0]) && await Review.VerifyEncryptedAsync(model, key, images);
     }
 
@@ -173,7 +175,7 @@ public partial class MainWindow : Window
 
     private async void Train(object sender, RoutedEventArgs e) => await SubmitTrainingAsync();
 
-    internal Task TrainFromFormForSmokeAsync(int epochs)
+    internal async Task TrainFromFormForSmokeAsync(int epochs)
     {
         TrainingMode.SelectedValue = "builtin_scratch";
         DeviceInput.SelectedValue = "cpu";
@@ -185,10 +187,21 @@ public partial class MainWindow : Window
         if (Dataset.IsDirty || TrainingMode.SelectedValue as string != "builtin_scratch" ||
             ChannelInput.SelectedItem is not 3 || DeviceInput.SelectedValue as string != "cpu")
             throw new InvalidOperationException("학습 폼에서 첫 학습을 시작할 수 없습니다.");
-        return SubmitTrainingAsync();
+        var keys = AvailableActions().Where(item => item.Shortcut.Length > 0).Select(item => item.Shortcut).ToArray();
+        if (keys.Distinct().Count() != keys.Length) throw new InvalidOperationException("중복된 공통 단축키");
+        recipeOverrides["layer_debug_enabled"] = true;
+        recipeOverrides["layer_debug_patterns"] = "auto";
+        recipeOverrides["layer_debug_batches"] = 1;
+        var digest = workspace.DatasetDigest;
+        await SubmitTrainingAsync(checkOnly: true);
+        if (digest != workspace.DatasetDigest || !ProbeStatus.Text.Contains("첫 파라미터 갱신 완료"))
+            throw new InvalidOperationException("학습 전 점검이 완료되지 않았습니다. " + ProbeStatus.Text);
+        await SubmitTrainingAsync();
+        if (workspace.Training.Layers.Count == 0)
+            throw new InvalidOperationException("기본 분할 모델의 레이어 관찰 결과가 없습니다. " + workspace.Status);
     }
 
-    private async Task SubmitTrainingAsync()
+    private async Task SubmitTrainingAsync(bool checkOnly = false)
     {
         if (!int.TryParse(EpochsInput.Text, CultureInfo.InvariantCulture, out var epochs)
             || !int.TryParse(BatchInput.Text, CultureInfo.InvariantCulture, out var batch)
@@ -234,6 +247,11 @@ public partial class MainWindow : Window
             options.Remove("small_object_coverage");
         if (!TryAddTrainingCrop(options))
             return;
+        if (checkOnly)
+        {
+            await CheckTrainingAsync(model.Name, options);
+            return;
+        }
         await workspace.TrainModelAsync(model.Name, options);
     }
 

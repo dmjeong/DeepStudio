@@ -169,9 +169,16 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     resume = weights if str(cfg.training_mode).endswith("_resume") else None
     initial_weights = None if resume else weights
     augmentation = cfg.augmentation
-    best = train_builtin(model_id, data_root, num_classes=data.num_classes,
+    observation = {}
+    observed = RunRecord(run_id=run_id)
+    if cfg.layer_debug_enabled:
+        from core.layer_debug_session import LayerDebugSession
+        observation["observer"] = LayerDebugSession(
+            cfg, run_dir, observed, lambda row: context.emit("layer_debug", [row]))
+    best = train_builtin(model_id, data_root, num_classes=data.num_classes, **observation,
                          input_size=cfg.input_size, in_channels=cfg.in_channels,
                          epochs=cfg.epochs, batch_size=cfg.batch_size,
+                         **({"num_workers": 0} if getattr(context, "replay_plan", {}).get("action") == "loss" else {}),
                          learning_rate=cfg.learning_rate, weight_decay=cfg.weight_decay,
                          optimizer_name=cfg.optimizer, scheduler_name=cfg.scheduler,
                          warmup_epochs=cfg.warmup_epochs,
@@ -272,7 +279,7 @@ def _train_builtin_project(context, project, device, *, class_report=False):
                        best_metric_name=metric_name, checkpoint_path=named_checkpoint,
                        metrics_history=metrics_history, lr_history=lr_history, eval_results=best_eval,
                        config_snapshot={"engine": "builtin", "model_id": model_id,
-                                        "training": applied_training,
+                                        "training": applied_training, **observed.config_snapshot,
                                         "center_crop": crop, "best_selection": selection})
     project.runs.append(record)
     context.emit("training_finished", [metric, best_epoch, named_checkpoint])
@@ -573,6 +580,9 @@ def train(context, payload):
     context.emit("log_message", [f"실행 장치: {runtime['name']} | PyTorch {runtime['torch']} | CUDA {runtime['cuda_runtime'] or '없음'}"])
     if runtime.get("backward_checked"):
         context.emit("log_message", ["GPU 합성곱과 역전파 검사 통과"])
+    from studio_bridge.experiments import begin, finish
+    provenance, started = begin(context, payload, project, runtime)
+    context.replay_plan = payload.get("replay_plan", {})
     before = len(project.runs)
     config = {key: payload["project"][key] for key in ("task", "data", "model", "training")}
     builtin_record = _train_builtin_project(context, project, device, class_report=bool(payload.get("class_report")))
@@ -594,7 +604,11 @@ def train(context, payload):
             getattr(engine, "engine_name", None) == "efficientnet"):
         config.update(training=asdict(project.training), model=asdict(project.model), data=asdict(project.data))
     for record in project.runs[before:]:
+        provenance = finish(project, record, provenance, started, device)
+        if not provenance["stable"]:
+            context.emit("log_message", ["학습 중 원본·정답이 변경돼 동일 데이터 비교와 재실행을 차단합니다."])
         record.config_snapshot = {**config, **record.config_snapshot, "runtime": runtime,
+                                  "experiment": provenance,
                                   "requested_config": {key: payload["project"][key]
                                                        for key in ("task", "data", "model", "training")},
                                   "job_id": context.directory.name,
@@ -1052,7 +1066,17 @@ def training_advice(context, payload):
     return {"status": "completed", "output": advise(project, index)}
 
 
-OPERATIONS = {"training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+def training_probe(context, payload):
+    from studio_bridge.training_probe import training_probe as run
+    return run(context, payload)
+
+
+def experiment_evaluate(context, payload):
+    from studio_bridge.experiment_eval import evaluate
+    return evaluate(context, payload)
+
+
+OPERATIONS = {"experiment_evaluate": experiment_evaluate, "training_probe": training_probe, "training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
               "gen_studio_manage": gen_studio_manage, "project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
@@ -1092,7 +1116,7 @@ def run_job(request_path, monitor_parent=True):
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
-        if request["kind"] in {"train", "infer", "export", "annotation_assist"}:
+        if request["kind"] in {"experiment_evaluate", "train", "infer", "export", "annotation_assist", "training_probe"}:
             import torch
             torch.set_num_threads(threads)
         lock = (request_path.parent / "compute.lock" if parallel_cpu_job(request["kind"], request["payload"])

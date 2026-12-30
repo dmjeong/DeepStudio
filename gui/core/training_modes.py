@@ -123,7 +123,7 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
     if engine == "efficientnet" and task != "classify":
         raise ValueError("EfficientNet은 분류 태스크만 지원")
     patchcore = task == "anomaly" and anomaly_method == "patchcore" and engine != "dinomaly"
-    # These adapters run train_builtin, which does not install observation hooks.
+    # Native builtin training installs bounded hooks. Other engines have separate adapters.
     separate_adapter = model_id in BUILTIN_ADAPTER_IDS | UPSTREAM_ADAPTER_IDS | SAM2_ADAPTER_IDS
     return {
         "engine": engine,
@@ -140,9 +140,9 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
         "resume": mode.endswith("_resume") and (task != "anomaly" or engine == "dinomaly"),
         "input_channels": [3] if engine in {"sam2", "upstream"} else [1, 3],
         "augmentation": ["horizontal_flip", "rotation", "color_jitter"] if patchcore or engine == "dinomaly" or task in {"classify", "segment"} or (task == "detect" and engine == "upstream") else [],
-        "layer_debug": not patchcore and not separate_adapter and model_id not in DENSE_IDS,
-        "layer_debug_reason": "레이어 관찰은 현재 EfficientNet과 Custom CSP에서 지원합니다. 선택한 모델의 학습 경로에는 연결되어 있지 않습니다.",
-        "default_layer_patterns": "features.0,features.1.*,classifier.1" if engine == "efficientnet" else "backbone.stem,backbone.stage1,backbone.stage4",
+        "layer_debug": engine == "builtin" or (not patchcore and not separate_adapter and model_id not in DENSE_IDS),
+        "layer_debug_reason": "레이어 관찰은 기본 분류·분할, EfficientNet과 Custom CSP에서 지원합니다. 선택한 모델의 학습 경로에는 연결되어 있지 않습니다.",
+        "default_layer_patterns": "auto" if engine == "builtin" else "features.0,features.1.*,classifier.1" if engine == "efficientnet" else "backbone.stem,backbone.stage1,backbone.stage4",
     }
 
 

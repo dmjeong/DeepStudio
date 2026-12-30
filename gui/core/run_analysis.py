@@ -46,6 +46,8 @@ def run_settings(run):
 
     for section in ("training", "model", "data"):
         flatten(section, {**snapshot.get(section, {}), **saved.get(section, {})})
+    for section in ("experiment", "runtime"):
+        flatten(section, snapshot.get(section) or {})
     for key in ("effective", "applied"):
         flatten(key, saved.get(key, {}))
     for key in ("model_id", "engine"):

@@ -14,7 +14,7 @@ public partial class ReviewPage : UserControl
     private sealed record Region(int Index, string Name);
     private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
     private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
-                              double? Milliseconds, BitmapImage? Thumbnail);
+                              double? Milliseconds, BitmapImage? Thumbnail, string InputPath, string InputHash);
 
     private Workspace? workspace;
     private BitmapImage? originalImage, truthImage;
@@ -242,6 +242,21 @@ public partial class ReviewPage : UserControl
             await RunAsync(images);
         }
         catch (Exception error) { Note.Text = error.Message; }
+    }
+
+    internal async Task RecheckAsync()
+    {
+        try
+        {
+            if (Rows.SelectedItem is not Row row || !File.Exists(row.InputPath) || row.InputHash.Length != 64)
+                throw new InvalidOperationException("원본과 검사 기록이 있는 배치 결과에서 한 행을 선택하세요.");
+            await using var input = File.OpenRead(row.InputPath);
+            string hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input));
+            if (!hash.Equals(row.InputHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("검사 후 원본이 변경되었습니다. 새 이미지로 열어 주세요.");
+            if (ReferenceEquals(row, Rows.SelectedItem)) await RunAsync([row.InputPath]);
+        }
+        catch (Exception error) { MessageBox.Show(Window.GetWindow(this), error.Message, "현재 이미지 다시 추론"); }
     }
 
     internal async Task RunAsync(string[] images)
@@ -570,7 +585,7 @@ public partial class ReviewPage : UserControl
                 var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
-                            Decode(Text(row, "thumbnail_png")))).ToArray();
+                            Decode(Text(row, "thumbnail_png")), Text(row, "input_path"), Text(row, "input_sha256"))).ToArray();
                 count = page.GetProperty("filtered_total").GetInt32();
                 offset = pageOffset;
                 PrevPageButton.IsEnabled = offset > 0;

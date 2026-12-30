@@ -13,7 +13,7 @@ internal sealed record TrainingEpoch(int Epoch, double? TrainLoss, double? ValLo
 internal sealed record TrainingMetric(string Name, string Display);
 internal sealed record ValidationClass(string Name, string Metrics);
 internal sealed record TrainingLayer(string Name, string Input, string Output, string Minimum, string Maximum, string Mean,
-    string Finite, string Gradient, string GradientFinite);
+    string Finite, string Gradient, string GradientFinite, string Variance, string ZeroPercent, string Norm, string State);
 internal sealed record ConfusionRow(string Class, string Values);
 
 internal sealed class TrainingDashboardState : INotifyPropertyChanged
@@ -274,7 +274,18 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
             return new TrainingLayer(pair.Name, Text(At(record, "input_shapes")), Text(At(output, "shape")),
                 Format("", Number(At(output, "min"))), Format("", Number(At(output, "max"))),
                 Format("", Number(At(output, "mean"))), Text(At(output, "finite")),
-                Format("", Number(At(gradient, "mean"))), Text(At(gradient, "finite")));
+                Format("", Number(At(gradient, "mean"))), Text(At(gradient, "finite")),
+                Format("", Number(At(output, "variance"))),
+                Number(At(output, "zero_fraction")) is double zeros ? zeros.ToString("P1") : "—",
+                Format("", Number(At(gradient, "norm"))),
+                Text(At(record, "parameter_state")) switch
+                {
+                    "frozen" => "동결",
+                    "parameterless" => "파라미터 없음",
+                    "trainable" when gradient.ValueKind != JsonValueKind.Object => "기울기 미관측",
+                    "trainable" => "학습",
+                    _ => "—"
+                });
         }).ToArray();
         Changed(nameof(LayerTitle), nameof(Layers));
     }

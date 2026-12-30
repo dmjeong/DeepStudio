@@ -93,7 +93,7 @@ public partial class ModelAnalysisPage : UserControl
                 UpdateAvailability();
                 Note.Text = "작업이 끝나면 기록을 다시 불러옵니다.";
             }
-            else if (IsVisible) _ = ActivateAsync();
+            else if (IsVisible && !experimentBusy) _ = ActivateAsync();
         };
         Reset();
     }
@@ -104,6 +104,8 @@ public partial class ModelAnalysisPage : UserControl
         trackingRequest?.Cancel();
         project = "";
         history = [];
+        OlderRuns.Visibility = Visibility.Collapsed;
+        ExperimentStatus.Text = "";
         loadingHistory = false;
         selected.Clear();
         labels.Clear();
@@ -127,8 +129,11 @@ public partial class ModelAnalysisPage : UserControl
 
     private void UpdateAvailability()
     {
-        bool ready = workspace?.CanEdit == true && project.Length > 0;
-        Refresh.IsEnabled = workspace?.CanEdit == true;
+        bool ready = workspace?.CanEdit == true && project.Length > 0 && !experimentBusy;
+        ReplayTools.IsEnabled = EvaluateTools.IsEnabled = ready && !loadingHistory && comparison.HasValue;
+        OlderRuns.IsEnabled = ready && !loadingHistory;
+        ExperimentCancel.Visibility = experimentBusy ? Visibility.Visible : Visibility.Collapsed;
+        Refresh.IsEnabled = workspace?.CanEdit == true && !experimentBusy;
         Tracking.IsEnabled = ready && trackingRequest is null;
         EpochCsv.IsEnabled = ready && !savingHistory && history.Length > 0;
         SelectionTools.IsEnabled = RunList.IsEnabled = ready && !loadingHistory;
@@ -163,9 +168,13 @@ public partial class ModelAnalysisPage : UserControl
 
     private async void Reload(object sender, RoutedEventArgs e) => await ActivateAsync();
 
-    internal async Task ActivateAsync()
+    private async void ReadMore(object sender, RoutedEventArgs e) => await LoadHistoryAsync(true);
+
+    internal Task ActivateAsync() => LoadHistoryAsync(false);
+
+    private async Task LoadHistoryAsync(bool append)
     {
-        if (workspace is null) return;
+        if (workspace is null || experimentBusy) return;
         if (project != workspace.ProjectPath) Reset();
         project = workspace.ProjectPath;
         UpdateAvailability();
@@ -183,13 +192,15 @@ public partial class ModelAnalysisPage : UserControl
         UpdateAvailability();
         try
         {
-            var result = await workspace.RequestAsync("training_history", new { project_path = project, overview = true });
+            var result = await workspace.RequestAsync("training_history", new { project_path = project, overview = true, offset = append ? history.Length : 0 });
             if (stamp != generation) return;
             issues = Issues(result);
-            labels = Map(result, "metric_labels");
-            directions = Map(result, "directions");
+            if (!append) { labels.Clear(); directions.Clear(); }
+            foreach (var pair in Map(result, "metric_labels")) labels[pair.Key] = pair.Value;
+            foreach (var pair in Map(result, "directions")) directions[pair.Key] = pair.Value;
             preferred = Text(result, "primary_metric");
-            history = result.GetProperty("runs").EnumerateArray().Select(Parse).ToArray();
+            var page = result.GetProperty("runs").EnumerateArray().Select(Parse).ToArray();
+            history = append ? history.Concat(page).DistinctBy(r => r.Key).ToArray() : page;
             selected.Clear();
             foreach (var key in previous)
                 if (history.FirstOrDefault(row => row.Key == key) is { } match) selected.Add(match);
@@ -201,6 +212,7 @@ public partial class ModelAnalysisPage : UserControl
                 if (selected.Count == 0) selected.AddRange(history.Take(1));
             }
             int total = result.GetProperty("total").GetInt32();
+            OlderRuns.Visibility = total > history.Length ? Visibility.Visible : Visibility.Collapsed;
             RunCount.Text = $"{history.Select(r => r.Model).Distinct().Count()}개 모델  ·  " +
                 (total > history.Length ? $"전체 {total:N0}회 중 최근 {history.Length}회" : $"학습 {history.Length}회");
             loadingHistory = false;
@@ -398,6 +410,8 @@ public partial class ModelAnalysisPage : UserControl
         MetricColumn.Header = (ScoreMetric.SelectedItem as Metric)?.Title ?? "미기록";
         DeltaColumn.Header = $"{(char)('A' + Baseline)} 대비";
         foreach (var column in Scoreboard.Columns) column.SortDirection = null;
+        Scoreboard.CanUserSortColumns = selected.All(r => r.Split.Length > 0) &&
+            selected.Select(r => r.Split).Distinct().Count() == 1 && selected.Select(r => r.Scope).Distinct().Count() == 1;
         Scoreboard.ItemsSource = BoardRows().ToArray();
         ScopeNotice.Text = selected.Count == 1 ? selected[0].Scope :
             selected.Select(r => r.Scope).Distinct().Count() > 1 || selected.Where(r => r.Split.Length > 0).Select(r => r.Split).Distinct().Count() > 1

@@ -88,7 +88,7 @@ def _optimizer_step(optimizer, loss, scaler):
 
 
 def _classification_epoch(model, loader, criterion, optimizer=None, device="cpu", metrics_out=None,
-                          should_stop=None, progress=None, scaler=None, distiller=None):
+                          should_stop=None, progress=None, scaler=None, distiller=None, observer=None, observation_epoch=1):
     training = optimizer is not None
     model.train(training)
     total_loss = 0.0
@@ -106,6 +106,8 @@ def _classification_epoch(model, loader, criterion, optimizer=None, device="cpu"
             labels = labels.to(device, non_blocking=non_blocking)
             if training:
                 optimizer.zero_grad(set_to_none=True)
+                if observer is not None:
+                    observer.begin(model, scaler.get_scale() if scaler is not None else 1.)
             with (torch.autocast(device_type, dtype=torch.float16) if scaler is not None else nullcontext()):
                 logits = model(images)
                 loss = criterion(logits, labels)
@@ -113,6 +115,8 @@ def _classification_epoch(model, loader, criterion, optimizer=None, device="cpu"
                     loss = distiller(images, logits, loss)
             if training:
                 _optimizer_step(optimizer, loss, scaler)
+                if observer is not None:
+                    observer.capture(observation_epoch, index + 1)
             total_loss += float(loss.detach()) * labels.shape[0]
             correct += int(logits.argmax(dim=1).eq(labels).sum())
             if metrics_out is not None:
@@ -144,7 +148,7 @@ def _classification_epoch(model, loader, criterion, optimizer=None, device="cpu"
 
 def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", metrics_out=None,
                         pixel_counts_out=None, class_report_out=None, should_stop=None, progress=None,
-                        distiller=None, scaler=None):
+                        distiller=None, scaler=None, observer=None, observation_epoch=1):
     training = optimizer is not None
     model.train(training)
     if training:
@@ -170,6 +174,8 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
             masks = masks.to(device, dtype=torch.long, non_blocking=non_blocking)
             if training:
                 optimizer.zero_grad(set_to_none=True)
+                if observer is not None:
+                    observer.begin(model, scaler.get_scale() if scaler is not None else 1.)
             with (torch.autocast(device_type, dtype=torch.float16) if scaler is not None else nullcontext()):
                 if training and hasattr(model, "compute_training_loss"):
                     logits, loss = model.compute_training_loss(images, masks, criterion)
@@ -189,6 +195,8 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
                     loss = distiller(images, logits, masks, loss)
             if training:
                 _optimizer_step(optimizer, loss, scaler)
+                if observer is not None:
+                    observer.capture(observation_epoch, index + 1)
             total_loss += float(loss.detach()) * images.shape[0]
             samples += images.shape[0]
             predicted = logits.argmax(dim=1)
@@ -274,6 +282,9 @@ def save_builtin_checkpoint(path: str | Path, model: nn.Module, *, model_id: str
     if scaler is not None:
         state["scaler_state_dict"] = scaler.state_dict()
     state["training_config"] = dict(training_config or {})
+    if optimizer is not None:
+        from train.experiment_state import save_rng
+        state["rng"] = save_rng(next(model.parameters()).device)
     state["metrics_history"] = list(metrics_history or [])
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -347,7 +358,7 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                   center_crop: dict | None = None, teacher_checkpoint=None,
                   distillation_alpha=.3, distillation_temperature=2.,
                   original_size_training: bool = False, use_amp: bool = False,
-                  mask2former_num_queries: int | None = None) -> Path:
+                  mask2former_num_queries: int | None = None, observer=None) -> Path:
     spec = get_builtin_spec(model_id)
     gui_path = str(Path(__file__).resolve().parents[2] / "gui")
     if gui_path not in sys.path:
@@ -529,6 +540,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         else:
             model.load_state_dict(source, strict=True)
         model.weight_provenance = {"source": "local_checkpoint", "file": Path(initial_weights).name}
+    if class_report and resume_checkpoint is None:
+        from train.experiment_state import initial_state_hash
+        initial_hash = initial_state_hash(model)
     model = model.to(target)
     log(f"가중치 로드 완료: {model_id} / {model.weight_provenance}")
     head_prefixes = HEAD_PREFIXES[model_id]
@@ -629,6 +643,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         "original_size_region": list(original_size_region) if original_size_region else None,
         **loss_details,
     }
+    if class_report and resume_checkpoint is None:
+        training_config["initial_state_sha256"] = initial_hash
     if model_id == "mask2former_swin_small":
         training_config["mask2former_num_queries"] = mask2former_num_queries
     if spec.task == "segment":
@@ -710,6 +726,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
     epochs_without_improvement = max(0, start_epoch - best_epoch) if best_epoch else 0
     collapse_details, reported_epochs = {}, set()
     collapse_warned = False
+    if resume_checkpoint is not None and "rng" in resume_checkpoint:
+        from train.experiment_state import restore_rng
+        restore_rng(resume_checkpoint["rng"], target)
     for epoch in range(start_epoch, epochs):
         if should_stop():
             break
@@ -718,9 +737,11 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         report = None
         # 데스크톱 요청만: 배치마다 중지 요청 확인 + 에폭 안의 진행 기록. 웹 요청은 기본 호출 모양 그대로
         def watch(label, loader):
-            return ({"should_stop": should_stop,
+            observation = ({"observer": observer, "observation_epoch": epoch + 1}
+                           if observer is not None and label == "학습" else {})
+            return {**observation, **({"should_stop": should_stop,
                      "progress": _BatchProgress(log, f"에폭 {epoch + 1} {label}", len(loader), target)}
-                    if class_report else {})
+                    if class_report else {})}
         distillation = {"distiller": distiller} if distiller is not None else {}
         try:
             if spec.task == "classify":
@@ -746,6 +767,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         except _Stopped:
             log(f"중지 요청: 에폭 {epoch + 1} 도중에 멈춥니다 (이 에폭은 저장하지 않음, 이전 best는 그대로).")
             break
+        finally:
+            if observer is not None:
+                observer.close()
         selected_value = policy.value(validation_metrics)
         if not all(torch.isfinite(torch.tensor(value)) for value in (train_loss, train_metric, val_loss, val_metric)):
             raise ValueError("training produced a non-finite metric")

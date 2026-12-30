@@ -179,6 +179,10 @@ class ProjectTracking:
                         self._metrics(run_id, _metric_points(json.loads(line)))
                         offset = stream.tell()
             batch_tags = [RunTag("studio.offset", str(offset)), RunTag("studio.status", meta["status"])]
+            experiment = meta.get("experiment") or {}
+            for key in ("dataset_key", "seed", "group", "action"):
+                if experiment.get(key) is not None:
+                    batch_tags.append(RunTag("studio." + key, str(experiment[key])))
             if meta.get("ended_at"):
                 result_file = directory / "results.json"
                 records = [RunRecord(**r) for r in read_json(result_file)] if result_file.is_file() else []

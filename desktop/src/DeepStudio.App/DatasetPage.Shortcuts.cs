@@ -93,6 +93,9 @@ public partial class DatasetPage
             var keys = JsonSerializer.Deserialize<Dictionary<string, ShortcutChord?>>(JsonSerializer.Serialize(defaults));
             if (keys is null || ShortcutError(keys) is not null || keys.Any(pair => pair.Value != defaults[pair.Key]))
                 throw new InvalidOperationException("라벨링 기본 단축키를 저장하거나 읽을 수 없습니다.");
+            QtProfile(keys);
+            if (keys["review_next"] != new ShortcutChord(Key.Enter, ModifierKeys.Control) || ShortcutError(keys) is not null)
+                throw new InvalidOperationException("Qt 검수 단축키 충돌");
             keys["save"] = keys["undo"];
             if (ShortcutError(keys) is null)
                 throw new InvalidOperationException("중복 단축키를 막지 못했습니다.");
@@ -103,6 +106,14 @@ public partial class DatasetPage
             if (ShortcutError(keys) is not null)
                 throw new InvalidOperationException("단축키를 비울 수 없습니다.");
         }
+    }
+
+    internal void EditBindings() => EditCanvasShortcuts(this, new RoutedEventArgs());
+
+    private static void QtProfile(Dictionary<string, ShortcutChord?> draft)
+    {
+        draft["review_next"] = new ShortcutChord(Key.Enter, ModifierKeys.Control);
+        draft["save_next"] = new ShortcutChord(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift);
     }
 
     private void EditCanvasShortcuts(object sender, RoutedEventArgs e)
@@ -126,6 +137,8 @@ public partial class DatasetPage
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 0, 0) };
         var defaults = new Button { Content = "기본값", Margin = new(0, 0, 6, 0) };
         var save = new Button { Content = "저장", Margin = new(0, 0, 6, 0) };
+        var qt = new Button { Content = "Qt 호환", ToolTip = "Ctrl+Enter 검수 완료 · Ctrl+Shift+Enter 저장 후 다음", Margin = new(0,0,6,0) };
+        buttons.Children.Add(qt);
         buttons.Children.Add(defaults);
         buttons.Children.Add(save);
         buttons.Children.Add(new Button { Content = "취소", IsCancel = true });
@@ -163,6 +176,13 @@ public partial class DatasetPage
             rows.Children.Add(row);
         }
         panel.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        qt.Click += (_, _) =>
+        {
+            QtProfile(draft);
+            foreach (var id in new[] { "save_next", "review_next" })
+                fields[id].Text = draft[id]?.Label ?? "";
+            warning.Text = ShortcutError(draft) ?? "Ctrl+Enter 검수 완료 · Ctrl+Shift+Enter 저장 후 다음";
+        };
         defaults.Click += (_, _) =>
         {
             foreach (var spec in specs)

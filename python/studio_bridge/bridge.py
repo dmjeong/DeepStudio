@@ -357,7 +357,7 @@ class StudioBridge:
 
         project = self._load_project(data.get("project_path"))
         if data.get("overview") is True and "selected" not in data:
-            return history_overview(project)
+            return history_overview(project, _number(data.get("offset", 0), "이력 위치", 0))
         return history_analysis(project, data["selected"]) if "selected" in data else history(project)
 
     def training_history_csv(self, data):
@@ -448,13 +448,24 @@ class StudioBridge:
         expected_digest = payload.pop("project_digest", None)
         if kind == "project_copy" and (not path or not expected_digest):
             raise ValueError("복사할 원본 프로젝트와 저장 버전이 필요합니다.")
-        if path or submitted or kind in {"train", "annotation_assist"}:
+        if path or submitted or kind in {"train", "annotation_assist", "training_probe"}:
             project = self._load_project(path or submitted.get("filepath"), expected_digest)
             if kind == "train":
                 from .training import apply_training_options
 
-                apply_training_options(project, _object(payload.pop("options", {})))
+                payload.pop("replay_plan", None)
+                if "replay" in payload:
+                    from .experiments import prepare_replay
+                    if "options" in payload:
+                        raise ValueError("실험 복제에서 임의 설정 변경은 지원하지 않습니다.")
+                    plan = prepare_replay(project, payload.pop("replay"))
+                    payload.update(replay_plan=plan, threads=plan["threads"])
+                else:
+                    apply_training_options(project, _object(payload.pop("options", {})))
                 payload.update(persist_project=False, class_report=True, bridge_merge=True, prepare_weights=True)
+            if kind == "training_probe":
+                from .training import apply_training_options
+                apply_training_options(project, _object(payload.pop("options", {})))
             if kind == "annotation_assist":
                 payload["prepare_weights"] = True
             if kind == "infer" and project.task == "segment":
@@ -591,7 +602,8 @@ class StudioBridge:
             original.data.class_names = trained.data.class_names
             original.data.num_classes = trained.data.num_classes
             submitted = restore_project(request["project"])
-            original.model, original.training = submitted.model, submitted.training
+            if not request.get("replay_plan"):
+                original.model, original.training = submitted.model, submitted.training
             ProjectManager.save(original, target)
             view["project_digest"] = original._saved_digest
         except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:

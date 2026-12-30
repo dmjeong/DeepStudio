@@ -74,11 +74,14 @@ def _direction(name):
     return "max"
 
 
-def history_overview(project):
+def history_overview(project, offset=0):
     """List recent runs without copying entire epoch series, logs or training snapshots."""
     tracks, _, issues = analysis_history(project)
+    if type(offset) is not int or offset < 0:
+        raise ValueError("이력 시작 위치 오류")
+    stop = max(0, len(tracks) - offset)
     rows, labels = [], {}
-    for run in reversed(tracks[-HISTORY_LIMIT:]):
+    for run in reversed(tracks[max(0, stop - HISTORY_LIMIT):stop]):
         metrics = best_epoch_metrics(run, project.task)
         labels.update({key: metric_label(key, project.task) for key in metrics})
         best = metrics.get(run.best_metric_name)
@@ -95,11 +98,11 @@ def history_overview(project):
             "seconds": _seconds(run), "scope": evaluation_scope(run, project.task),
             # No split fingerprint in legacy runs. A folder name or project digest
             # does not establish that the same images and labels were evaluated.
-            "dataset_key": None,
+            "dataset_key": (run.config_snapshot.get("experiment") or {}).get("validation_key"),
         })
     return {"runs": rows, "metric_labels": labels, "directions": {key: _direction(key) for key in labels},
             "primary_metric": TASK_METRIC_NAMES.get(project.task, {}).get("primary", ""),
-            "total": len(tracks), "issues": issues}
+            "offset": offset, "total": len(tracks), "issues": issues}
 
 
 def history_analysis(project, selected):
@@ -131,7 +134,7 @@ def history_analysis(project, selected):
             messages = f"로그를 읽을 수 없습니다. {exc}"
         labels.update({metric: metric_label(metric, project.task) for metric in series})
         comparison.append({"run_id": run.run_id, "job_id": _key(run)[0],
-                           "config_snapshot": run.config_snapshot, **_run_files(run, archives),
+                           "config_snapshot": run.config_snapshot, "checkpoint_path": run.checkpoint_path, **_run_files(run, archives),
                            "summary": history_summary(run, series), "scope": evaluation_scope(run, project.task),
                            "series": {metric: sorted(points.items()) for metric, points in series.items()},
                            "best_epoch": run.best_epoch, "messages": messages})

@@ -153,12 +153,18 @@ def review(root, project, data):
         page["segment_classes"] = list(segment.get("class_names") or [])[1:]
         page["segment_rules"] = {"per_class": {}, **rules_of(segment, options.get("segment_rules"))}
     manifest = root.parent / "input_manifest.json"
+    inputs = []
     if manifest.is_file():
-        page["result_model"] = read_json(manifest).get("weights", "")
+        source = read_json(manifest)
+        page["result_model"] = source.get("weights", "")
+        inputs = source.get("images") or []
     columns = ("index", "filename", "source_class", "task", "summary", "decision", "display_score", "inference_sec", "elapsed_sec", "error")
     rows = []
     for record in page["results"]:
         row = {key: record.get(key) for key in columns}
+        index = row["index"]
+        if type(index) is int and 0 <= index < len(inputs) and isinstance(inputs[index], dict):
+            row.update(input_path=inputs[index].get("path"), input_sha256=inputs[index].get("sha256"))
         if row["task"] == "segment":
             evaluation = (record.get("details") or {}).get("segmentation_evaluation") or {}
             row["source_class"] = ", ".join(mask_classes(evaluation))

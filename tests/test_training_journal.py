@@ -64,7 +64,10 @@ def test_run_job_reopen_and_export_after_job_cleanup(tmp_path):
         assert not issues and len(runs) == 1
         run = runs[0]
         folder = folders["complete-1", run.run_id]
-        assert {"run.json", "events.jsonl", "results.json"} == {f.name for f in folder.iterdir()}
+        assert {"run.json", "events.jsonl", "results.json", "inputs.json"} == {f.name for f in folder.iterdir()}
+        from studio_bridge.experiments import fingerprint
+        version = fingerprint(json.loads((folder / "inputs.json").read_text(encoding="utf-8")))
+        assert version == run.config_snapshot["experiment"]["dataset_key"] == observed.data.tags["studio.dataset_key"]
         assert recent_messages(folder)
         assert run.metrics_history["epoch"] == [1, 2] and run.best_epoch in (1, 2)
         curves = recorded_series(run, folder)

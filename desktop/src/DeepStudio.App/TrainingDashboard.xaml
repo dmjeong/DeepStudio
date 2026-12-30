@@ -232,6 +232,10 @@
                                 <DataGridTextColumn Header="레이어" Binding="{Binding Name}" Width="165" ElementStyle="{StaticResource ReportText}"/>
                                 <DataGridTextColumn Header="입력 형태" Binding="{Binding Input}" MinWidth="110"/>
                                 <DataGridTextColumn Header="출력 형태" Binding="{Binding Output}" MinWidth="110"/>
+                                <DataGridTextColumn Header="상태" Binding="{Binding State}" MinWidth="88"/>
+                                <DataGridTextColumn Header="분산" Binding="{Binding Variance}" MinWidth="85"/>
+                                <DataGridTextColumn Header="0 비율" Binding="{Binding ZeroPercent}" MinWidth="85"/>
+                                <DataGridTextColumn Header="기울기 L2" Binding="{Binding Norm}" MinWidth="96"/>
                                 <DataGridTextColumn Header="최솟값" Binding="{Binding Minimum}" MinWidth="82"/>
                                 <DataGridTextColumn Header="최댓값" Binding="{Binding Maximum}" MinWidth="82"/>
                                 <DataGridTextColumn Header="평균" Binding="{Binding Mean}" MinWidth="82"/>
