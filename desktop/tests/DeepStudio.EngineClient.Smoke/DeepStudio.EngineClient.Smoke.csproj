@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/DeepStudio.App/EngineEnvironment.cs" Link="EngineEnvironment.cs" />
+    <Compile Include="../../src/DeepStudio.App/SelectionPreviewCache.cs" Link="SelectionPreviewCache.cs" />
     <ProjectReference Include="../../src/DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
   </ItemGroup>
 </Project>

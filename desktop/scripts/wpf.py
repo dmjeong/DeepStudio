@@ -145,6 +145,9 @@ def smoke(args):
         command = [str(exe), "--smoke-test"]
         if args.action == "smoke-e2e":
             make_fixture(root / "fixture")
+            if env.get("DEEPSTUDIO_SMOKE_SCREENSHOTS"):
+                from review_fixture import write_review_fixture
+                write_review_fixture(root / "review-probe", ROOT)
             command = [str(exe), "--smoke-test-e2e", str(root)]
         try:
             subprocess.run(command, cwd=DESKTOP, env=env, check=True, timeout=240)

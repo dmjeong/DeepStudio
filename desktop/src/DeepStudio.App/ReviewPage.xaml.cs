@@ -16,11 +16,12 @@ public partial class ReviewPage : UserControl
     // WPF uses rows as selection keys. Toggling a checkbox must not change
     // equality or hashing, and a new page must never equal the old selection.
     private sealed class Row(int index, string file, string source, string decision, double? score,
-                            double? milliseconds, BitmapImage? thumbnail)
+                            double? milliseconds, BitmapImage? thumbnail, string findingSummary)
         : System.ComponentModel.INotifyPropertyChanged
     {
         public int Index { get; } = index;
         public string File { get; } = file;
+        public string FindingSummary { get; } = findingSummary;
         public string Source { get; } = source;
         public string Decision { get; } = decision;
         public double? Score { get; } = score;
@@ -40,7 +41,7 @@ public partial class ReviewPage : UserControl
     }
 
     private Workspace? workspace;
-    private BitmapImage? originalImage, truthImage;
+    private BitmapSource? originalImage, truthImage;
     private string attachedProject = "", modelPath = "", keyPath = "", cropPath = "", runId = "";
     private CenterCropManifest? authoredCrop;
     private bool archived, populating, openedFromHistory;
@@ -129,6 +130,7 @@ public partial class ReviewPage : UserControl
     {
         workspace = value;
         _ = new WorkspacePane("inference-model", ModelToggle, ModelPanel, ModelGrip, 242, 400, persistLayout);
+        _ = new WorkspacePane("inference-findings", FindingsToggle, FindingsPanel, FindingsGrip, 175, 380, persistLayout);
         _ = new WorkspacePane("inference-input", InputToggle, InputPanel, InputGrip, 168, 360, persistLayout);
     }
 
@@ -175,6 +177,8 @@ public partial class ReviewPage : UserControl
     private void ClearPage()
     {
         pageRevision++;
+        reviewFrames.Clear();
+        previousResultPosition = -1;
         offset = count = 0;
         PrevPageButton.IsEnabled = NextPageButton.IsEnabled = false;
         ArchiveButton.IsEnabled = runId.Length > 0 && !archived;
@@ -200,6 +204,7 @@ public partial class ReviewPage : UserControl
         CamControls.Visibility = Visibility.Collapsed;
         imageRevision++;
         ClearComparison();
+        ClearFindings();
         originalImage = truthImage = null;
         RefreshSource();
         Result.Source = null;
@@ -482,6 +487,16 @@ public partial class ReviewPage : UserControl
         if (!ShowingInputs || InputPreview.Source is null || !RunAll.IsEnabled ||
             CurrentInput != 0 || inputs.Length != images.Length || runId.Length > 0)
             throw new InvalidDataException($"추론 전 원본 목록을 확인하세요. {PreviewNote.Text}");
+        if (images.Length < 2) return;
+        var first = InputPreview.Source;
+        InputList.SelectedIndex = 1;
+        await PreviewInputAsync();
+        if (InputPreview.Source is null || ReferenceEquals(first, InputPreview.Source))
+            throw new InvalidDataException("원본 목록 두 번째 파일의 미리보기가 다릅니다.");
+        InputList.SelectedIndex = 0;
+        await PreviewInputAsync();
+        if (!ReferenceEquals(first, InputPreview.Source))
+            throw new InvalidDataException("원본 목록의 이전 미리보기를 재사용하지 못했습니다.");
     }
 
     internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
@@ -680,6 +695,8 @@ public partial class ReviewPage : UserControl
         populating = true;
         try
         {
+            reviewFrames.Clear();
+            previousResultPosition = -1;
             ClearImage();
             Rows.SelectedIndex = TileImages.SelectedIndex = -1;
             Rows.ItemsSource = TileImages.ItemsSource = null;
@@ -726,7 +743,8 @@ public partial class ReviewPage : UserControl
                 var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
-                            Decode(row, "thumbnail_png"))).ToArray();
+                            Decode(row, "thumbnail_png"), Text(row, "finding_summary"))).ToArray();
+                FindingsColumn.Visibility = rows.Any(row => row.FindingSummary.Length > 0) ? Visibility.Visible : Visibility.Collapsed;
                 foreach (var row in rows) row.Marked = marked.Contains(row.Index);
                 count = page.GetProperty("filtered_total").GetInt32();
                 offset = pageOffset;
@@ -775,12 +793,12 @@ public partial class ReviewPage : UserControl
             await LoadImageAsync(region.Index);
     }
 
-    private object ImageQuery(Row row, int regionId, int[]? detailBox = null, int size = 1200) => new
+    private object ImageQuery(Row row, int regionId, int[]? detailBox = null, int size = 1200, bool fast = true) => new
     {
         project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
         cam_opacity = CamOpacity.Value / 100, cam_low = CamLow.Value / 100, cam_high = CamHigh.Value / 100,
         region_id = regionId >= 0 ? regionId : (int?)null, raw_mask = regionId == RawMask,
-        segment_rules = overrides, detail_box = detailBox, size,
+        segment_rules = overrides, detail_box = detailBox, size, fast_preview = fast && detailBox is null,
     };
 
     private async Task LoadImageAsync(int regionId = DefaultView, bool displayOnly = false)
@@ -792,50 +810,42 @@ public partial class ReviewPage : UserControl
             return;
         try
         {
-            var image = await workspace.RequestAsync("inference_image", ImageQuery(row, regionId));
-            if (revision != imageRevision)
-                return;
-            if (!ReferenceEquals(row, Rows.SelectedItem) || image.GetProperty("index").GetInt32() != row.Index)
-                return;
+            bool Current() => revision == imageRevision && ReferenceEquals(row, Rows.SelectedItem);
+            var frame = await GetFrameAsync(row, regionId, Current);
+            if (frame is null || !Current()) return;
             if (displayOnly)
             {
-                Result.Source = Decode(image, "result_png");
-                SetComparison(row, regionId, image);
+                Result.Source = frame.Result;
+                SetComparison(row, regionId, frame);
                 return;
             }
-            bool hasCam = image.TryGetProperty("cam_available", out var available) && available.ValueKind == JsonValueKind.True;
-            CamControls.Visibility = hasCam && Cam.IsChecked == true && regionId == DefaultView
+            CamControls.Visibility = frame.HasCam && Cam.IsChecked == true && regionId == DefaultView
                 ? Visibility.Visible : Visibility.Collapsed;
-            originalImage = Decode(image, "original_png");
-            truthImage = Decode(image, "ground_truth_png");
+            originalImage = frame.Original;
+            truthImage = frame.Truth;
             RefreshSource();
-            Result.Source = Decode(image, "result_png");
-            SetComparison(row, regionId, image);
-            bool filtered = image.GetProperty("filtered").GetBoolean();
+            Result.Source = frame.Result;
+            SetComparison(row, regionId, frame);
+            ShowFindings(row, frame.Findings);
             if (regionId == DefaultView)
             {
                 populating = true;
                 try
                 {
-                    var regions = image.GetProperty("regions").EnumerateArray()
-                        .Select((item, index) => new Region(index, $"{Text(item, "name")} · {item.GetProperty("area_px").GetInt32():N0} px")).ToArray();
                     Regions.DisplayMemberPath = "Name";
                     var views = new List<Region>();
-                    if (filtered)
-                        views.Add(new Region(JudgedView, $"판정 기준 통과 · {image.GetProperty("defects").GetArrayLength()}개"));
-                    views.Add(new Region(RawMask, filtered ? "전체 분할 결과 · 기준 적용 전" : "전체 분할 결과"));
-                    Regions.ItemsSource = views.Concat(regions).ToArray();
+                    if (frame.Filtered)
+                        views.Add(new Region(JudgedView, $"판정 기준 통과 · {frame.Defects}개"));
+                    views.Add(new Region(RawMask, frame.Filtered ? "전체 분할 결과 · 기준 적용 전" : "전체 분할 결과"));
+                    Regions.ItemsSource = views.Concat(frame.Regions).ToArray();
                     Regions.SelectedIndex = 0;
-                    Regions.Visibility = filtered || regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    Regions.Visibility = frame.Filtered || frame.Regions.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 }
                 finally { populating = false; }
+                _ = PrefetchResultAsync(revision, Rows.SelectedIndex);
             }
-            var evaluation = image.GetProperty("evaluation");
-            Metrics.Text = evaluation.ValueKind == JsonValueKind.Object && evaluation.TryGetProperty("per_class", out var classes)
-                ? (filtered ? "기준 적용 전 픽셀 IoU  ·  " : "") +
-                  string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
-                : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
-            if (Cam.IsChecked == true && !hasCam && string.IsNullOrEmpty(Metrics.Text))
+            Metrics.Text = frame.Metrics;
+            if (Cam.IsChecked == true && !frame.HasCam && string.IsNullOrEmpty(Metrics.Text))
                 Metrics.Text = "저장된 반응 지도가 없습니다. 지원 모델에서 Grad-CAM 또는 Heatmap을 켜고 다시 추론하세요.";
         }
         catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
@@ -874,12 +884,23 @@ public partial class ReviewPage : UserControl
         TruthToggle.IsChecked = true;
         RefreshSource();
         var first = Original.Source;
+        var firstResult = Result.Source;
         populating = true;
         try { Rows.SelectedIndex = 1; }
         finally { populating = false; }
         await LoadImageAsync();
         if (truthImage is null || Original.Source != truthImage || first == Original.Source || manualZoom != 0)
             throw new InvalidDataException("다른 행을 선택한 뒤 정답 보기가 유지되지 않았습니다.");
+        var second = Original.Source;
+        var secondResult = Result.Source;
+        // Real selection events, with no await between rows. A warm pair must
+        // appear synchronously, including the ground-truth side of the view.
+        Rows.SelectedIndex = 0;
+        if (Original.Source != first || Result.Source != firstResult)
+            throw new InvalidDataException("캐시된 첫 번째 정답과 결과가 맞지 않습니다.");
+        Rows.SelectedIndex = 1;
+        if (Original.Source != second || Result.Source != secondResult)
+            throw new InvalidDataException("캐시된 두 번째 정답과 결과가 맞지 않습니다.");
         Search.Text = "missing-annotation-9bb7";
         await LoadPageAsync();
         if (VisibleResults != 0 || TileImages.Items.Count != 0 || Original.Source is not null ||

@@ -72,12 +72,12 @@ public partial class ReviewPage
         sourceWidth = sourceHeight = 0;
     }
 
-    private void SetComparison(Row row, int regionId, JsonElement reply)
+    private void SetComparison(Row row, int regionId, ReviewFrame frame)
     {
         ClearDetail();
         if (originalImage is null || Result.Source is null) return;
-        sourceWidth = (int?)Number(reply, "source_width") ?? originalImage.PixelWidth;
-        sourceHeight = (int?)Number(reply, "source_height") ?? originalImage.PixelHeight;
+        sourceWidth = frame.Width;
+        sourceHeight = frame.Height;
         if (!ReferenceEquals(zoomRow, row))
         {
             manualZoom = 0;
@@ -121,6 +121,7 @@ public partial class ReviewPage
         var full = new Int32Rect(0, 0, sourceWidth, sourceHeight);
         Place(Original, full);
         Place(Result, full);
+        DrawFinding();
         if (displayed is not null)
         {
             Place(SourceDetail, displayed.Box);

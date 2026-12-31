@@ -419,7 +419,8 @@ class StudioBridge:
                             size=data.get("size", 1200), detail_box=data.get("detail_box"),
                             cam_opacity=data.get("cam_opacity", .5), cam_low=data.get("cam_low", 0),
                             cam_high=data.get("cam_high", 1),
-                            segment_rules=data.get("segment_rules"), raw_mask=bool(data.get("raw_mask")))
+                            segment_rules=data.get("segment_rules"), raw_mask=bool(data.get("raw_mask")),
+                            fast_preview=data.get("fast_preview") is True)
 
     def inference_compare(self, data):
         from .inference_compare import compare_archived

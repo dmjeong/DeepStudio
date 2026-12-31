@@ -18,7 +18,9 @@ public partial class ReviewPage
     private InputFile[] inputs = [];
     private int[] resultToInput = [];
     private int previewRevision;
-    private readonly SemaphoreSlim previewSlot = new(1);
+    private sealed record InputKey(string Path, long Bytes, DateTime Modified);
+    private readonly SelectionPreviewCache<InputKey, ImageThumbnail> inputFrames = new();
+    private int previousInputPosition = -1;
     private bool selectingInputs;
     private bool ShowingInputs => InputPane.Visibility == Visibility.Visible;
     private int CurrentInput => ShowingInputs ? InputList.SelectedIndex :
@@ -27,6 +29,8 @@ public partial class ReviewPage
     private void SetInputs(InputFile[] files)
     {
         previewRevision++;
+        inputFrames.Clear();
+        previousInputPosition = -1;
         inputs = files;
         resultToInput = [];
         selectingInputs = true;
@@ -109,27 +113,56 @@ public partial class ReviewPage
         InputPreview.Source = null;
         PreviewPixels.Text = "";
         PreviewNote.Text = "";
+        PreviewName.Text = "";
+        PreviewName.ToolTip = null;
         if (InputList.SelectedItem is not InputFile file) return;
         PreviewName.Text = file.Name;
         PreviewName.ToolTip = file.Path;
-        await previewSlot.WaitAsync();
+        bool Current() => revision == previewRevision && ShowingInputs && ReferenceEquals(file, InputList.SelectedItem);
         try
         {
-            if (revision != previewRevision) return;
-            var result = await Task.Run(() => ImageThumbnail.Read(file.Path, 2048));
-            if (revision != previewRevision) return;
+            var result = await GetInputAsync(file, Current);
+            if (result is null || !Current()) return;
             PreviewPixels.Text = $"{result.Width} × {result.Height} px";
             InputPreview.Source = result.Image;
             RenderOptions.SetBitmapScalingMode(InputPreview, Math.Max(result.Width, result.Height) < 256
                 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
             PreviewNote.Text = "추론 전 원본입니다. 전체 추론 또는 현재 1장을 누르세요.";
+            _ = PrefetchInputAsync(revision, InputList.SelectedIndex);
         }
         catch (Exception ex)
         {
-            if (revision == previewRevision)
-                PreviewNote.Text = $"원본을 표시할 수 없습니다. 파일을 다시 확인하세요. {ex.Message}";
+            if (Current()) PreviewNote.Text = $"원본을 표시할 수 없습니다. 파일을 다시 확인하세요. {ex.Message}";
         }
-        finally { previewSlot.Release(); }
+    }
+
+    private async Task<ImageThumbnail?> GetInputAsync(InputFile file, Func<bool> wanted)
+    {
+        // Also check files on network drives off the UI thread. A changed or deleted
+        // original must never be replaced by the preview from an earlier selection.
+        InputKey Stamp()
+        {
+            var info = new FileInfo(file.Path);
+            return new(file.Path, info.Length, info.LastWriteTimeUtc);
+        }
+        var key = await Task.Run(Stamp);
+        return await inputFrames.GetAsync(key, wanted, () => Task.Run(() =>
+        {
+            var result = ImageThumbnail.Read(file.Path, 2048);
+            if (Stamp() != key) throw new IOException("미리보기를 읽는 중 원본이 변경됐습니다.");
+            return result;
+        }));
+    }
+
+    private async Task PrefetchInputAsync(int revision, int position)
+    {
+        int next = position + (position < previousInputPosition ? -1 : 1);
+        previousInputPosition = position;
+        bool Wanted() => revision == previewRevision && InputPane.IsVisible && InputList.SelectedIndex == position;
+        await Task.Delay(100);
+        if (!Wanted() || (uint)next >= inputs.Length) return;
+        try { await GetInputAsync(inputs[next], Wanted); }
+        catch (Exception error) { System.Diagnostics.Trace.WriteLine(error.Message); }
     }
 
     private void ReadRunInputs(JsonElement page)
@@ -157,6 +190,8 @@ public partial class ReviewPage
             for (int i = 0; i < snapshot.Length; i++)
                 inputs[resultToInput[i]] = snapshot[i];
         }
+        inputFrames.Clear();
+        previousInputPosition = -1;
         InputList.ItemsSource = null;
         InputList.ItemsSource = inputs;
         UpdateInputActions();

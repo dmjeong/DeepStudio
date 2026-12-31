@@ -279,6 +279,21 @@ public partial class ApplicationHost : Application
             File.Copy(Path.Combine(data, "masks", "val", "0.png"), Path.Combine(recovery, "data", "masks", "train", "0.png"));
             await window.Dataset.VerifyRelinkAndReviewAsync();
             WriteSmokeLog("WPF dataset: relink renamed image, review final filtered item and clear viewer");
+
+            // A separate, explicitly synthetic archive exercises multiple results
+            // regardless of the predictions from the trained smoke model above.
+            string probe = Path.Combine(root, "review-probe");
+            if (Directory.Exists(probe))
+            {
+                string projectPath = Path.Combine(root, "review-project");
+                await workspace.CreateSegmentationAsync(projectPath, "합성 검사 · 화면 검증", ["background", "crack", "FM", "chip"]);
+                string archive = Directory.CreateDirectory(Path.Combine(projectPath, "inference-runs")).FullName;
+                string id = new string('c', 32);
+                Directory.Move(Path.Combine(probe, id), Path.Combine(archive, id));
+                window.Navigation.SelectedIndex = (int)SmokePage.Inference;
+                WriteSmokeLog(await window.Review.VerifyFindingsAsync(id));
+                await window.CaptureSmokePageAsync(SmokePage.Inference, "23-image-findings.png");
+            }
         }
 
         window.Close();

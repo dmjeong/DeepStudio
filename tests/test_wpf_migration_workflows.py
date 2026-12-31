@@ -140,6 +140,16 @@ def test_rejudged_segmentation_preview_matches_table_without_losing_raw_mask(tmp
     assert review(tmp_path, None, {"segment_rules": rules})["results"][0]["decision"] == "NG"
     result = review_image(tmp_path, 0, segment_rules=rules)
     assert result["filtered"] and [d["area"] for d in result["defects"]] == [30]
+    page = review(tmp_path, None, {"segment_rules": rules})
+    assert page["results"][0]["finding_summary"] == "1개  ·  crack 1"
+    judged = review_image(tmp_path, 0, segment_rules=rules, fast_preview=True)["findings"]
+    assert judged["mode"] == "judged" and judged["items"] == [
+        dict(name="crack", area=30, score=.8, outline=[85, 74, 90, 74, 90, 80, 85, 80])]
+    unfiltered = review_image(tmp_path, 0, segment_rules=rules, raw_mask=True, fast_preview=True)["findings"]
+    assert unfiltered["mode"] == "raw" and [d["area"] for d in unfiltered["items"]] == [30, 9]
+    selected = review_image(tmp_path, 0, segment_rules=rules, region_id=0, fast_preview=True)["findings"]
+    assert selected["mode"] == "region" and selected["items"][0]["score"] is None
+    assert selected["items"][0]["area"] == details["segmentation_regions"][0]["area_px"]
     with Image.open(io.BytesIO(base64.b64decode(result["result_png"]))) as displayed:
         changed = np.any(np.asarray(displayed) != original, axis=2)
         assert not changed[:35].any() and changed[70:84].any()

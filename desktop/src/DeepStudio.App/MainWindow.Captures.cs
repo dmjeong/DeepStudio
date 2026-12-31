@@ -236,6 +236,7 @@ public partial class MainWindow
                     CheckVisible(Review.Result, Review);
                     CheckVisible(Review.NextPageButton, Review);
                     CheckVisible(Review.ZoomTools, Review);
+                    CheckVisible(Review.FindingsPanel, Review);
                     Review.VerifyComparisonZoom();
                 }
                 if (page == SmokePage.Generation)

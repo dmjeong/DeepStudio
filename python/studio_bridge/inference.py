@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 from core.inference_review import mask_classes, review_page
 from webapp.storage import read_json, write_json
 
+from .inference_findings import counts_label, findings
+
 
 def archive_root(project):
     return Path(project.project_dir) / "inference-runs"
@@ -205,6 +207,7 @@ def review(root, project, data):
     rows = []
     for record in page["results"]:
         row = {key: record.get(key) for key in columns}
+        row["finding_summary"] = counts_label(record, options.get("segment_rules"))
         index = row["index"]
         if type(index) is int and 0 <= index < len(inputs) and isinstance(inputs[index], dict):
             row.update(input_path=inputs[index].get("path"), input_sha256=inputs[index].get("sha256"))
@@ -221,7 +224,7 @@ def review(root, project, data):
 
 
 def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_rules=None, raw_mask=False,
-                 cam_opacity=.5, cam_low=0, cam_high=1, detail_box=None):
+                 cam_opacity=.5, cam_low=0, cam_high=1, detail_box=None, fast_preview=False):
     import numpy as np
     from PIL import Image
     from core.heatmap import render_heatmap
@@ -247,9 +250,16 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
     cached = root / f"{index}.npz"
     if cached.is_file():
         with np.load(cached, allow_pickle=False) as stored:
-            original = stored["original"] if "original" in stored else None
-            overlay = stored["preview"] if "preview" in stored else None
-            if "ground_truth" in stored and original is not None:
+            keys = set(stored.files)
+            original = stored["original"] if "original" in keys else None
+            heatmap = record.get("heatmap")
+            cam_available = bool(heatmap and original is not None and "activation" in keys)
+            render_cam = cam and region_id is None and cam_available
+            # Don't read an entire RGB plane that the chosen view will replace.
+            if ("preview" in keys and region_id is None and not render_cam
+                    and not (filtered and not raw_mask and original is not None)):
+                overlay = stored["preview"]
+            if "ground_truth" in keys and original is not None:
                 evaluation = details.get("segmentation_evaluation") or {}
                 x, y, right, bottom = evaluation["crop_box"]
                 target = stored["ground_truth"]
@@ -258,13 +268,11 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
                 painted, _ = segmentation_preview(foreground, region, len(evaluation["class_names"]))
                 truth = original.copy()
                 truth[y:bottom, x:right] = painted
-            heatmap = record.get("heatmap")
-            if region_id is not None and "labels" in stored:
+            if region_id is not None and "labels" in keys:
                 labels = stored["labels"]
-            cam_available = bool(heatmap and original is not None and "activation" in stored)
-            if cam and region_id is None and cam_available:
+            if render_cam:
                 _, overlay = render_heatmap(stored["activation"], original, cam_opacity, cam_low, cam_high,
-                                            valid_mask=stored["valid_mask"] if "valid_mask" in stored else None)
+                                            valid_mask=stored["valid_mask"] if "valid_mask" in keys else None)
                 if heatmap.get("detections") is not None:
                     overlay = draw_detection_boxes(overlay, heatmap["detections"])
 
@@ -301,9 +309,24 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
             raise ValueError("원본 범위 안의 확대 영역을 지정하세요.")
         left, top, right, bottom = detail_box
 
-    def encode(array):
+    # Only WPF overviews opt in. Three 1200² RGB planes fit in 17 MiB
+    # including base64. Keep the regular PNG protocol for zoom and legacy clients.
+    planes = {}
+    overview = fast_preview and detail_box is None and size <= 1200 and original is not None
+    raw = (overview and all(a is None or (a.dtype == np.uint8 and a.shape == (height, width, 3))
+                            for a in (original, overlay, truth)))
+    if raw and width * height > 256 ** 2:
+        # Flat backgrounds are cheaper to transmit as a lightly compressed PNG.
+        # Sample at most 64×64 adjacent pairs. Only the transport changes.
+        dy, dx = (height + 63) // 64, (width + 63) // 64
+        left = original[::dy, :-1:dx]
+        if left.size and np.count_nonzero(left != original[::dy, 1::dx]) < .1 * left.size:
+            raw = False
+
+    def encode(name, array):
         if array is None:
-            return None
+            planes[name + "_png"] = None
+            return
         # Crop after rendering so a box edge, mask outline or heatmap is identical
         # to the same pixels of the full cached image, including at crop borders.
         if detail_box is not None:
@@ -316,12 +339,26 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
         limit = 12 * 1024**2 / max(3, len(image.getbands()))
         edge = min(size, int(max(image.size) * (limit / (image.width * image.height)) ** .5))
         image.thumbnail((edge, edge))
+        if raw:
+            planes["preview_width"], planes["preview_height"] = image.size
+            planes[name + "_rgb"] = base64.b64encode(image.tobytes()).decode("ascii")
+            return
         stream = io.BytesIO()
-        image.save(stream, format="PNG", compress_level=1 if detail_box is not None else 6)
-        return base64.b64encode(stream.getvalue()).decode("ascii")
+        image.save(stream, format="PNG", compress_level=1 if detail_box is not None or overview else 6)
+        planes[name + "_png"] = base64.b64encode(stream.getvalue()).decode("ascii")
 
-    return {"index": index, "path": record["image_path"], "original_png": encode(original), "cam_available": cam_available,
+    encode("original", original)
+    if overlay is None or overlay is original:
+        if raw:
+            planes["result_is_original"] = True
+        else:
+            planes["result_png"] = planes["original_png"]
+    else:
+        encode("result", overlay)
+    encode("ground_truth", truth)
+    if fast_preview and detail_box is None:
+        planes["findings"] = findings(record, kept, width, height, raw_mask=raw_mask, region_id=region_id)
+    return {"index": index, "path": record["image_path"], **planes, "cam_available": cam_available,
             "source_width": width, "source_height": height, "detail_box": detail_box,
-            "result_png": encode(overlay if overlay is not None else original), "ground_truth_png": encode(truth),
             "evaluation": details.get("segmentation_evaluation"), "defects": kept, "filtered": filtered,
             "detections": details.get("detections", []), "regions": regions, "error": record.get("error", "")}

@@ -75,10 +75,17 @@ def test_review_detail_uses_cached_source_pixels_for_both_views_and_truth(tmp_pa
         overview = bridge.inference_image(query)
         assert (overview["source_width"], overview["source_height"]) == (2501, 130)
         assert pixels(overview, "original_png").shape[1] == 1200
+        fast = bridge.inference_image(dict(query, fast_preview=True))
+        for name in ("original", "result", "ground_truth"):
+            shape = (fast["preview_height"], fast["preview_width"], 3)
+            raw = np.frombuffer(base64.b64decode(fast[name + "_rgb"]), np.uint8).reshape(shape)
+            assert np.array_equal(raw, pixels(overview, name + "_png"))
+        assert fast["evaluation"] == overview["evaluation"]
         full = bridge.inference_image(dict(query, size=4096))
         box = [1516, 53, 1532, 64]
         piece = bridge.inference_image(dict(query, size=4096, detail_box=box))
         assert piece["detail_box"] == box
+        assert bridge.inference_image(dict(query, size=4096, detail_box=box, fast_preview=True)) == piece
         # The saved image is independent of the current 8x6 file and the tag
         # crosses the viewport edge. No new false border should be painted there.
         assert np.array_equal(pixels(piece, "original_png"), rgb[53:64, 1516:1532])
@@ -338,3 +345,52 @@ def test_worker_checks_all_reused_files_without_second_digest(tmp_path, monkeypa
     inputs[1].unlink()
     with pytest.raises(ValueError, match="원본 이미지를 읽을 수 없습니다"):
         worker._inference_inputs(payload)
+
+
+def test_fast_overview_reuses_unannotated_original_and_handles_flat_background(tmp_path):
+    from studio_bridge.inference import review_image
+
+    write_json(tmp_path / "0.json", {"index": 0, "image_path": "file.png"})
+    a = np.random.default_rng(42).integers(0, 256, size=(302, 321, 3), dtype=np.uint8)
+    np.savez(tmp_path / "0.npz", original=a)
+    reply = review_image(tmp_path, 0, fast_preview=True)
+    assert reply["result_is_original"] and "result_rgb" not in reply
+    assert base64.b64decode(reply["original_rgb"]) == a.tobytes()
+    assert reply["ground_truth_png"] is None
+    a[:] = (12, 21, 55)
+    np.savez(tmp_path / "0.npz", original=a)
+    reply = review_image(tmp_path, 0, fast_preview=True)
+    assert reply["result_png"] == reply["original_png"]
+    assert np.array_equal(np.asarray(Image.open(io.BytesIO(base64.b64decode(reply["result_png"])))), a)
+
+
+def test_multiple_findings_use_saved_class_names_and_original_pixel_coordinates(tmp_path):
+    from studio_bridge.inference import review, review_image
+
+    names = ["깨짐", "FM"]
+    boxes = [
+        {"bbox": [.1, .2, .4, .6], "class_id": 1, "confidence": .42},
+        {"bbox": [.3, .1, .7, .9], "class_id": 0, "confidence": .95,
+         "corners": [[.3, .5], [.5, .1], [.7, .5], [.5, .9]]},
+        {"bbox": [.1, .3, .4, .6], "class_id": 1},
+    ]
+    np.savez(tmp_path / "0.npz", original=np.zeros((100, 200, 3), np.uint8))
+    row = {"index": 0, "status": "ok", "task": "detect", "image_path": "test.png",
+           "details": {"detections": boxes, "class_names": names}}
+    write_json(tmp_path / "0.json", row)
+    info = review_image(tmp_path, 0, size=50, fast_preview=True)["findings"]
+    assert info["mode"] == "box" and len(info["items"]) == 3
+    first, second, last = info["items"]
+    assert first["outline"] == [60, 50, 100, 10, 140, 50, 100, 90]
+    assert first["name"] == "깨짐" and first["score"] == .95
+    assert second["outline"] == [20, 20, 80, 20, 80, 60, 20, 60]
+    assert last["score"] is None and last["name"] == "FM"
+    assert review(tmp_path, None, {})["results"][0]["finding_summary"] == "3개  ·  FM 2  깨짐 1"
+    row.update(task="classify", details={"class_names": names, "probabilities": [.09, .91]})
+    write_json(tmp_path / "0.json", row)
+    info = review_image(tmp_path, 0, fast_preview=True)["findings"]
+    assert info["mode"] == "classes" and info["items"][0]["name"] == "FM"
+    assert all(item["outline"] == [] for item in info["items"])
+    row.update(task="anomaly", details={})
+    write_json(tmp_path / "0.json", row)
+    assert review_image(tmp_path, 0, fast_preview=True)["findings"]["items"] == []
