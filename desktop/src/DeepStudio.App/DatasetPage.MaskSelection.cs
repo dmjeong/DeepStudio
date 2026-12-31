@@ -48,7 +48,7 @@ public partial class DatasetPage
         MaskSelectionTools.Visibility = SelectMaskTool.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (selectedComponent is not null && mask?.EditRevision != selectedComponentRevision)
             ClearMaskSelection();
-        ReclassifyMaskButton.IsEnabled = DeleteMaskButton.IsEnabled = ready && selectedComponent is not null && selectedComponentEditable;
+        DuplicateMaskButton.IsEnabled = ReclassifyMaskButton.IsEnabled = DeleteMaskButton.IsEnabled = ready && selectedComponent is not null && selectedComponentEditable;
         if (selectedComponent is { } component)
         {
             int area = component.Spans.Sum(span => span.Right - span.Left + 1);

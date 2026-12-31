@@ -292,6 +292,10 @@ def vlm_job(context, data):
     if context.cancelled():
         return {"status": "cancelled"}
     action = data.get("action")
+    if action != "setup" and _flag(data, "allow_download"):
+        from .weights import offline_install_root
+        if offline_install_root():
+            raise ValueError("ASSET-05 · 설치본은 VLM 가중치를 외부에서 받지 않습니다. 다운로드를 해제하고 승인된 로컬 모델 폴더를 선택하세요.")
     if action == "compare":
         return compare(context, data)
     if action == "setup":

@@ -181,6 +181,48 @@ internal sealed class MaskEditing
         }
     }
 
+    internal bool FillRectangle(int x0, int y0, int x1, int y1, byte classId)
+    {
+        if (active is not null || classId is 0 or Ignore || (uint)x0 >= Width || (uint)y0 >= Height)
+            return false;
+        x1 = Math.Clamp(x1, 0, Width - 1);
+        y1 = Math.Clamp(y1, 0, Height - 1);
+        DirtyRegion = null;
+        var stroke = active = new Stroke(classId, revision, [], x0, y0) { ExistingClass = 0 };
+        for (int y = Math.Min(y0, y1); y <= Math.Max(y0, y1); y++)
+            Paint(stroke, y, Math.Min(x0, x1), Math.Max(x0, x1));
+        return CommitAreaEdit();
+    }
+
+    internal MaskSpan? Duplicate(MaskGridSeed seed)
+    {
+        if (active is not null || seed.Spans.Count == 0 || !CanReplaceSeed(seed)) return null;
+        int w = seed.Bounds.Width + 1, h = seed.Bounds.Height + 1;
+        foreach (var (dx, dy) in new[] { (w, 0), (0, h), (-w, 0), (0, -h), (w, h), (-w, h), (-w, -h), (w, -h) })
+        {
+            var copy = new GridCopy(1, 1, dx, dy);
+            if (!CanCopyTo(seed, copy)) continue;
+            // Do not merge a new component into a different same-class object.
+            if (seed.Spans.Any(span => TouchesClass(span, dx, dy))) continue;
+            if (AddGridCopies(seed, [copy]) == 1)
+            {
+                var first = seed.Spans[0];
+                return new(first.Row + dy, first.Left + dx, first.Right + dx);
+            }
+        }
+        return null;
+
+        bool TouchesClass(MaskSpan span, int dx, int dy)
+        {
+            int row = span.Row + dy, left = span.Left + dx, right = span.Right + dx;
+            if (left > 0 && pixels[row * Width + left - 1] == seed.ClassId ||
+                right + 1 < Width && pixels[row * Width + right + 1] == seed.ClassId) return true;
+            int count = right - left + 1;
+            return row > 0 && pixels.AsSpan((row - 1) * Width + left, count).Contains(seed.ClassId) ||
+                   row + 1 < Height && pixels.AsSpan((row + 1) * Width + left, count).Contains(seed.ClassId);
+        }
+    }
+
     internal bool FillPolygon(IReadOnlyList<MaskPoint> vertices, byte classId)
     {
         if (active is not null)
@@ -263,7 +305,7 @@ internal sealed class MaskEditing
     internal bool CanCopyTo(MaskGridSeed seed, GridCopy copy)
     {
         var bounds = seed.Bounds;
-        if (copy.X < 0 || copy.Y < 0 || copy.X > Width - bounds.X - bounds.Width || copy.Y > Height - bounds.Y - bounds.Height)
+        if (copy.X < -bounds.X || copy.Y < -bounds.Y || copy.X > Width - bounds.X - bounds.Width || copy.Y > Height - bounds.Y - bounds.Height)
             return false;
         foreach (var span in seed.Spans)
         {

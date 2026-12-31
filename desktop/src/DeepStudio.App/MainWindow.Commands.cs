@@ -141,8 +141,9 @@ public partial class MainWindow
             var report = job.Output;
             string memory = report.TryGetProperty("peak_mib", out var peak)
                 ? $"\n시작 여유 {report.GetProperty("free_mib")} MiB   최대 할당 {peak} MiB   예약 {report.GetProperty("reserved_mib")} MiB" : "";
+            string cuda = string.IsNullOrEmpty(Get(report, "cuda")) ? "" : "   CUDA " + Get(report, "cuda");
             string description = $"{model}   {Get(report, "name")} ({Get(report, "device")})\n" +
-                $"PyTorch {Get(report, "torch")}   CUDA {Get(report, "cuda")}   요청 배치 {report.GetProperty("requested_batch")}" +
+                $"PyTorch {Get(report, "torch")}{cuda}   요청 배치 {report.GetProperty("requested_batch")}" +
                 memory + "\n" + Get(report, "note");
             if (report.TryGetProperty("suggested_batch", out var next))
                 description += $"\n여유 메모리가 적습니다. 권장 배치 {next}로 다시 확인하세요.";

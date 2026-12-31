@@ -118,7 +118,7 @@ public partial class MainWindow
                     }
                     else CheckVisible(Analysis.Tabs.SelectedIndex switch
                     {
-                        1 => Analysis.Scores, 2 => Analysis.Settings, 3 => Analysis.EpochTable, _ => (FrameworkElement)Analysis.Logs
+                        1 => Analysis.Scores, 2 => Analysis.Settings, 3 => Analysis.EpochTable, 5 => Analysis.ExperimentScroll, _ => (FrameworkElement)Analysis.Logs
                     }, Analysis);
                 }
                 if (page == SmokePage.Dataset)

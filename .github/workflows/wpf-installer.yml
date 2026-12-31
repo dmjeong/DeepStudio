@@ -9,6 +9,8 @@ on:
       - 'desktop/scripts/wpf.py'
       - 'desktop/scripts/wpf_installer.py'
       - 'desktop/scripts/wpf_runtime.py'
+      - 'desktop/scripts/wpf_acceptance.py'
+      - 'tools/verify_wpf_models.py'
       - 'desktop/tests/test_wpf_runtime.py'
       - 'python/**'
       - 'gui/core/**'

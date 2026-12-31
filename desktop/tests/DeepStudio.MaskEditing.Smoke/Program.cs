@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using DeepStudio.App;
 
+CheckRectangleAndDuplicate();
 CheckStrokeAndErase();
 CheckLineGeometry();
 CheckLargeStroke();
@@ -13,6 +14,35 @@ CheckMaskGrid();
 CheckAnchoredMaskGrid();
 CheckMaskProposal();
 Console.WriteLine("Mask editing checks passed.");
+
+static void CheckRectangleAndDuplicate()
+{
+    byte[] pixels = new byte[24];
+    pixels[1] = 3;
+    pixels[8] = 255;
+    var edit = new MaskEditing(8, 3, pixels, [0b100, 0, 0]);
+    Require(edit.FillRectangle(2, 1, -100, -100, 1), "reverse rectangle clips to source edge");
+    Require(edit.Pixels.Span[0] == 1 && edit.Pixels.Span[1] == 3 && edit.Pixels.Span[2] == 0 &&
+        edit.Pixels.Span[8] == 255 && edit.Pixels.Span[9] == 1 && edit.Pixels.Span[10] == 1 &&
+        edit.DirtyRegion == new MaskRect(0, 0, 3, 2), "rectangle preserves labels, locks and ignore");
+    Require(edit.Undo() && !edit.IsDirty && !edit.CanUndo && edit.Pixels.Span.SequenceEqual(pixels),
+        "rectangle reverses in a single transaction");
+    Require(!edit.FillRectangle(1, 0, 1, 0, 1) && edit.CanRedo && edit.Redo(), "empty edit preserves redo");
+    var source = new MaskEditing(7, 2, [0,0,0,0,0,2,2, 0,0,0,0,0,2,0]);
+    var seed = source.GridSeed(5, 0)!;
+    var copy = source.Duplicate(seed);
+    Require(copy is { Row: 0, Left: 2, Right: 3 } && source.Pixels.Span[9] == 2 && source.Pixels.Span[10] == 0,
+        "copy near the right boundary retains holes and class");
+    Require(source.Undo() && !source.CanUndo && !source.IsDirty && source.Redo(), "duplicate undo and redo");
+    var locked = new MaskEditing(5, 1, [1, 1, 0, 0, 0], [0b10000]);
+    Require(locked.Duplicate(locked.GridSeed(0, 0)!) == null && !locked.IsDirty, "no partial copy over locks");
+    var occupied = new MaskEditing(5, 1, [1, 1, 0, 2, 0]);
+    Require(occupied.Duplicate(occupied.GridSeed(0, 0)!) == null && !occupied.IsDirty, "no overlap");
+    var adjacent = new MaskEditing(6, 1, [1, 1, 0, 0, 0, 1]);
+    Require(adjacent.Duplicate(adjacent.GridSeed(0, 0)!) == null && !adjacent.IsDirty, "no merge");
+    var immutable = new MaskEditing(5, 1, [1, 1, 0, 0, 0], [1]);
+    Require(immutable.Duplicate(immutable.GridSeed(0, 0)!) == null && !immutable.IsDirty, "locked source not copied");
+}
 
 static void CheckStrokeAndErase()
 {

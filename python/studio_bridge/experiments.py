@@ -7,17 +7,20 @@ from copy import deepcopy
 from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 import json
+import os
 import platform
 from pathlib import Path
 import secrets
 import sys
 from time import perf_counter
 
-from core.class_management import IMAGE_EXTENSIONS, SPLITS, _walk_files
+from core.class_management import IMAGE_EXTENSIONS, SPLITS, _plain_path, _walk_files
 from core.dataset_editor import split_root
 from core.training_journal import analysis_history
 from core.version import APP_VERSION
 from webapp.storage import digest, read_json, write_json
+
+from .experiment_origins import audit_origins, identity
 
 
 def fingerprint(value):
@@ -31,11 +34,19 @@ def manifest(project):
     if not root.is_absolute() or not root.is_dir():
         raise ValueError("학습 데이터 폴더가 없습니다.")
     files, counts, owners, overlaps = [], {}, {}, set()
-    groups_path = root / "experiment_groups.json"
+    groups_path = _plain_path(root / "experiment_groups.json")
     groups = read_json(groups_path) if groups_path.is_file() else {}
     if not isinstance(groups, dict):
         raise ValueError("experiment_groups.json은 분할/상대경로별 그룹 목록이어야 합니다.")
-    group_paths = set()
+    required = []
+    if "required" in groups:
+        required = groups["required"]
+        if (set(groups) != {"required", "groups"} or not isinstance(groups["groups"], dict)
+                or not isinstance(required, list) or not required or any(
+                    field not in ("lot", "part") for field in required)):
+            raise ValueError("필수 그룹은 required에 lot 또는 part, groups에 원본별 값을 지정하세요.")
+        groups = groups["groups"]
+    group_paths, absolute = set(), {}
     for split in SPLITS:
         if project.task == "anomaly" and split == "val" and project.data.val_dir == project.data.train_dir:
             counts[split] = 0
@@ -53,6 +64,7 @@ def manifest(project):
             key = split + "/" + relative
             row = {"split": split, "type": "image", "path": relative, "sha256": digest(path)}
             register("동일 파일", row["sha256"])
+            absolute[os.path.normcase(os.path.normpath(path))] = row["sha256"]
             if key in groups:
                 info = groups[key]
                 if not isinstance(info, dict) or not info or any(
@@ -62,7 +74,9 @@ def manifest(project):
                 group_paths.add(key)
                 row["group"] = info
                 for kind, value in info.items():
-                    register(kind, value)
+                    register(kind, identity(value))
+            if any(name not in row.get("group", {}) for name in required):
+                raise ValueError(f"{key}의 필수 그룹이 누락됐습니다. " + ", ".join(required))
             files.append(row)
             counts[split] += 1
         if project.task in ("segment", "detect", "obb"):
@@ -80,7 +94,10 @@ def manifest(project):
             files.append({"type": "ground_truth", "path": path.relative_to(root).as_posix(), "sha256": digest(path)})
     data = {"schema": 1, "task": project.task, "classes": list(project.data.class_names),
             "val_split": project.data.val_split, "files": files}
-    return {"content": data, "dataset_key": fingerprint(data), "counts": counts,
+    if required:
+        data["required"] = sorted(set(required))
+    gaps = audit_origins(project, files, absolute, overlaps)
+    return {"content": data, "dataset_key": fingerprint(data), "counts": counts, "origin_gaps": gaps[:5],
             "grouped": len(group_paths), "overlaps": sorted(overlaps)}
 
 
@@ -107,6 +124,8 @@ def prepare_replay(project, request):
     if recipe["task"] != project.task or recipe["data"]["class_names"] != project.data.class_names:
         raise ValueError("기존 실행과 클래스 또는 태스크가 다릅니다.")
     mode = request.get("action")
+    if mode == "resume" and run.status != "cancelled":
+        raise ValueError("사용자가 중단한 실행을 선택하세요. 완료된 실행은 실험 복제를 사용하세요.")
     options = deepcopy(recipe["training"])
     model = recipe["model"]
     options.update({key: model[key] for key in MODEL_OPTIONS})
@@ -116,7 +135,8 @@ def prepare_replay(project, request):
             raise ValueError(f"기존 실행과 모델 구조가 다릅니다. {field} 값을 확인하세요.")
     seed = info["seed"]
     if mode == "resume":
-        if not options["training_mode"].startswith("builtin_") or not info.get("last_sha256"):
+        if (not options["training_mode"].startswith("builtin_") or options["model_id"] == "dinomaly_vits14"
+                or not info.get("last_sha256")):
             raise ValueError("분석 탭에서는 난수와 옵티마이저를 저장한 기본 모델의 Last만 이어갈 수 있습니다.")
         if run.epochs_done >= options["epochs"]:
             raise ValueError("목표 에폭을 마쳤습니다. 추가 학습은 학습 화면에서 목표 에폭을 지정하세요.")
@@ -160,6 +180,11 @@ def begin(context, payload, project, runtime):
     content = versioned.pop("content")
     if context.training_journal:
         write_json(context.training_journal.directory / "inputs.json", content)
+    if versioned["overlaps"]:
+        context.emit("log_message", ["분할 간 중복으로 성능 순위·손실 비교를 제한합니다. " + ", ".join(versioned["overlaps"])])
+    if versioned["origin_gaps"]:
+        context.emit("log_message", ["생성 원본 미확인으로 순위·손실 비교를 제한합니다. experiment_groups.json에 parent를 지정하세요. "
+                                     + ", ".join(versioned["origin_gaps"])])
     files = initial_files(project)
     if expected:
         if expected["dataset_key"] != versioned["dataset_key"]:
@@ -170,6 +195,10 @@ def begin(context, payload, project, runtime):
         elif files != expected["files"]:
             raise ValueError("학습 당시의 초기 가중치와 일치하지 않습니다.")
         if replay["action"] == "loss":
+            if versioned["origin_gaps"]:
+                raise ValueError("손실 비교 전 experiment_groups.json에 생성 이미지의 parent가 필요합니다.")
+            if not any(row["type"] in ("masks", "labels") and row["split"] == "test" for row in content["files"]):
+                raise ValueError("손실 비교 전에 test 폴더의 정답 마스크 또는 폴리곤을 준비하세요.")
             if versioned["overlaps"] or not all(versioned["counts"].values()):
                 raise ValueError("손실 비교에는 중복 없는 train·val·test가 모두 필요합니다. " + ", ".join(versioned["overlaps"]))
     packages = {}
@@ -204,10 +233,15 @@ def finish(project, run, details, started, device):
         last = Path(run.checkpoint_path).with_name("last.pt")
         if last.is_file():
             data["last_sha256"] = digest(last)
-    data["stable"] = manifest(project)["dataset_key"] == data["dataset_key"]
+    try:
+        data["stable"] = manifest(project)["dataset_key"] == data["dataset_key"]
+    except (OSError, ValueError) as error:
+        # Preserve a completed model if an external edit destroyed a source.
+        data["stable"] = False
+        data["changed"] = str(error)
     # Never imply a common validation fold from a folder name, or when the
     # engine creates its own automatic split with unrecorded membership.
-    if data["stable"] and data["counts"]["val"]:
+    if data["stable"] and data["counts"]["val"] and not data["overlaps"] and not data["origin_gaps"]:
         cfg = project.training
         data["validation_key"] = fingerprint({"data": data["dataset_key"],
             "crop": [cfg.patchcore_crop_width, cfg.patchcore_crop_height] if cfg.patchcore_crop_enabled else None,

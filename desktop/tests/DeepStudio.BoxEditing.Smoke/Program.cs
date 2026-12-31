@@ -47,6 +47,32 @@ editing.Delete(0);
 Require(editing.IsDirty && editing.Undo() && !editing.IsDirty, "Deleting and undoing a saved object preserves the saved revision state.");
 editing.Replace(0, box with { ClassId = 4 });
 Require(!editing.CanRedo, "A new edit invalidates redo.");
+var small = BoxLabel.Rectangle(3, new(.80, .79), new(.98, .98));
+var twin = new BoxEditing([small]);
+Require(twin.Duplicate(0, 512, 320) == 1 && twin.Rows[1].ClassId == 3 &&
+        twin.Rows[1].Corners.Max(p => p.X) < .8 &&
+        twin.Rows[1].Corners.All(p => p.X >= 0 && p.X <= 1 && p.Y >= 0 && p.Y <= 1),
+        "duplicate near bottom right chooses free pixels to the left");
+Require(twin.Undo() && !twin.CanUndo && twin.Redo(), "duplicate is a single undo step");
+var full = new BoxEditing([BoxLabel.Rectangle(2, new(0, 0), new(1, 1))]);
+Require(full.Duplicate(0, 60, 40) == -1 && !full.IsDirty, "full frame copy is not clipped");
+var overlap = new BoxEditing([box, oriented]);
+Require(!overlap.DeleteAt(new(.01, .01)) && !overlap.DeleteAt(new(-1, .2)) && !overlap.IsDirty,
+    "erase on empty or out-of-range pixels must do nothing");
+Require(overlap.DeleteAt(new(.44, .4)) && overlap.Rows.Length == 1 && overlap.Rows[0] == box &&
+    overlap.Undo() && overlap.Rows[1] == oriented && !overlap.IsDirty, "erase top-most only with exact undo");
+var smallObb = BoxLabel.Oriented(1, new(.05, .05), new(.17, .12), new(.02, .25), width, height)!;
+var repeated = new BoxEditing([smallObb]);
+Require(repeated.Duplicate(0, (int)width, (int)height) == 1 && repeated.Rows[1].Rotated &&
+        repeated.Rows[1].Corners.All(p => p.X is >= 0 and <= 1 && p.Y is >= 0 and <= 1),
+        "OBB duplicating retains valid geometry");
+for (int corner = 0; corner < 4; corner++)
+{
+    var delta = repeated.Rows[1].Corners[corner].X - smallObb.Corners[corner].X;
+    Require(Math.Abs(delta - (repeated.Rows[1].Corners[0].X - smallObb.Corners[0].X)) < 1e-10 &&
+            repeated.Rows[1].Corners[corner].Y == smallObb.Corners[corner].Y,
+            "rotation does not change during duplication");
+}
 var grid = AnnotationGrid.Copies(2, 2, 40, 24).ToArray();
 Require(grid.Length == 3 && grid[0] == new GridCopy(1, 2, 40, 0) && grid[2] == new GridCopy(2, 2, 40, 24),
     "Grid uses original-pixel pitch and does not replace its seed");

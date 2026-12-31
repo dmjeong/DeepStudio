@@ -57,6 +57,7 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
     with zipfile.ZipFile(local_weight, "w") as archive:
         archive.writestr("fixture", b"synthetic local asset format")
     asset_id = "libreyolo_classify_mobilenetv4_small"
+    monkeypatch.setenv("DEEPSTUDIO_NATIVE_TEST_KEYS", str(trust.resolve()))
 
     with connection(tmp_path / "settings jobs") as call:
         initial = call("model_settings")
@@ -81,18 +82,26 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
         assert restored["job"]["status"] == "completed"
         rows = {row["id"]: row for row in call("model_settings")["models"]}
         assert rows["vendor.desktop"]["version"] == "1.2.3"
-        imported, _ = wait_for_job(call, call("start", {
-            "kind": "model_settings_job", "action": "weights_import", "asset_id": asset_id, "path": str(local_weight),
-        })["id"])
-        assert imported["job"]["status"] == "completed", imported["job"]
-        validated = imported["job"]["output"]["assets"][0]
-        assert validated["status"] == "ready" and Path(validated["path"]).is_relative_to(weights)
-
-        Path(validated["path"]).write_bytes(b"bad")
-        checked, _ = wait_for_job(call, call("start", {
-            "kind": "model_settings_job", "action": "verify", "asset_id": asset_id,
-        })["id"])
-        assert checked["job"]["output"]["assets"][0]["status"] == "invalid"
+        weight_options = {"kind": "model_settings_job", "action": "weights_import",
+                          "asset_id": asset_id, "path": str(local_weight)}
+        refused, _ = wait_for_job(call, call("start", weight_options)["id"])
+        # ZIP format alone cannot authorize a locally supplied checkpoint.
+        assert refused["job"]["status"] == "failed"
+        if sys.platform != "win32":
+            # A Windows process can only use the IT policy under Program Files.
+            # The direct test injects the policy for Windows without a machine-wide change.
+            (tmp_path / "weights.json").write_text(json.dumps({
+                asset_id: sha256(local_weight.read_bytes()).hexdigest()
+            }), encoding="utf-8")
+            imported, _ = wait_for_job(call, call("start", weight_options)["id"])
+            assert imported["job"]["status"] == "completed", imported["job"]
+            validated = imported["job"]["output"]["assets"][0]
+            assert validated["status"] == "ready" and Path(validated["path"]).is_relative_to(weights)
+            Path(validated["path"]).write_bytes(b"bad")
+            checked, _ = wait_for_job(call, call("start", {
+                "kind": "model_settings_job", "action": "verify", "asset_id": asset_id,
+            })["id"])
+            assert checked["job"]["output"]["assets"][0]["status"] == "invalid"
         archived, _ = wait_for_job(call, call("start", {
             **output, "action": "pack_archive", "model_id": "vendor.desktop",
         })["id"])

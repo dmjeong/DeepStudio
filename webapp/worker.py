@@ -1066,6 +1066,11 @@ def training_advice(context, payload):
     return {"status": "completed", "output": advise(project, index)}
 
 
+def layer_view(context, payload):
+    from studio_bridge.layer_view import feature_inspection
+    return feature_inspection(context, payload)
+
+
 def training_probe(context, payload):
     from studio_bridge.training_probe import training_probe as run
     return run(context, payload)
@@ -1076,7 +1081,7 @@ def experiment_evaluate(context, payload):
     return evaluate(context, payload)
 
 
-OPERATIONS = {"experiment_evaluate": experiment_evaluate, "training_probe": training_probe, "training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+OPERATIONS = {"layer_view": layer_view, "experiment_evaluate": experiment_evaluate, "training_probe": training_probe, "training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
               "gen_studio_manage": gen_studio_manage, "project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,
@@ -1116,7 +1121,7 @@ def run_job(request_path, monitor_parent=True):
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))
         os.environ["OMP_NUM_THREADS"] = str(threads)
-        if request["kind"] in {"experiment_evaluate", "train", "infer", "export", "annotation_assist", "training_probe"}:
+        if request["kind"] in {"layer_view", "experiment_evaluate", "train", "infer", "export", "annotation_assist", "training_probe"}:
             import torch
             torch.set_num_threads(threads)
         lock = (request_path.parent / "compute.lock" if parallel_cpu_job(request["kind"], request["payload"])

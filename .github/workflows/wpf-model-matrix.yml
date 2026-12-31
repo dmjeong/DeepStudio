@@ -9,6 +9,7 @@ on:
       - "python/**"
       - "webapp/**"
       - "tools/verify_wpf_models.py"
+      - "desktop/scripts/wpf_matrix_report.py"
   workflow_dispatch:
 
 permissions:
@@ -136,33 +137,12 @@ jobs:
         with:
           pattern: wpf-model-*
           path: model-acceptance
+      - name: Test report rejection criteria
+        run: python3 -B -m unittest discover -s desktop/tests -p test_wpf_matrix_report.py -v
       - name: Require a complete record for every catalog model
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from collections import Counter
-          import json
-          import os
-          from pathlib import Path
-
-          catalog = json.loads(Path("packaging/windows/models/default-model-catalog.json").read_text(encoding="utf-8"))
-          expected = Counter(row["model_id"] for row in catalog["models"])
-          results = [row for path in Path("model-acceptance").rglob("model-acceptance.json")
-                     for row in json.loads(path.read_text(encoding="utf-8"))["models"]]
-          recorded = Counter(row["model_id"] for row in results)
-          if expected != recorded:
-              raise SystemExit(f"Missing or duplicate records: missing={expected - recorded}, extra={recorded - expected}")
-          stages = ("train", "checkpoint_inference", "export", "onnx_inference")
-          failures = [row["model_id"] for row in results
-                      if any(row.get(stage, {}).get("status") != "passed" for stage in stages)]
-          if failures:
-              raise SystemExit(f"Model stages failed: {failures}")
-          invalid = [row["model_id"] for row in results
-                     if row.get("fixture") != {"images": {"train": 4, "val": 2, "test": 2}, "unique_rgb": 8}]
-          if invalid:
-              raise SystemExit(f"Missing disjoint training/validation/test fixtures: {invalid}")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write(f"All {len(results)} catalog models passed real training, checkpoint inference, "
-                            "FP32 export, and ONNX Runtime inference on Windows CPU. "
-                            "Each model used 4 train, 2 validation and 2 test images with distinct RGB content.\n")
-          PY
+        run: python3 desktop/scripts/wpf_matrix_report.py model-acceptance wpf-models.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-CPU-model-verification
+          path: wpf-models.csv
+          retention-days: 14

@@ -111,7 +111,7 @@ public partial class ModelSettingsPage : UserControl
         {
             var result = await workspace.RunWorkspaceJobAsync(
                 new { kind = "model_settings_job", action, path, asset_id = selected.Id },
-                action == "weights_prepare" ? "공식 사전학습 가중치 준비 중" : "사전학습 가중치 확인 중");
+                action == "weights_prepare" ? "사전학습 가중치 준비 중" : "사전학습 가중치 확인 중");
             var updated = ReadWeight(result.Output.GetProperty("assets")[0]);
             int index = weights.IndexOf(selected);
             if (index >= 0)

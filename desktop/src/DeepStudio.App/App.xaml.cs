@@ -248,6 +248,8 @@ public partial class ApplicationHost : Application
                 await window.CaptureSmokePageAsync(SmokePage.Analysis, "14-analysis-epochs.png");
                 window.Analysis.Tabs.SelectedIndex = 4;
                 await window.CaptureSmokePageAsync(SmokePage.Analysis, "15-analysis-logs.png");
+                window.Analysis.Tabs.SelectedIndex = 5;
+                await window.CaptureSmokePageAsync(SmokePage.Analysis, "16-analysis-replay.png");
                 WriteSmokeLog("WPF model analysis: U-Net Lite and CrackSegNet, three real runs, baseline, settings, paired loss curves, log selection and comparison CSV");
             }
             var copyDirectory = Path.Combine(root, "검증 복사본");

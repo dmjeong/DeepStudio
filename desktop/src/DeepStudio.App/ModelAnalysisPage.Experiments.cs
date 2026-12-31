@@ -56,7 +56,7 @@ public partial class ModelAnalysisPage
             "resume" => "Last에 저장된 모델·옵티마이저·난수 상태로 남은 에폭을 실행합니다. 데이터 로더 작업자의 개별 상태는 복원하지 않습니다.",
             _ => $"선택한 Best {ids.Length}개{(deployment is null ? "" : "와 배포 모델")}를 test 폴더에 실행하고 원본·판정 썸네일과 결과를 프로젝트에 남깁니다."
         };
-        if (MessageBox.Show(Window.GetWindow(this), $"{reference.Model} · {reference.Key.Id}\n\n{prompt}\n\n계속하시겠습니까?",
+        if (MessageBox.Show(Window.GetWindow(this), $"{reference.Model} · {reference.Key.Id}\n\n{prompt}\n\n신뢰할 수 있는 프로젝트와 가중치인지 확인하세요. 계속하시겠습니까?",
                 "실험 실행", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         experimentBusy = true;
         experimentStop = false;

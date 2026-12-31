@@ -28,9 +28,9 @@ def verified_digest(asset_id: str, path: Path) -> str:
         policy = policy_path().with_name("weights.json")
         if (policy.is_file() and policy.resolve() == policy and policy.stat().st_size <= 1024 * 1024):
             approved = json.loads(policy.read_bytes())
-            official = approved.get(asset_id)
+            official = approved.get(asset_id) if isinstance(approved, dict) else None
         if not isinstance(official, str) or not re.fullmatch("[0-9a-fA-F]{64}", official):
-            raise ValueError(f"{name} · 승인된 해시가 없습니다. 공식 가중치 받기를 이용하거나 "
+            raise ValueError(f"{name} · 승인된 해시가 없습니다. "
                              f"IT에 {policy} 등록을 요청하세요. SHA-256 · {digest}")
     if official and digest != official.lower() or short and not digest.startswith(short.group(1)):
         raise ValueError(f"{name}의 승인된 가중치와 해시가 다릅니다.")
@@ -40,7 +40,7 @@ def verified_digest(asset_id: str, path: Path) -> str:
         import torch
         from torchvision import models
 
-        backbone = "mobilenet_v2" if asset_id == "mobilenet_v2" else asset_id
+        backbone = "convnext_tiny" if asset_id == "convnext_v1_tiny" else asset_id
         with torch.device("meta"):
             expected = getattr(models, backbone)(weights=None).state_dict()
         actual = torch.load(path, map_location="meta", weights_only=True)
@@ -53,12 +53,13 @@ def verified_digest(asset_id: str, path: Path) -> str:
     return digest
 
 
-def import_approved(asset_id: str, path: Path, digest: str) -> Path:
+def import_approved(asset_id: str, path: Path, digest: str | None) -> Path:
     # Check the exact bytes we will hand to the existing atomic publisher.
     with tempfile.TemporaryDirectory(prefix="dvs-weight-") as folder:
         saved = Path(folder) / path.name
         shutil.copyfile(path, saved)
-        if verified_digest(asset_id, saved) != digest:
+        verified = verified_digest(asset_id, saved)
+        if digest is not None and verified != digest:
             raise ValueError("확인 이후 가중치가 변경되었습니다. 다시 선택하세요.")
         return assets.import_asset(asset_id, saved)
 

@@ -12,6 +12,15 @@ public partial class ModelAnalysisPage
         if (selected.Count != 2 || EpochTable.Items.Count == 0 || Scores.Items.Count == 0)
             throw new InvalidDataException($"두 학습 실행의 지표가 없습니다. {Note.Text}");
         VerifyLogSelection(1);
+        string input = Path.Combine(Path.GetDirectoryName(csvPath)!, "data", "images", "val", "0.png");
+        var scan = await workspace!.RunWorkspaceJobAsync(new
+        {
+            kind = "layer_view", project_path = workspace.ProjectPath, project_digest = workspace.DatasetDigest,
+            source = Identifier(selected[0].Key), image = input, tile = 0, threads = 1
+        }, "기준 Best 레이어 검사");
+        var images = scan.Output.GetProperty("previews");
+        if (images.GetArrayLength() < 5 || !images.EnumerateArray().All(x => File.Exists(Text(x, "path"))))
+            throw new InvalidDataException("분할 Best의 원본, 정답, 예측 또는 특징 지도가 누락되었습니다.");
         using var old = JsonDocument.Parse("""{"series":{"val_loss":[[1,0.2],[2147483648,1],[0,5],[3,null]]}}""");
         var points = Points(old.RootElement, "val_loss");
         if (points.Count != 2 || points[1] != .2 || points[3] is not null)

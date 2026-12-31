@@ -287,13 +287,16 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <StackPanel x:Name="MaskTools" Visibility="Collapsed">
-                            <UniformGrid Columns="5" Margin="-2,12,-2,10">
+                            <UniformGrid Columns="3" Margin="-2,12,-2,10">
                                 <RadioButton x:Name="BrushTool" GroupName="MaskTool" Content="브러시" IsChecked="True"
                                              Style="{StaticResource ToolChoice}" Checked="MaskToolChanged" ToolTip="마스크 칠하기"
                                              Tag="M8,13 L17,2 Q21,-1 21,3 L12,16 Z M8,13 C2,13 6,19 1,20 Q13,23 12,16"/>
                                 <RadioButton x:Name="EraseTool" GroupName="MaskTool" Content="지우개"
                                              Style="{StaticResource ToolChoice}" Checked="MaskToolChanged" ToolTip="마스크 지우기"
                                              Tag="M6,20 L1,15 L14,2 L21,9 L10,20 Z M6,10 L13,17 M10,20 H21"/>
+                                <RadioButton x:Name="RectangleTool" GroupName="MaskTool" Content="사각형"
+                                             Style="{StaticResource ToolChoice}" Checked="MaskToolChanged" ToolTip="사각형 · R"
+                                             AutomationProperties.AutomationId="DrawMaskRectangle" Tag="M3,4 H19 V18 H3 Z"/>
                                 <RadioButton x:Name="PolygonTool" GroupName="MaskTool" Content="다각형"
                                              Style="{StaticResource ToolChoice}" Checked="MaskToolChanged" ToolTip="꼭짓점으로 다각형 그리기"
                                              Tag="M3,8 L10,2 20,8 16,19 6,19 Z M1,6 h4 v4 h-4 Z M14,17 h4 v4 h-4 Z"/>
@@ -344,6 +347,8 @@
                                             </ComboBox>
                                         </StackPanel>
                                     </StackPanel>
+                                    <TextBlock Text="드래그한 영역의 배경만 채웁니다. Esc로 취소합니다."
+                                               Visibility="{Binding IsChecked, ElementName=RectangleTool, Converter={StaticResource VisibleWhen}}"/>
                                     <StackPanel Visibility="{Binding IsChecked, ElementName=PolygonTool, Converter={StaticResource VisibleWhen}}">
                                         <TextBlock Text="꼭짓점을 3개 이상 찍고 다각형을 닫으세요." TextWrapping="Wrap"/>
                                         <Button x:Name="FinishPolygonButton" Content="다각형 닫기" Click="ClosePolygon"
@@ -355,6 +360,8 @@
                                         <TextBlock x:Name="MaskSelectionDescription" TextWrapping="Wrap" Margin="0,5,0,0" />
                                         <Button x:Name="ReclassifyMaskButton" Content="선택 영역 클래스 변경" Click="ReclassifyMaskComponent"
                                                 Margin="0,4,0,0"/>
+                                        <Button x:Name="DuplicateMaskButton" Content="선택 영역 복제" Click="DuplicateSelected" Margin="0,4,0,0"
+                                                AutomationProperties.AutomationId="DuplicateMaskComponent" ToolTip="인접한 빈 공간에 복제 · Ctrl+D"/>
                                         <Button x:Name="DeleteMaskButton" Content="선택 영역 지우기" Click="DeleteMaskComponent" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -385,10 +392,14 @@
                             </Expander>
                         </StackPanel>
                         <StackPanel x:Name="BoxTools" Visibility="Collapsed">
-                            <UniformGrid Columns="2" Margin="0,10,0,4">
+                            <UniformGrid Columns="3" Margin="0,10,0,4">
                                 <RadioButton x:Name="DrawBoxTool" GroupName="BoxTool" Content="박스 그리기" IsChecked="True"
                                              Style="{StaticResource ToolChoice}" Checked="BoxToolChanged"
                                              Tag="M3,3 H19 V19 H3 Z M1,1 h4 v4 h-4 Z M17,17 h4 v4 h-4 Z"/>
+                                <RadioButton x:Name="EraseBoxTool" GroupName="BoxTool" Content="클릭 삭제"
+                                             Style="{StaticResource ToolChoice}" Checked="BoxToolChanged" ToolTip="클릭 삭제 · E"
+                                             AutomationProperties.AutomationId="EraseBoxAtPointer"
+                                             Tag="M6,20 L1,15 L14,2 L21,9 L10,20 Z M6,10 L13,17 M10,20 H21"/>
                                 <RadioButton x:Name="SelectBoxTool" GroupName="BoxTool" Content="선택 · 이동"
                                              Style="{StaticResource ToolChoice}" Checked="BoxToolChanged"
                                              Tag="M11,1 V21 M1,11 H21 M7,5 L11,1 15,5 M7,17 L11,21 15,17 M5,7 L1,11 5,15 M17,7 L21,11 17,15"/>
@@ -397,6 +408,8 @@
                             <ListBox x:Name="BoxList" DisplayMemberPath="Title" SelectionChanged="SelectObject" MinHeight="44" MaxHeight="144"
                                      AutomationProperties.AutomationId="DatasetBoxes" />
                             <Button x:Name="ChangeBoxClassButton" Content="선택 클래스 변경" Click="ChangeBoxClass" Margin="0,5,0,0" />
+                            <Button x:Name="DuplicateBoxButton" Content="선택 박스 복제" Click="DuplicateSelected" Margin="0,5,0,0"
+                                    AutomationProperties.AutomationId="DuplicateBox" ToolTip="인접한 빈 공간에 복제 · Ctrl+D"/>
                             <Button x:Name="DeleteBoxButton" Content="선택 박스 삭제" Click="DeleteBox" Margin="0,5,0,0" />
                             <UniformGrid Columns="2">
                                 <Button x:Name="BoxGridButton" Content="격자 복제" Margin="0,5,3,0" Click="OpenAnnotationGrid"

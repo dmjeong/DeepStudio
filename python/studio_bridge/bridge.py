@@ -410,6 +410,8 @@ class StudioBridge:
 
         _, source = self._inference_source(data)
         return review_image(source, data.get("index"), cam=bool(data.get("cam")), region_id=data.get("region_id"),
+                            cam_opacity=data.get("cam_opacity", .5), cam_low=data.get("cam_low", 0),
+                            cam_high=data.get("cam_high", 1),
                             segment_rules=data.get("segment_rules"), raw_mask=bool(data.get("raw_mask")))
 
     def inference_compare(self, data):

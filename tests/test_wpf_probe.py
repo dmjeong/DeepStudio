@@ -33,7 +33,7 @@ def test_builtin_layers_record_real_activations_and_gradients(tmp_path):
         response = request(bridge, "project_create", path=str(tmp_path / "project"),
                            name="레이어 관찰", task="segment", class_names=["crack"])
         project = response["project"]
-        fill_fixture(project, 64)
+        images = fill_fixture(project, 64)
         result = run_job(bridge, "train", 120, project_path=project["filepath"],
                          project_digest=response["project_digest"], options={
                              "model_id": "unet_lite", "training_mode": "builtin_scratch",
@@ -49,5 +49,29 @@ def test_builtin_layers_record_real_activations_and_gradients(tmp_path):
         assert any(row.get("gradient", {}).get("norm", 0) > 0 for row in rows)
         assert all(0 <= row["output"]["zero_fraction"] <= 1 and row["output"]["variance"] >= 0
                    for row in rows)
+        source = {"job_id": run["config_snapshot"]["job_id"], "run_id": run["run_id"]}
+        out = run_job(bridge, "layer_view", 90, project_path=project["filepath"], source=source,
+                      image=images[0], tile=0)["job"]["output"]
+        assert out["input_shape"] == [64, 64]
+        assert len(out["previews"]) >= 5
+        assert {"원본 영역", "정답", "예측"} <= {item["title"] for item in out["previews"]}
+        assert "crack 정답" in out["diagnostic"]
+        assert out["index"] == 0 and out["tiles"] == 1
+        from PIL import Image
+        for item in out["previews"]:
+            with Image.open(item["path"]) as thumbnail:
+                assert thumbnail.size == (64, 64) and thumbnail.mode == "RGB"
+                thumbnail.verify()
     finally:
         bridge.close()
+
+
+def test_feature_grid_cannot_silently_include_register_tokens():
+    from studio_bridge.layer_view import spatial_tensor
+    import torch
+    x = torch.ones((1, 5 + 32 * 16, 32))
+    x[:, :5] = 99
+    features, skip = spatial_tensor(x, (448, 224), 14)
+    assert skip == 5 and features.shape == (1, 32, 16)
+    assert torch.all(features == 1)
+    assert spatial_tensor(x[:, :-2], (448, 224), 14)[0] is None

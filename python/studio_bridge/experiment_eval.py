@@ -17,10 +17,11 @@ from core.inference_review import source_class
 from core.metrics import SegmentationMetrics
 from core.project import ProjectManager
 from core.segmentation_evaluation import load_segmentation_target, project_snapshot, segmentation_report
-from core.training_journal import journal_root
+from core.training_journal import analysis_history, journal_root
 from dataset.center_crop import center_crop_box
-from webapp.storage import digest, restore_project, write_json
-from .experiments import manifest, selected_run
+from webapp.storage import digest, read_json, restore_project, write_json
+from .experiments import fingerprint, manifest, selected_run
+from .experiment_origins import identity
 from .inference_compare import _detection_targets, _DEFECT_NAMES, NORMAL_NAMES
 
 
@@ -232,15 +233,58 @@ def _paired_summary(models, rows, key):
             f"과검 증가 {common('more_fp')}장 · 과검 감소 {common('less_fp')}장"), pairs
 
 
+def _lineage(rows):
+    for row in rows:
+        yield "원본·파생본", row["sha256"]
+        for parent in row.get("source_ids", []):
+            yield "원본·파생본", parent
+        for kind, name in row.get("group", {}).items():
+            yield kind, identity(name)
+
+
+def _verify_holdout(project, sources, current, samples):
+    """A current test image may have moved out of train since the run."""
+    archives = None
+    test = set(_lineage(samples))
+    for _, key, meta in sources:
+        previous = meta.get("dataset_key")
+        if not previous:
+            meta["origin_verified"] = False
+            continue
+        meta["origin_verified"] = True
+        if previous == current:
+            continue
+        if archives is None:
+            archives = analysis_history(project)[1]
+        folder = archives.get((key["job_id"], key["run_id"]))
+        if folder is None or not (folder / "inputs.json").is_file():
+            raise ValueError("시험셋이 변경됐습니다. 학습 당시의 inputs.json이 필요합니다.")
+        inputs = read_json(folder / "inputs.json")
+        if fingerprint(inputs) != previous:
+            raise ValueError("저장된 학습 원본 목록의 해시가 다릅니다.")
+        for required in inputs.get("required", []):
+            if any(required not in sample.get("group", {}) for sample in samples):
+                raise ValueError(f"학습 당시 필수 그룹 {required}가 새 시험 이미지에서 누락됐습니다.")
+        historical = (row for row in inputs["files"] if row.get("split") in ("train", "val")
+                      and row["type"] == "image")
+        for origin in _lineage(historical):
+            if origin in test:
+                raise ValueError(f"{key['run_id']}의 과거 학습·검증과 현재 시험 데이터가 겹칩니다. {origin[0]}")
+
+
 def evaluate(context, payload):
     project = restore_project(payload["project"])
     sources = _sources(project, payload)
     data = manifest(project)
+    if data["origin_gaps"]:
+        raise ValueError("시험 전 experiment_groups.json에 생성 이미지의 parent를 지정하세요. " +
+                         ", ".join(data["origin_gaps"]))
     if data["overlaps"]:
         raise ValueError("데이터 분할 간 중복으로 시험을 중단했습니다. " + ", ".join(data["overlaps"]))
     samples = [x for x in data["content"]["files"] if x.get("split") == "test" and x["type"] == "image"]
     if not samples:
         raise ValueError("시험(test) 폴더에 원본이 필요합니다. 검증 영상을 대신 쓰지 않습니다.")
+    _verify_holdout(project, sources, data["dataset_key"], samples)
     threads = payload.get("threads", 4)
     key = uuid.uuid4().hex
     folder = journal_root(ProjectManager.get_active_filepath(project)) / "evaluations"
@@ -302,12 +346,18 @@ def evaluate(context, payload):
             models.append(info)
         if manifest(project)["dataset_key"] != data["dataset_key"]:
             raise ValueError("시험 도중 원본 또는 라벨이 변경됐습니다. 다시 실행하세요.")
+        if any({i for i, row in enumerate(rows) if "reason" in row["models"][slot]} !=
+               {i for i, row in enumerate(rows) if "reason" in row["models"][0]} for slot in range(1, len(sources))):
+            raise ValueError("모델마다 평가 가능한 정답이 달라 비교를 중단했습니다. 판정 임계값을 확인하세요.")
         for row in rows:
             row["changes"] = [[transition(a, b, project.task == "classify") for b in row["models"]]
                               for a in row["models"]]
         summary, pairs = _paired_summary(models, rows, data["dataset_key"])
         report = {"id": key, "paired_summary": summary, "pairs": pairs, "task": project.task, "dataset_key": data["dataset_key"], "roi": roi, "threads": threads,
                   "models": models, "rows": rows, "policy": "분할은 원본 크기 픽셀, 8연결 성분. 분할·탐지 동일 클래스 IoU ≥ 0.5 일대일. 분류 Top-1. 이상검출 저장 임계값. 시간은 첫 장 포함 CPU 추론 호출 전체."}
+        unknown = [m["label"] for m in models if not m["origin_verified"]]
+        if unknown:
+            report["policy"] += " 학습 시점 원본과의 중복 미확인 모델 " + ", ".join(unknown)
         write_json(stage / "summary.json", report)
         write_json(stage / "inputs.json", data["content"])
         stage.rename(final)

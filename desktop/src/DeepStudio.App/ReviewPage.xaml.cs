@@ -31,7 +31,66 @@ public partial class ReviewPage : UserControl
     private int offset, count, pageRevision, imageRevision;
     private const int PerPage = 60;
 
-    public ReviewPage() => InitializeComponent();
+    private readonly System.Windows.Threading.DispatcherTimer camTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private static string CamPreferences => Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData), "DeepVisionStudio", "review-heatmap.json");
+
+    public ReviewPage()
+    {
+        InitializeComponent();
+        try
+        {
+            if (File.Exists(CamPreferences) && JsonSerializer.Deserialize<int[]>(File.ReadAllText(CamPreferences))
+                is [int opacity, int low, int high] && opacity is >= 0 and <= 100 && 0 <= low && low < high && high <= 100)
+                (CamOpacity.Value, CamLow.Value, CamHigh.Value) = (opacity, low, high);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.WriteLine(ex.Message);
+        }
+        foreach (var slider in new[] { CamOpacity, CamLow, CamHigh }) slider.ValueChanged += ChangeCam;
+        camTimer.Tick += async (_, _) =>
+        {
+            camTimer.Stop();
+            SaveCamPreferences();
+            if (CamControls.IsVisible && Cam.IsChecked == true && GridMode.IsChecked != true)
+                await LoadImageAsync(displayOnly: true);
+        };
+    }
+
+    private void SaveCamPreferences()
+    {
+        string path = CamPreferences;
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new[] { (int)CamOpacity.Value, (int)CamLow.Value, (int)CamHigh.Value }));
+            File.Move(temporary, path, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Note.Text = $"열지도 설정을 저장하지 못했습니다. {ex.Message}";
+            try { File.Delete(temporary); } catch (Exception cleanup) { System.Diagnostics.Trace.WriteLine(cleanup.Message); }
+        }
+    }
+
+    private void ChangeCam(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (CamLow.Value >= CamHigh.Value)
+        {
+            if (sender == CamLow) CamLow.Value = CamHigh.Value - 1;
+            else CamHigh.Value = CamLow.Value + 1;
+            return;
+        }
+        // Invalidate pending overlays without detaching either side of the image comparison.
+        imageRevision++;
+        camTimer.Stop();
+        camTimer.Start();
+    }
+
+    private void ResetCam(object sender, RoutedEventArgs e) =>
+        (CamOpacity.Value, CamLow.Value, CamHigh.Value) = (50, 0, 100);
 
     // Keep both images in view. Move groups of commands, never the canvases, to a second row.
     private void ReviewPaneResized(object sender, SizeChangedEventArgs e)
@@ -105,6 +164,12 @@ public partial class ReviewPage : UserControl
 
     private void ClearImage(bool keepRegions = false)
     {
+        if (camTimer.IsEnabled)
+        {
+            camTimer.Stop();
+            SaveCamPreferences();
+        }
+        CamControls.Visibility = Visibility.Collapsed;
         imageRevision++;
         originalImage = truthImage = null;
         RefreshSource();
@@ -622,9 +687,10 @@ public partial class ReviewPage : UserControl
             await LoadImageAsync(region.Index);
     }
 
-    private async Task LoadImageAsync(int regionId = DefaultView)
+    private async Task LoadImageAsync(int regionId = DefaultView, bool displayOnly = false)
     {
-        ClearImage(keepRegions: regionId != DefaultView);
+        if (!displayOnly)
+            ClearImage(keepRegions: regionId != DefaultView);
         int revision = imageRevision;
         if (workspace is null || runId.Length == 0 || Rows.SelectedItem is not Row row)
             return;
@@ -633,12 +699,23 @@ public partial class ReviewPage : UserControl
             var image = await workspace.RequestAsync("inference_image", new
             {
                 project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
+                cam_opacity = CamOpacity.Value / 100, cam_low = CamLow.Value / 100, cam_high = CamHigh.Value / 100,
                 region_id = regionId >= 0 ? regionId : (int?)null,
                 raw_mask = regionId == RawMask,
                 segment_rules = overrides,
             });
             if (revision != imageRevision)
                 return;
+            if (!ReferenceEquals(row, Rows.SelectedItem) || image.GetProperty("index").GetInt32() != row.Index)
+                return;
+            if (displayOnly)
+            {
+                Result.Source = Decode(Text(image, "result_png"));
+                return;
+            }
+            bool hasCam = image.TryGetProperty("cam_available", out var available) && available.ValueKind == JsonValueKind.True;
+            CamControls.Visibility = hasCam && Cam.IsChecked == true && regionId == DefaultView
+                ? Visibility.Visible : Visibility.Collapsed;
             originalImage = Decode(Text(image, "original_png"));
             truthImage = Decode(Text(image, "ground_truth_png"));
             RefreshSource();
@@ -667,6 +744,8 @@ public partial class ReviewPage : UserControl
                 ? (filtered ? "기준 적용 전 픽셀 IoU  ·  " : "") +
                   string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
                 : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
+            if (Cam.IsChecked == true && !hasCam && string.IsNullOrEmpty(Metrics.Text))
+                Metrics.Text = "이 결과에 저장된 열지도가 없습니다. 지원 모델에서 열지도를 체크한 뒤 추론하세요.";
         }
         catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
     }

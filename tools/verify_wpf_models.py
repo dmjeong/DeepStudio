@@ -241,6 +241,9 @@ def verify(spec, args, row):
             row["options"] = options
             if asset and not asset["path"]:
                 raise FileNotFoundError(f"필수 가중치 {asset['id']} ({asset['file']})")
+            if asset and os.environ.get("DEEPSTUDIO_ACCEPTANCE_OFFLINE") == "1":
+                from models.builtin_assets import builtin_asset_path
+                builtin_asset_path(asset["id"], verify=True)
             row["pretrained_asset"] = asset["id"] if asset else None
             # Keep source resolution small even when a native detector internally uses 640.
             images = fill_fixture(project["project"], min(128, options["input_size"]))
@@ -257,6 +260,8 @@ def verify(spec, args, row):
                 raise RuntimeError("학습된 모델의 ID, 에폭 또는 Best 체크포인트가 요청과 다릅니다.")
             row["train"] = {"status": "passed", "seconds": round(time.monotonic() - started, 3),
                             "epochs": run["epochs_done"], "best_epoch": run["best_epoch"],
+                            "runtime": run["config_snapshot"].get("runtime", {}),
+                            "checkpoint_sha256": run["config_snapshot"].get("checkpoint_sha256"),
                             "checkpoint_bytes": Path(checkpoint).stat().st_size}
             row["stage"] = "checkpoint_inference"
             started = time.monotonic()

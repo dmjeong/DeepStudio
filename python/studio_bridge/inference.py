@@ -177,7 +177,8 @@ def review(root, project, data):
     return page
 
 
-def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_rules=None, raw_mask=False):
+def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_rules=None, raw_mask=False,
+                 cam_opacity=.5, cam_low=0, cam_high=1):
     import numpy as np
     from PIL import Image
     from core.heatmap import render_heatmap
@@ -189,6 +190,7 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
     if record.get("index") != index:
         raise ValueError("추론 이미지 번호가 다릅니다.")
     original = overlay = labels = truth = None
+    cam_available = False
     details = record.get("details") or {}
     regions = details.get("segmentation_regions") or []
     kept = details.get("defects") or []
@@ -214,8 +216,9 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
             heatmap = record.get("heatmap")
             if region_id is not None and "labels" in stored:
                 labels = stored["labels"]
-            if cam and region_id is None and heatmap and original is not None and "activation" in stored:
-                _, overlay = render_heatmap(stored["activation"], original, .5, 0, 1,
+            cam_available = bool(heatmap and original is not None and "activation" in stored)
+            if cam and region_id is None and cam_available:
+                _, overlay = render_heatmap(stored["activation"], original, cam_opacity, cam_low, cam_high,
                                             valid_mask=stored["valid_mask"] if "valid_mask" in stored else None)
                 if heatmap.get("detections") is not None:
                     overlay = draw_detection_boxes(overlay, heatmap["detections"])
@@ -253,7 +256,7 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
         image.save(stream, format="PNG")
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
-    return {"index": index, "path": record["image_path"], "original_png": encode(original),
+    return {"index": index, "path": record["image_path"], "original_png": encode(original), "cam_available": cam_available,
             "result_png": encode(overlay if overlay is not None else original), "ground_truth_png": encode(truth),
             "evaluation": details.get("segmentation_evaluation"), "defects": kept, "filtered": filtered,
             "detections": details.get("detections", []), "regions": regions, "error": record.get("error", "")}

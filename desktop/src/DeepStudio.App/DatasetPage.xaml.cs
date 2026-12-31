@@ -105,6 +105,23 @@ public partial class DatasetPage : UserControl
             throw new InvalidDataException("합성 정답의 편집 위치가 배경이 아닙니다.");
 
         SetZoom(2);
+        RectangleTool.IsChecked = true;
+        StartRectangle(new(3, 2), 1);
+        PreviewRectangle(new(2, 1));
+        FinishRectangle(null);
+        if (edited.IsDirty || stroking)
+            throw new InvalidDataException("사각형 취소가 남긴 변경이 있습니다.");
+        StartRectangle(new(3, 2), 1);
+        FinishRectangle(new(2, 1));
+        SelectMaskTool.IsChecked = true;
+        SelectMaskComponent(2, 1);
+        DuplicateSelected(this, new RoutedEventArgs());
+        if (edited.Pixels.Span[edited.Width + 5] != 1 || selectedComponent?.Bounds != new MaskRect(5, 1, 2, 2))
+            throw new InvalidDataException("사각형 또는 연결 영역 복제 결과가 다릅니다.");
+        Undo(this, new RoutedEventArgs());
+        Undo(this, new RoutedEventArgs());
+        if (edited.IsDirty) throw new InvalidDataException("사각형과 복제를 되돌리지 못했습니다.");
+        BrushTool.IsChecked = true;
         edited.BeginStroke(column, row, 2, 1);
         RenderChanges();
         edited.EndStroke();
@@ -383,6 +400,12 @@ public partial class DatasetPage : UserControl
         bool erasing = EraseTool.IsChecked == true;
         byte id = erasing ? (byte)0 : checked((byte)((Label)Classes.SelectedItem).Id);
         Canvas.Focus();
+        if (RectangleTool.IsChecked == true)
+        {
+            if (Canvas.CaptureMouse()) StartRectangle(point, id);
+            e.Handled = true;
+            return;
+        }
         if (FillTool.IsChecked == true)
         {
             bool changed = mask.FillConnected((int)point.X, (int)point.Y, id);
@@ -438,6 +461,11 @@ public partial class DatasetPage : UserControl
         if (!stroking || mask is null)
             return;
         var point = e.GetPosition(Canvas);
+        if (rectangleStart is not null)
+        {
+            PreviewRectangle(point);
+            return;
+        }
         mask.ContinueStroke((int)point.X, (int)point.Y);
         RenderChanges();
     }
@@ -451,6 +479,12 @@ public partial class DatasetPage : UserControl
         }
         if (!stroking || mask is null)
             return;
+        if (rectangleStart is not null)
+        {
+            FinishRectangle(e.GetPosition(Canvas));
+            e.Handled = true;
+            return;
+        }
         ContinueStroke(sender, e);
         stroking = false;
         mask.EndStroke();
@@ -468,6 +502,11 @@ public partial class DatasetPage : UserControl
         }
         if (!stroking || mask is null)
             return;
+        if (rectangleStart is not null)
+        {
+            FinishRectangle(null);
+            return;
+        }
         stroking = false;
         mask.CancelStroke();
         RenderChanges();
@@ -501,6 +540,7 @@ public partial class DatasetPage : UserControl
 
     private void ClearAnnotations()
     {
+        FinishRectangle(null);
         EndGridPick();
         draftTimer?.Stop();
         draftOrigin = null;
@@ -570,7 +610,7 @@ public partial class DatasetPage : UserControl
         UpdateReviewControls(ready);
         UpdateMaskSelectionControls(ready);
         UpdateMaskObjectControls(ready);
-        Classes.IsEnabled = !loading && !WorkspaceBusy() && !IsDrawingBox && polygonPoints.Count == 0;
+        Classes.IsEnabled = !loading && !WorkspaceBusy() && !stroking && !IsDrawingBox && polygonPoints.Count == 0;
         RefreshBrushPreview();
     }
 
@@ -594,6 +634,12 @@ public partial class DatasetPage : UserControl
 
     private async void CanvasKey(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && rectangleStart is not null)
+        {
+            FinishRectangle(null);
+            e.Handled = true;
+            return;
+        }
         if (loading || stroking)
             return;
         if (polygonPoints.Count != 0 && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Escape or Key.Back or Key.Enter)

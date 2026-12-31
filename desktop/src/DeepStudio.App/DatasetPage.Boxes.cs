@@ -33,6 +33,7 @@ public partial class DatasetPage
     private void ConfigureTools(string task)
     {
         datasetTask = task;
+        EnsureCanvasShortcuts();
         MaskTools.Visibility = task == "segment" ? Visibility.Visible : Visibility.Collapsed;
         BoxTools.Visibility = IsBoxTask ? Visibility.Visible : Visibility.Collapsed;
         ImageClassTools.Visibility = IsImageClassTask ? Visibility.Visible : Visibility.Collapsed;
@@ -105,7 +106,7 @@ public partial class DatasetPage
     private void UpdateBoxControls(bool ready)
     {
         bool selected = boxEditing is not null && selectedBox >= 0 && selectedBox < boxEditing.Rows.Length;
-        DeleteBoxButton.IsEnabled = ready && selected;
+        DuplicateBoxButton.IsEnabled = DeleteBoxButton.IsEnabled = ready && selected;
         ChangeBoxClassButton.IsEnabled = ready && selected && Classes.SelectedItem is Label;
         BoxList.IsEnabled = ready;
     }
@@ -187,7 +188,9 @@ public partial class DatasetPage
     {
         if (BoxInstructions is null)
             return;
-        BoxInstructions.Text = SelectBoxTool.IsChecked == true
+        BoxInstructions.Text = EraseBoxTool?.IsChecked == true
+            ? "클릭한 위치의 맨 위 박스를 삭제합니다. 빈 공간은 변경하지 않습니다."
+            : SelectBoxTool.IsChecked == true
             ? "박스를 선택해 끌면 이동합니다. 탐지 박스는 모서리를 끌어 크기를 바꿉니다."
             : datasetTask == "obb"
                 ? "첫 변의 양 끝, 반대편 점 순서로 세 번 클릭합니다."
@@ -206,7 +209,9 @@ public partial class DatasetPage
             return;
         var point = Position(e);
         Canvas.Focus();
-        if (SelectBoxTool.IsChecked == true)
+        if (EraseBoxTool.IsChecked == true)
+            EraseBoxAt(point);
+        else if (SelectBoxTool.IsChecked == true)
         {
             resizeAnchor = ResizeAnchor(point);
             if (resizeAnchor is null)
@@ -224,6 +229,17 @@ public partial class DatasetPage
                 StartBoxDrag(point, -1, label.Id);
         }
         e.Handled = true;
+    }
+
+    private void EraseBoxAt(BoxPoint point)
+    {
+        if (boxEditing?.DeleteAt(point) == true)
+        {
+            selectedBox = -1;
+            RedrawBoxes();
+            Note.Text = "클릭한 박스를 삭제했습니다. 실행 취소로 복원할 수 있습니다.";
+        }
+        else Note.Text = "이 위치에 박스가 없습니다.";
     }
 
     private BoxPoint? ResizeAnchor(BoxPoint point)
@@ -381,6 +397,21 @@ public partial class DatasetPage
     {
         await ActivateAsync();
         var editing = boxEditing ?? throw new InvalidDataException(Note.Text);
+        var tiny = datasetTask == "obb"
+            ? BoxLabel.Oriented(0, new(.05, .05), new(.15, .05), new(.05, .15), imageWidth, imageHeight)
+            : BoxLabel.Rectangle(0, new(.05, .05), new(.15, .15));
+        selectedBox = editing.Add(tiny ?? throw new InvalidDataException("검증용 박스를 만들지 못했습니다."));
+        RedrawBoxes();
+        DuplicateSelected(this, new RoutedEventArgs());
+        if (editing.Rows.Length != 2 || selectedBox != 1)
+            throw new InvalidDataException("박스 복제 결과가 다릅니다.");
+        EraseBoxTool.IsChecked = true;
+        EraseBoxAt(new(.1, .1));
+        if (editing.Rows.Length != 1 || editing.Rows[0] == tiny)
+            throw new InvalidDataException("클릭 삭제 결과가 다릅니다.");
+        for (int i = 0; i < 3; i++) Undo(this, new RoutedEventArgs());
+        if (editing.IsDirty) throw new InvalidDataException("박스 편집 취소 실패");
+        DrawBoxTool.IsChecked = true;
         var label = datasetTask == "obb"
             ? BoxLabel.Oriented(0, new(.2, .2), new(.65, .35), new(.25, .65), imageWidth, imageHeight)
             : BoxLabel.Rectangle(0, new(.2, .25), new(.65, .75));

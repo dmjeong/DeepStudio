@@ -36,6 +36,7 @@ public partial class DatasetPage
         new("grid", "격자 복제", new(Key.G)), new("overlay", "정답 오버레이", new(Key.O)),
         new("fit", "화면 맞춤", new(Key.D0)), new("actual", "원본 크기 1:1", new(Key.D1, ModifierKeys.Control)),
         new("undo", "실행 취소", new(Key.Z, ModifierKeys.Control)), new("redo", "다시 실행", new(Key.Y, ModifierKeys.Control)),
+        new("duplicate", "선택 복제", new(Key.D, ModifierKeys.Control)),
         new("delete", "선택 삭제", new(Key.Delete)), new("save", "정답 저장", new(Key.S, ModifierKeys.Control)),
         new("save_next", "정답 저장 후 다음", new(Key.Enter, ModifierKeys.Control)),
         new("review_next", "검수 완료 후 다음", new(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift)),
@@ -44,9 +45,13 @@ public partial class DatasetPage
     private static readonly ShortcutSpec[] MaskShortcuts =
     [
         new("brush", "브러시", new(Key.B)), new("erase", "지우개", new(Key.E)),
+        new("rectangle", "사각형", new(Key.R)),
         new("polygon", "다각형", new(Key.P)), new("fill", "연결 영역 채우기", new(Key.F)),
     ];
-    private static readonly ShortcutSpec[] BoxShortcuts = [new("draw", "박스 그리기", new(Key.R))];
+    private static readonly ShortcutSpec[] BoxShortcuts =
+    [
+        new("draw", "박스 그리기", new(Key.R)), new("erase", "클릭 삭제", new(Key.E)),
+    ];
 
     private string shortcutTask = "";
     private Dictionary<string, ShortcutChord?> shortcutBindings = [];
@@ -69,12 +74,45 @@ public partial class DatasetPage
             string path = ShortcutPath(shortcutTask);
             if (File.Exists(path) && JsonSerializer.Deserialize<Dictionary<string, ShortcutChord?>>(File.ReadAllText(path)) is { } stored)
             {
-                var bound = specs.ToDictionary(spec => spec.Id, spec => stored.TryGetValue(spec.Id, out var key) ? key : spec.Default);
+                var bound = MergeBindings(specs, stored);
                 if (ShortcutError(bound) is null)
                     shortcutBindings = bound;
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
+        UpdateToolHints();
+    }
+
+    private static Dictionary<string, ShortcutChord?> MergeBindings(
+        ShortcutSpec[] specs, Dictionary<string, ShortcutChord?> stored)
+    {
+        // Preserve all saved user bindings if a newly introduced default key is already taken.
+        var occupied = specs.Where(item => stored.ContainsKey(item.Id))
+            .Select(item => stored[item.Id]).OfType<ShortcutChord>().ToHashSet();
+        return specs.ToDictionary(spec => spec.Id, spec => stored.TryGetValue(spec.Id, out var key)
+            ? key : occupied.Contains(spec.Default) ? (ShortcutChord?)null : spec.Default);
+    }
+
+    private void UpdateToolHints()
+    {
+        foreach (var spec in ShortcutSpecs(shortcutTask))
+        {
+            FrameworkElement? tool = spec.Id switch
+            {
+                "duplicate" => IsBoxTask ? DuplicateBoxButton : DuplicateMaskButton,
+                "select" => IsBoxTask ? SelectBoxTool : SelectMaskTool,
+                "erase" => IsBoxTask ? EraseBoxTool : EraseTool,
+                "rectangle" => RectangleTool,
+                "brush" => BrushTool,
+                "polygon" => PolygonTool,
+                "draw" => DrawBoxTool,
+                "fill" => FillTool,
+                _ => null,
+            };
+            if (tool is null) continue;
+            string caption = spec.Id == "duplicate" ? "인접한 빈 공간에 복제" : spec.Name;
+            tool.ToolTip = shortcutBindings[spec.Id] is { } chord ? $"{caption} · {chord.Label}" : caption;
+        }
     }
 
     private static string? ShortcutError(Dictionary<string, ShortcutChord?> proposed)
@@ -93,6 +131,13 @@ public partial class DatasetPage
             var keys = JsonSerializer.Deserialize<Dictionary<string, ShortcutChord?>>(JsonSerializer.Serialize(defaults));
             if (keys is null || ShortcutError(keys) is not null || keys.Any(pair => pair.Value != defaults[pair.Key]))
                 throw new InvalidOperationException("라벨링 기본 단축키를 저장하거나 읽을 수 없습니다.");
+            var previous = new Dictionary<string, ShortcutChord?>(defaults);
+            previous.Remove("duplicate");
+            previous["select"] = defaults["duplicate"];
+            var migrated = MergeBindings(ShortcutSpecs(task), previous);
+            if (migrated["select"] != defaults["duplicate"] || migrated["duplicate"] != null ||
+                ShortcutError(migrated) is not null)
+                throw new InvalidOperationException("기존 사용자 단축키를 보존하지 못했습니다.");
             QtProfile(keys);
             if (keys["review_next"] != new ShortcutChord(Key.Enter, ModifierKeys.Control) || ShortcutError(keys) is not null)
                 throw new InvalidOperationException("Qt 검수 단축키 충돌");
@@ -211,6 +256,7 @@ public partial class DatasetPage
                 }
                 finally { File.Delete(temporary); }
                 shortcutBindings = draft;
+                UpdateToolHints();
                 dialog.DialogResult = true;
             }
             catch (Exception writeError) when (writeError is IOException or UnauthorizedAccessException)
@@ -258,7 +304,9 @@ public partial class DatasetPage
         {
             case "select": (IsBoxTask ? SelectBoxTool : SelectMaskTool).IsChecked = true; break;
             case "brush": BrushTool.IsChecked = true; break;
-            case "erase": EraseTool.IsChecked = true; break;
+            case "erase": (IsBoxTask ? EraseBoxTool : EraseTool).IsChecked = true; break;
+            case "rectangle": RectangleTool.IsChecked = true; break;
+            case "duplicate": DuplicateSelected(sender, e); break;
             case "polygon": PolygonTool.IsChecked = true; break;
             case "fill": FillTool.IsChecked = true; break;
             case "draw": DrawBoxTool.IsChecked = true; break;

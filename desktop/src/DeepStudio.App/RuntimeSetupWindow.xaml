@@ -21,6 +21,7 @@
                     <TextBlock Margin="0,7" Text="DISK-06   설치 드라이브에 표시된 여유 공간을 확보한 후 다시 시도하세요. 프로젝트와 학습 결과는 그대로 유지됩니다."/>
                     <WrapPanel Margin="0,12,0,0">
                         <Button Margin="0,0,8,8" Style="{StaticResource PrimaryButton}" Click="Retry" Content="자동 설정 재시도"/>
+                        <Button Margin="0,0,8,8" Click="LaunchDriver" Content="IT 승인 드라이버 설치…" ToolTip="승인된 로컬 파일만 확인 후 수동으로 실행합니다."/>
                         <Button Margin="0,0,8,8" Click="ChooseGpu" Content="GPU 환경 가져오기"/>
                         <Button Margin="0,0,8,8" Click="SelectCpu" Content="CPU 환경 사용"/>
                         <Button Margin="0,0,8,8" Click="Test" Content="연산 재검사"/>

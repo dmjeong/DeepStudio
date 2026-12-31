@@ -1,5 +1,6 @@
 """Exercise the actual signed Python worker, installation gate and project job path."""
 from hashlib import sha256
+import os
 import json
 from pathlib import Path
 import zipfile
@@ -127,7 +128,7 @@ def test_swapped_package_cannot_publish(tmp_path, setup):
     assert installed_model_path(info["id"]) is None
 
 
-@pytest.mark.skipif(__import__("os").name == "nt", reason="Windows native trust must come from Program Files")
+@pytest.mark.skipif(os.name == "nt", reason="Windows native trust must come from Program Files")
 def test_real_native_job_through_remote_bridge(tmp_path, setup):
     path = make(setup)
     with connection(tmp_path / "jobs") as call:
@@ -143,7 +144,6 @@ def test_real_native_job_through_remote_bridge(tmp_path, setup):
             setattr(project.data, split + "_dir", str(images))
             Image.new("L", (8, 8), intensity).save(images / "sample.png")
         ProjectManager.save(project)
-        from webapp.storage import project_view
         run = {"kind": "model_settings_job", "action": "pack_run", "model_id": "sample.bright_classify",
                "project_path": project_view(project)["filepath"], "version": "1.0.0"}
         for operation, key, expected in (("train", "cutoff", 45), ("infer", "bright", 64),
@@ -210,3 +210,24 @@ def test_import_recognizes_deployable_model_without_opening_foreign_code(tmp_pat
     encrypted.write_bytes(b"bad")
     with pytest.raises(ValueError, match="암호화"):
         job("model_preview", path=str(encrypted), project=project)
+
+
+def test_unpinned_weight_requires_it_file_digest(tmp_path, monkeypatch, setup):
+    monkeypatch.setenv("DVS_USER_WEIGHTS_DIR", str(tmp_path / "user-weights"))
+    monkeypatch.setenv("DVS_BUILTIN_ASSETS_DIR", str(tmp_path / "bundle"))
+    path = tmp_path / "local.pt"
+    with zipfile.ZipFile(path, "w") as stream:
+        stream.writestr("test", "fixture")
+    asset_id = "libreyolo_classify_mobilenetv4_small"
+    options = {"path": str(path), "asset_id": asset_id}
+    with pytest.raises(ValueError, match="승인"):
+        job("weights_import", **options)
+    policy = tmp_path / "weights.json"
+    policy.write_text(json.dumps({asset_id: sha256(path.read_bytes()).hexdigest()}), encoding="utf-8")
+    saved = job("weights_import", **options)["assets"][0]
+    assert saved["status"] == "ready"
+    path.write_bytes(b"different")
+    with pytest.raises(ValueError, match="해시"):
+        job("weights_import", **options)
+    Path(saved["path"]).write_bytes(b"changed")
+    assert job("verify", asset_id=asset_id)["assets"][0]["status"] == "invalid"

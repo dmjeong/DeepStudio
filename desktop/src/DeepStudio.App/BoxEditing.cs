@@ -101,7 +101,7 @@ internal sealed record BoxLabel(int ClassId, ImmutableArray<double> Coordinates)
     {
         double dx = (double)x / width;
         double dy = (double)y / height;
-        if (Corners.Any(point => point.X + dx > 1 || point.Y + dy > 1))
+        if (Corners.Any(point => point.X + dx is < 0 or > 1 || point.Y + dy is < 0 or > 1))
             return null;
         return Rotated
             ? new(ClassId, [.. Coordinates.Select((value, index) => value + (index % 2 == 0 ? dx : dy))])
@@ -162,6 +162,39 @@ internal sealed class BoxEditing
     {
         ReplaceRows(Rows.Add(label));
         return Rows.Length - 1;
+    }
+
+    internal int Duplicate(int index, int width, int height)
+    {
+        if ((uint)index >= Rows.Length || width <= 0 || height <= 0) return -1;
+        var seed = Rows[index];
+        var corners = seed.Corners;
+        int w = 1 + (int)Math.Ceiling((corners.Max(p => p.X) - corners.Min(p => p.X)) * width);
+        int h = 1 + (int)Math.Ceiling((corners.Max(p => p.Y) - corners.Min(p => p.Y)) * height);
+        // Use conservative axis-aligned bounds even for rotated boxes.
+        foreach (var (dx, dy) in new[] { (w, 0), (0, h), (-w, 0), (0, -h), (w, h), (-w, h), (-w, -h), (w, -h) })
+        {
+            if (seed.GridCopy(dx, dy, width, height) is not { } copy) continue;
+            var points = copy.Corners;
+            double left = points.Min(p => p.X), top = points.Min(p => p.Y),
+                right = points.Max(p => p.X), bottom = points.Max(p => p.Y);
+            if (!Rows.Any(row =>
+                {
+                    var other = row.Corners;
+                    return other.Min(p => p.X) < right && other.Max(p => p.X) > left &&
+                           other.Min(p => p.Y) < bottom && other.Max(p => p.Y) > top;
+                })) return Add(copy);
+        }
+        return -1;
+    }
+
+    internal bool DeleteAt(BoxPoint point)
+    {
+        if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || point != point.Clamp()) return false;
+        int index = HitTest(point);
+        if (index < 0) return false;
+        Delete(index);
+        return true;
     }
 
     internal bool ApplyGrid(IEnumerable<BoxLabel> copies, int? replaceIndex = null)

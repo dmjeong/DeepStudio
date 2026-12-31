@@ -192,7 +192,8 @@
                         </Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,6">
                             <StackPanel x:Name="ImageActions" DockPanel.Dock="Right" Orientation="Horizontal">
-                                <CheckBox x:Name="Cam" Content="열지도" VerticalAlignment="Center" Click="RefreshImage" Margin="14,0,0,0"/>
+                                <CheckBox x:Name="Cam" Content="열지도" VerticalAlignment="Center" Click="RefreshImage"
+                                          ToolTip="추론 전에 체크하면 지원 모델의 반응 지도를 기록합니다. 저장한 지도의 표시 강도는 다시 추론하지 않고 조절합니다." Margin="14,0,0,0"/>
                                 <CheckBox x:Name="GridMode" Content="격자 보기" VerticalAlignment="Center" Margin="14,0,8,0" Click="ChangeView"/>
                                 <Button x:Name="RulesButton" Content="판정 기준" Click="OpenRules" Visibility="Collapsed"
                                         IsEnabled="{Binding CanEdit}" Margin="6,0,0,0"/>
@@ -227,7 +228,34 @@
                         </DockPanel>
                         <Grid Grid.Row="1" x:Name="DetailImages">
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <DockPanel x:Name="CamControls" Grid.Row="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="초기화" ToolTip="열지도 표시만 기본값으로 되돌립니다."
+                                        Padding="6,3" Style="{StaticResource ReviewLink}" Click="ResetCam"/>
+                                <UniformGrid Rows="1" Columns="3">
+                                    <UniformGrid.Resources>
+                                        <Style TargetType="Slider">
+                                            <Setter Property="Maximum" Value="100"/>
+                                            <Setter Property="TickFrequency" Value="1"/>
+                                            <Setter Property="IsSnapToTickEnabled" Value="True"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="3,0,7,0"/>
+                                        </Style>
+                                    </UniformGrid.Resources>
+                                    <DockPanel ToolTip="0%는 원본, 100%는 열지도 색상입니다.">
+                                        <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamOpacity, Path=Value, StringFormat='농도 {0:0}%'}" Width="68"/>
+                                        <Slider x:Name="CamOpacity" Value="50" AutomationProperties.Name="열지도 불투명도"/>
+                                    </DockPanel>
+                                    <DockPanel ToolTip="하한 미만은 원본을 그대로 표시합니다. 판정에는 영향을 주지 않습니다.">
+                                        <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamLow, Path=Value, StringFormat='하한 {0:0}%'}" Width="66"/>
+                                        <Slider x:Name="CamLow" Maximum="99" AutomationProperties.Name="열지도 표시 하한"/>
+                                    </DockPanel>
+                                    <DockPanel ToolTip="상한 이상의 반응을 가장 강한 색으로 표시합니다.">
+                                        <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamHigh, Path=Value, StringFormat='상한 {0:0}%'}" Width="68"/>
+                                        <Slider x:Name="CamHigh" Minimum="1" Value="100" AutomationProperties.Name="열지도 표시 상한"/>
+                                    </DockPanel>
+                                </UniformGrid>
+                            </DockPanel>
                             <DockPanel MinHeight="32" Margin="0,0,0,5">
                                 <CheckBox x:Name="TruthToggle" DockPanel.Dock="Right" Content="정답 보기"
                                           VerticalAlignment="Center" IsEnabled="False" Click="ToggleTruth"/>

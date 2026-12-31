@@ -45,3 +45,20 @@ python desktop\scripts\wpf_installer.py build --payload C:\dvs\payload --output 
 - NVIDIA 실기에서 GPU 자동 선택, GPU별 연산 재검사, 드라이버 불일치, GPU 팩 누락, 변조, 사내 공유 차단, 디스크 부족, CPU 복원과 이전 환경 복원을 확인합니다.
 - MSI에서 파일이 누락된 상황은 시험용 PC에서만 재현합니다. 새 버전과 이전 버전의 공존, 제거, 기존 프로젝트 재실행을 확인합니다.
 - 합성곱 연산 검사는 실행기의 준비 상태만 보여 줍니다. 각 모델과 배치 크기로 실제 업무 데이터의 메모리, 시간과 품질을 따로 확인해야 합니다.
+
+## 기본 모델의 사전학습 가중치
+
+검사 담당자는 Setup 옆에 있는 **DeepStudio-Weights** 폴더를 유지하세요. 첫 사전학습이나 SAM2 라벨링 제안에 필요한 파일만 자동으로 준비합니다. 가중치를 먼저 등록하려면 **모델 관리 → 사전학습 가중치**에서 모델을 선택하고 준비 버튼을 누르세요. 검증한 파일은 기본적으로 `%LOCALAPPDATA%\DeepVisionStudio\weights`에 보관해 다음 실행 때 재사용합니다.
+
+**ASSET-05가 표시되면** 오류에 나온 가중치 ID와 상대 경로를 확인하세요. 설치 매체를 다시 연결하거나 사내 공유 폴더의 읽기 권한을 확인합니다. 직접 받은 승인 파일은 **모델 관리 → 사전학습 가중치 → 가중치 가져오기**로 등록합니다. 해시가 다르면 원본을 덮어쓰지 말고 IT 담당자에게 파일명과 오류를 전달하세요. VLM은 전용 환경 준비를 마친 뒤 다운로드 선택을 해제하고 로컬 기본 모델 또는 GGUF 폴더를 지정하세요. DINOv3는 약관을 확인해 직접 준비한 공식 체크포인트를 전이학습에서 지정합니다.
+
+### IT 담당자용 배포 안내
+
+1. 각 모델의 사용·재배포 허가를 확인하고 승인된 파일만 준비합니다. 설치 폴더 `model-assets.json`의 `assets` 아래 ID별 `path` 그대로 배치합니다. 예를 들어 `dinov2_vits14`는 `DeepStudio-Weights\dinov2\dinov2_vits14_pretrain.pth`입니다. 설치본에 이미 포함된 파일은 추가할 필요가 없습니다.
+2. 설치본과 사용자 캐시에서 검증된 파일이 없으면 Setup 옆의 `DeepStudio-Weights`, `%LOCALAPPDATA%\DeepStudio WPF\RuntimeCache\DeepStudio-Weights`, 환경변수 `DEEPSTUDIO_WEIGHTS_SOURCE` 순서로 찾습니다. 환경변수에는 `\\서버\배포\DeepStudio-Weights`처럼 폴더 자체의 절대 경로를 지정하고 앱을 다시 여세요. 네트워크 드라이브가 다른 경로로 연결될 때에는 직접 UNC 경로를 사용하세요. 발견된 파일이 검증에 실패하면 중단합니다.
+3. 공유 폴더에는 일반 사용자 읽기 권한만 부여합니다. 앱은 공유 폴더의 승인 목록을 사용하지 않습니다. 고정 SHA-256이 있는 모델은 전체 해시를 확인합니다. torchvision 파일은 공식 파일명의 SHA-256 접두사와 가중치 텐서의 이름·형상을 검사합니다. LibreYOLO처럼 배포처의 고정 해시가 없는 파일은 IT가 별도 확인한 전체 SHA-256을 `%ProgramFiles%\DeepStudio\Trust\weights.json`에 등록해야 합니다. JSON은 가중치 ID를 키로, 64자리 16진 해시를 값으로 갖는 객체입니다. 이 정책 파일은 관리자만 쓸 수 있어야 합니다.
+4. 일괄 준비와 누락 확인은 설치 폴더의 명령 프롬프트에서 아래와 같이 실행합니다. 사용하려는 ID만 쉼표로 이어 쓰세요. 보고서는 새 파일에 저장하며 정상 종료 코드는 0, 누락 또는 거부는 1입니다. 실패 사유에는 내부 경로가 포함될 수 있습니다.
+
+```bat
+runtime\python\python.exe -I -B -m studio_bridge.weights --only dinov2_vits14,resnet18 --report "%TEMP%\DeepStudio-weights-%RANDOM%.json"
+```

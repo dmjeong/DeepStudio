@@ -7,7 +7,7 @@ from core.model_registry import (
     MODEL_ID_RE, ModelRegistry, builtin_model_specs, default_installed_model_root, installed_model_path, registry_with_installed_packs,
 )
 from models.builtin_assets import (
-    ASSET_FILES, BUILTIN_BACKBONE_ASSETS, SOURCE_URLS, asset_status, builtin_asset_path, import_asset,
+    ASSET_FILES, BUILTIN_BACKBONE_ASSETS, SOURCE_URLS, builtin_asset_path,
     user_asset_root,
 )
 from webapp.storage import read_json, restore_project, write_json
@@ -17,7 +17,8 @@ def _read_asset(asset_id, *, verify=False):
     if asset_id not in ASSET_FILES:
         raise ValueError("카탈로그의 가중치를 선택하세요.")
     if verify:
-        status, path, detail = asset_status(asset_id)
+        from .weights import checked_asset_status
+        status, path, detail = checked_asset_status(asset_id)
     else:
         try:
             path = builtin_asset_path(asset_id, verify=False)
@@ -50,6 +51,8 @@ def model_settings(bridge, data):
             "asset_id": BUILTIN_BACKBONE_ASSETS.get(spec.model_id,
                 spec.model_id if spec.model_id in ASSET_FILES else None),
         }
+        if spec.model_id in ("patchcore_resnet18", "patchcore_wide_resnet50_2"):
+            row["asset_id"] = spec.model_id.removeprefix("patchcore_")
         if path and "windows_native" in spec.runtimes:
             from model_runtime.windows_pack import option_fields
             try:
@@ -263,18 +266,13 @@ def _settings_job(context, data):
         from .model_import import inspect_model
         details = inspect_model(_source_path(data), data.get("project"), data.get("asset_id"))
         return {"status": "completed", "output": details}
-    if action == "weights_add":
+    if action in ("weights_add", "weights_import"):
         from .model_import import import_approved
         asset_id = data.get("asset_id")
+        if action == "weights_add" and not data.get("digest"):
+            raise ValueError("가중치를 먼저 확인하세요.")
         path = import_approved(asset_id, _source_path(data), data.get("digest"))
         context.emit("log_message", [f"승인된 가중치 등록 · {path}"])
-        return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
-    if action == "weights_import":
-        asset_id = data.get("asset_id")
-        if asset_id not in ASSET_FILES:
-            raise ValueError("카탈로그의 가중치를 선택하세요.")
-        path = import_asset(asset_id, _source_path(data))
-        context.emit("log_message", [f"검증한 가중치 저장 · {path}"])
         return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
     if action in ("pack_preview", "pack_install"):
         from model_runtime.pack_installer import PackInstaller

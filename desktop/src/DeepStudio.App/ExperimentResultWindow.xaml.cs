@@ -40,6 +40,10 @@ public partial class ExperimentResultWindow : Window
         foreach (var entry in rows.EnumerateArray())
         {
             var points = entry.GetProperty("models");
+            var changes = entry.GetProperty("changes");
+            if (changes.GetArrayLength() != models.Length ||
+                changes.EnumerateArray().Any(delta => delta.GetArrayLength() != models.Length))
+                throw new InvalidDataException("모델별 오답 비교 결과가 부족합니다.");
             if (points.GetArrayLength() != models.Length) throw new InvalidDataException("모델별 결과가 부족합니다.");
             foreach (var point in points.EnumerateArray())
                 if (!point.TryGetProperty("reason", out _))

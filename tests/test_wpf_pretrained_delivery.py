@@ -103,3 +103,125 @@ def test_dinov3_stays_user_supplied(asset_env):
     with pytest.raises(ValueError, match="공개 배포처"):
         weights.prepare_weight(Context(), "dinov3_vitb16_seg")
     assert not root.exists()
+
+
+@pytest.fixture
+def installed(asset_env, monkeypatch):
+    root, script = asset_env
+    install = script.parents[1]
+    (install / "release-manifest.json").write_text("{}", encoding="utf-8")
+    setup = install / "설치 매체"
+    monkeypatch.setattr(weights, "_setup_folder", lambda _: setup)
+    monkeypatch.delenv("DEEPSTUDIO_WEIGHTS_SOURCE", raising=False)
+    monkeypatch.setattr(weights.subprocess, "Popen", lambda *a, **kw: pytest.fail("no external download"))
+    return root, setup
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_installed_share_and_setup_sidecar_verify_then_cache(installed, monkeypatch, explicit):
+    root, setup = installed
+    source = setup / "DeepStudio-Weights"
+    if explicit:
+        source = setup / "사내 공유"
+        monkeypatch.setenv("DEEPSTUDIO_WEIGHTS_SOURCE", str(source))
+    key = "dinov2_vits14"
+    relative = builtin_assets.ASSET_FILES[key]
+    path = source / relative
+    path.parent.mkdir(parents=True)
+    data = b"approved fixture"
+    monkeypatch.setitem(builtin_assets.PINNED_SHA256, path.name, hashlib.sha256(data).hexdigest())
+    path.write_bytes(data)
+    response = model_settings_job(Context(), {"action": "weights_prepare", "asset_id": key})
+    assert response["output"]["assets"][0]["status"] == "ready"
+    assert (root / relative).read_bytes() == data
+    path.unlink()
+    assert weights.prepare_weight(Context(), key) == root / relative
+    assert not list(root.glob(".prepare-*"))
+
+
+def test_installed_no_external_fallback_even_on_broken_install(installed):
+    root, setup = installed
+    (setup.parent / "release-manifest.json").unlink()
+    (setup.parent / "wpf_runtime.py").touch()
+    with pytest.raises(RuntimeError, match="ASSET-05.*dinov2_vits14"):
+        weights.prepare_weight(Context(), "dinov2_vits14")
+    assert not root.exists()
+
+
+def test_offline_rejects_bad_sidecar_and_forged_local_manifest(installed):
+    import json
+
+    root, setup = installed
+    key = "dinov2_vits14"
+    relative = builtin_assets.ASSET_FILES[key]
+    source = setup / "DeepStudio-Weights" / relative
+    source.parent.mkdir(parents=True)
+    data = b"unapproved"
+    source.write_bytes(data)
+    with pytest.raises(RuntimeError, match="해시"):
+        weights.prepare_weight(Context(), key)
+    assert not (root / relative).exists() and not list(root.glob(".prepare-*"))
+    source.unlink()
+    (root / relative).parent.mkdir(parents=True)
+    (root / relative).write_bytes(data)
+    (root / "manifest.json").write_text(json.dumps({
+        "schema_version": 1, "files": {relative: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}}
+    }), encoding="utf-8")
+    assert weights.checked_asset_status(key)[0] == "invalid"
+    with pytest.raises(RuntimeError, match="ASSET-05"):
+        weights.prepare_weight(Context(), key)
+
+
+def test_offline_requires_administrator_for_unpinned_libre(installed, monkeypatch):
+    import json
+    import zipfile
+    from model_runtime import windows_pack
+
+    root, setup = installed
+    policy = setup.parent / "admin" / "weights.json"
+    monkeypatch.setattr(windows_pack, "policy_path", lambda: policy.with_name("windows-models.json"))
+    key = "libreyolo_detect_9t"
+    relative = builtin_assets.ASSET_FILES[key]
+    source = setup / "DeepStudio-Weights" / relative
+    source.parent.mkdir(parents=True)
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("test", "fixture")
+    approval = json.dumps({key: hashlib.sha256(source.read_bytes()).hexdigest()})
+    (source.parents[1] / "weights.json").write_text(approval, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="승인"):
+        weights.prepare_weight(Context(), key)
+    policy.parent.mkdir()
+    policy.write_text(approval, encoding="utf-8")
+    assert weights.prepare_weight(Context(), key) == root / relative
+    policy.unlink()
+    assert weights.checked_asset_status(key)[0] == "invalid"
+
+
+def test_installed_vlm_requires_local_weights(installed):
+    from studio_bridge.vlm_settings import vlm_job
+
+    for action in ("compare", "train", "infer"):
+        with pytest.raises(ValueError, match="ASSET-05"):
+            vlm_job(Context(), {"action": action, "allow_download": True})
+
+
+def test_preprovision_report_includes_missing_and_local_cache(installed, monkeypatch):
+    import json
+
+    root, setup = installed
+    report = root.parent / "report.json"
+    key = "dinov2_vits14"
+    # RuntimeCache sits beside the versioned installation directory.
+    install = setup.parent / "v1"
+    monkeypatch.setattr(weights, "offline_install_root", lambda: install)
+    path = setup.parent / "RuntimeCache" / "DeepStudio-Weights" / builtin_assets.ASSET_FILES[key]
+    path.parent.mkdir(parents=True)
+    data = b"approved"
+    path.write_bytes(data)
+    monkeypatch.setitem(builtin_assets.PINNED_SHA256, path.name, hashlib.sha256(data).hexdigest())
+    assert weights.provision_report([key, "dinov2_vitl14"], report) == 1
+    rows = json.loads(report.read_bytes())
+    assert rows[0]["status"] == "ready" and rows[0]["bytes"] == len(data)
+    assert rows[1]["status"] == "unavailable" and "ASSET-05" in rows[1]["reason"]
+    with pytest.raises(FileExistsError):
+        weights.provision_report([key], report)
