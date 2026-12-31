@@ -625,6 +625,26 @@ def train(context, payload):
     return {"status": status, "output": {"runs": [asdict(run) for run in project.runs[before:]]}}
 
 
+def _inference_inputs(payload):
+    """Check reused images while recording the normal input manifest, without a second read."""
+    paths = payload["images"]
+    expected = payload.get("expected_image_hashes")
+    if expected is not None and (not isinstance(expected, list) or len(expected) != len(paths)):
+        raise ValueError("추론 입력 개수와 이전 검사 기록이 다릅니다.")
+    entries = []
+    for i, path in enumerate(paths):
+        try:
+            stat = Path(path).stat()
+            sha = digest(path)
+        except OSError as exc:
+            raise ValueError(f"원본 이미지를 읽을 수 없습니다. 파일을 다시 열어 주세요. {path}") from exc
+        previous = None if expected is None else expected[i]
+        if previous is not None and previous != sha:
+            raise ValueError(f"검사 후 원본이 변경되었습니다. 파일을 다시 열어 주세요. {path}")
+        entries.append({"path": path, "bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns, "sha256": sha})
+    return entries
+
+
 def infer(context, payload):
     import numpy as np
     from core.device_manager import get_device_manager
@@ -658,8 +678,7 @@ def infer(context, payload):
     write_json(context.directory / "input_manifest.json", {"weights": payload["weights"],
         "input_region": engine.input_region,
         "weights_sha256": digest(payload["weights"]), "project_path": payload.get("project", {}).get("filepath"),
-        "images": [{"path": p, "bytes": Path(p).stat().st_size, "mtime_ns": Path(p).stat().st_mtime_ns,
-                    "sha256": digest(p)} for p in payload["images"]]})
+        "images": _inference_inputs(payload)})
     started = time.perf_counter()
     try:
         for index, path in enumerate(payload["images"]):

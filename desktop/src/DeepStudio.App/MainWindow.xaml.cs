@@ -261,7 +261,9 @@ public partial class MainWindow : Window
     internal async Task VerifyReviewAsync(string[] images)
     {
         Navigation.SelectedIndex = 3;
-        await Review.RunAsync(images);
+        await Review.VerifyLoadedInputsAsync(images);
+        await CaptureSmokePageAsync(SmokePage.Inference, "19-loaded-inputs.png");
+        await Review.RunLoadedAsync();
         if (Review.VisibleResults != images.Length || !Review.HasComparison)
             throw new InvalidOperationException("배치 추론과 원본 비교를 확인하지 못했습니다.");
         await Review.VerifyTruthNavigationAsync();

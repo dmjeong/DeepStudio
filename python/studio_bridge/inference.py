@@ -195,6 +195,12 @@ def review(root, project, data):
         source = read_json(manifest)
         page["result_model"] = source.get("weights", "")
         inputs = source.get("images") or []
+    if data.get("include_inputs") is True:
+        # A model switch reuses the original order, including items outside the current page.
+        page["inputs"] = [{"path": item.get("path"), "sha256": item.get("sha256")}
+                          for item in inputs if isinstance(item, dict)]
+        if len(page["inputs"]) != len(inputs):
+            page["inputs"] = []
     columns = ("index", "filename", "source_class", "task", "summary", "decision", "display_score", "inference_sec", "elapsed_sec", "error")
     rows = []
     for record in page["results"]:

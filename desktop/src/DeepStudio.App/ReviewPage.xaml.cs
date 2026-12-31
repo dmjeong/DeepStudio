@@ -16,7 +16,7 @@ public partial class ReviewPage : UserControl
     // WPF uses rows as selection keys. Toggling a checkbox must not change
     // equality or hashing, and a new page must never equal the old selection.
     private sealed class Row(int index, string file, string source, string decision, double? score,
-                            double? milliseconds, BitmapImage? thumbnail, string inputPath, string inputHash)
+                            double? milliseconds, BitmapImage? thumbnail)
         : System.ComponentModel.INotifyPropertyChanged
     {
         public int Index { get; } = index;
@@ -26,8 +26,6 @@ public partial class ReviewPage : UserControl
         public double? Score { get; } = score;
         public double? Milliseconds { get; } = milliseconds;
         public BitmapImage? Thumbnail { get; } = thumbnail;
-        public string InputPath { get; } = inputPath;
-        public string InputHash { get; } = inputHash;
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
         public bool Marked
         {
@@ -51,8 +49,6 @@ public partial class ReviewPage : UserControl
     private string selectedModel = "", resultModel = "";
     private double? anomalyThreshold;
     private bool normalizedScores;
-    private int sam2Grid = 16;
-    private double sam2MinScore = 0.5, sam2MaxArea = 10.0;
     private int offset, count, pageRevision, imageRevision;
     private const int PerPage = 60;
 
@@ -150,10 +146,8 @@ public partial class ReviewPage : UserControl
         Full.IsChecked = Cam.IsChecked = TruthToggle.IsChecked = false;
         RefreshCropDescription();
         RulesButton.Visibility = workspace?.DatasetTask is "anomaly" or "segment" ? Visibility.Visible : Visibility.Collapsed;
-        Sam2Button.Visibility = workspace?.IsSegmentationProject == true ? Visibility.Visible : Visibility.Collapsed;
-        sam2Grid = 16;
-        sam2MinScore = 0.5;
-        sam2MaxArea = 10;
+        SetInputs([]);
+        InputStatus.Text = "";
         ClearReview();
     }
 
@@ -167,8 +161,10 @@ public partial class ReviewPage : UserControl
         resultModel = "";
         anomalyThreshold = null;
         normalizedScores = false;
+        resultToInput = [];
         ClearPage();
         Note.Text = "";
+        InputStatus.Text = "";
     }
 
     private void ClearPage()
@@ -214,9 +210,14 @@ public partial class ReviewPage : UserControl
     {
         modelPath = path;
         string next = path.Length > 0 ? path : workspace?.CheckpointPath ?? "";
-        if (selectedModel != next)
-            ClearReview();
+        bool change = !string.Equals(selectedModel, next, StringComparison.OrdinalIgnoreCase);
         DisplayModel(next);
+        if (change && inputs.Length != 0)
+        {
+            SetInputPane(true);
+            InputStatus.Text = "모델을 변경했습니다. 같은 이미지로 다시 추론하세요.";
+        }
+        else UpdateInputActions();
     }
 
     private void DisplayModel(string path)
@@ -235,7 +236,7 @@ public partial class ReviewPage : UserControl
     {
         if (!File.Exists(workspace?.CheckpointPath))
         {
-            Note.Text = "이 프로젝트에 저장된 Best 체크포인트가 없습니다.";
+            InputStatus.Text = "이 프로젝트에 저장된 Best 체크포인트가 없습니다.";
             return;
         }
         SelectModel("");
@@ -254,7 +255,7 @@ public partial class ReviewPage : UserControl
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
         {
             keyPath = picker.FileName;
-            Note.Text = "암호 키를 선택했습니다.";
+            InputStatus.Text = "암호 키를 선택했습니다.";
         }
     }
 
@@ -293,14 +294,14 @@ public partial class ReviewPage : UserControl
         CropDescription.ToolTip = cropPath.Length > 0 && Full.IsChecked != true ? cropPath : null;
     }
 
-    private async void Start(object sender, RoutedEventArgs e)
+    private void Start(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
-            await RunAsync(picker.FileNames);
+            StageImages(picker.FileNames);
     }
 
-    private async void StartFolder(object sender, RoutedEventArgs e)
+    private void StartFolder(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFolderDialog { Title = "추론 이미지 폴더 선택" };
         if (picker.ShowDialog(Window.GetWindow(this)) != true)
@@ -312,9 +313,9 @@ public partial class ReviewPage : UserControl
                 .Where(path => supported.Contains(Path.GetExtension(path))).OrderBy(path => path, StringComparer.Ordinal).ToArray();
             if (images.Length == 0)
                 throw new InvalidOperationException("선택한 폴더에 읽을 이미지가 없습니다.");
-            await RunAsync(images);
+            StageImages(images);
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { InputStatus.Text = error.Message; }
     }
 
     private async void StartValidation(object sender, RoutedEventArgs e)
@@ -332,33 +333,16 @@ public partial class ReviewPage : UserControl
             var images = result.GetProperty("images").EnumerateArray().Select(item => item.GetString()!).ToArray();
             if (images.Length == 0)
                 throw new InvalidOperationException("검증 데이터에 이미지가 없습니다.");
-            await RunAsync(images);
+            StageImages(images);
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { InputStatus.Text = error.Message; }
     }
 
-    internal async Task RecheckAsync()
+    private async Task InspectAsync(InputFile[] batch, int[] positions, int focus)
     {
+        if (workspace is null || !workspace.CanEdit) return;
         try
         {
-            if (Rows.SelectedItem is not Row row || !File.Exists(row.InputPath) || row.InputHash.Length != 64)
-                throw new InvalidOperationException("원본과 검사 기록이 있는 배치 결과에서 한 행을 선택하세요.");
-            await using var input = File.OpenRead(row.InputPath);
-            string hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input));
-            if (!hash.Equals(row.InputHash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("검사 후 원본이 변경되었습니다. 새 이미지로 열어 주세요.");
-            if (ReferenceEquals(row, Rows.SelectedItem)) await RunAsync([row.InputPath]);
-        }
-        catch (Exception error) { MessageBox.Show(Window.GetWindow(this), error.Message, "현재 이미지 다시 추론"); }
-    }
-
-    internal async Task RunAsync(string[] images)
-    {
-        if (workspace is null || !workspace.CanEdit)
-            return;
-        try
-        {
-            Activate();
             if (attachedProject.Length == 0 || !File.Exists(selectedModel))
                 throw new InvalidOperationException("프로젝트와 사용할 모델을 선택하세요.");
             if (!int.TryParse(Threads.Text, CultureInfo.InvariantCulture, out int threads) || threads is < 1 or > 512)
@@ -366,27 +350,42 @@ public partial class ReviewPage : UserControl
             bool encrypted = selectedModel.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase);
             if (encrypted && !File.Exists(keyPath))
                 throw new InvalidOperationException("암호화 모델에 대응하는 키 파일을 선택하세요.");
+            var activeModel = selectedModel;
+            var activeProject = attachedProject;
+            bool reuseRules = !openedFromHistory && string.Equals(activeModel, resultModel, StringComparison.OrdinalIgnoreCase);
+            InputStatus.Text = $"검사 중 · {batch.Length:N0}장";
             var job = await workspace.RunWorkspaceJobAsync(new
             {
-                kind = "infer", project_path = attachedProject, weights = selectedModel, images,
+                kind = "infer", project_path = activeProject, weights = activeModel,
+                images = batch.Select(item => item.Path).ToArray(),
+                expected_image_hashes = batch.Select(item => item.Hash).ToArray(),
                 runtime = Runtime.SelectedValue, threads,
                 device = Workspace.IsExportCheckpoint(selectedModel) ? Device.SelectedValue : "cpu",
                 gradcam = Cam.IsChecked == true,
                 crop_mode = Full.IsChecked == true ? "full" : cropPath.Length > 0 ? "json" : "model", crop_json = cropPath,
                 key_path = encrypted ? keyPath : null, capture_masks = true,
-                segment_review = overrides is null || openedFromHistory
+                segment_review = overrides is null || !reuseRules
                     ? (object)new { capture_masks = true }
                     : new { min_area = overrides.Area, min_score = overrides.Score, per_class = overrides.Classes, capture_masks = true },
-                sam2 = new { grid = sam2Grid, min_score = sam2MinScore, max_area_percent = sam2MaxArea },
             }, "이미지 추론 중");
-            if (openedFromHistory)
-                ClearReview();
-            archived = false;
+            if (activeProject != workspace.ProjectPath || activeProject != attachedProject) return;
+            if (!reuseRules)
+            {
+                overrides = null;
+                anomalyThreshold = null;
+            }
+            savedRules = null;
+            segmentClasses = [];
+            normalizedScores = false;
+            archived = openedFromHistory = false;
             ResetMarks();
+            resultModel = activeModel;
             runId = job.Id;
-            await ResetReviewAsync();
+            resultToInput = positions;
+            InputStatus.Text = "";
+            await ResetReviewAsync(newRun: true, focus: focus);
         }
-        catch (Exception error) { Note.Text = error.Message; }
+        catch (Exception error) { InputStatus.Text = error.Message; }
     }
 
     private async void OpenRules(object sender, RoutedEventArgs e)
@@ -454,55 +453,47 @@ public partial class ReviewPage : UserControl
             }), !openedFromHistory && string.Equals(resultModel, selectedModel, StringComparison.OrdinalIgnoreCase)
                   ? resultModel : null) { Owner = Window.GetWindow(this) };
 
-    private void OpenSam2Settings(object sender, RoutedEventArgs e)
+    internal async Task VerifyLoadedInputsAsync(string[] images)
     {
-        var panel = new StackPanel { Margin = new Thickness(14) };
-        var grid = Add("격자 N×N (1–32)", sam2Grid);
-        var score = Add("최소 마스크 점수 (0–1)", sam2MinScore);
-        var area = Add("최대 후보 면적 (%)", sam2MaxArea);
-        var note = new TextBlock { Margin = new Thickness(0, 6, 0, 6) };
-        var apply = new Button { Content = "적용", IsDefault = true };
-        panel.Children.Add(note);
-        panel.Children.Add(apply);
-        var dialog = new Window { Title = "SAM2 체크포인트 자동 분할", Owner = Window.GetWindow(this), Content = panel,
-            Width = 390, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        apply.Click += (_, _) =>
-        {
-            if (!int.TryParse(grid.Text, CultureInfo.InvariantCulture, out var n) || n is < 1 or > 32 ||
-                !Parse(score, out var minimum) || minimum is < 0 or > 1 ||
-                !Parse(area, out var maximum) || maximum is <= 0 or > 100)
-            {
-                note.Text = "격자 1–32, 점수 0–1, 면적 0 초과 100 이하로 입력하세요.";
-                return;
-            }
-            sam2Grid = n;
-            sam2MinScore = minimum;
-            sam2MaxArea = maximum;
-            dialog.DialogResult = true;
-        };
-        dialog.ShowDialog();
-
-        TextBox Add(string label, double value)
-        {
-            panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 0) });
-            var box = new TextBox { Text = value.ToString(CultureInfo.InvariantCulture) };
-            panel.Children.Add(box);
-            return box;
-        }
-
-        static bool Parse(TextBox box, out double value) =>
-            double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+        StageImages(images);
+        await PreviewInputAsync();
+        if (!ShowingInputs || InputPreview.Source is null || !RunAll.IsEnabled ||
+            CurrentInput != 0 || inputs.Length != images.Length || runId.Length > 0)
+            throw new InvalidDataException($"추론 전 원본 목록을 확인하세요. {PreviewNote.Text}");
     }
 
     internal async Task<bool> VerifyEncryptedAsync(string model, string key, string[] images)
     {
         Activate();
-        SelectModel(model);
-        keyPath = key;
+        // Reopen the PT result as history. No files are selected again below.
+        string previousId = runId;
+        await RestoreRunAsync(previousId, true);
+        if (!inputs.Select(input => input.Path).SequenceEqual(images, StringComparer.OrdinalIgnoreCase) ||
+            inputs.Any(input => input.Hash?.Length != 64) || Rows.Items.Count != 2)
+            throw new InvalidDataException($"보관한 입력 목록을 복원하지 못했습니다. {Note.Text}");
+        SetMark((Row)Rows.Items[1], true);
+        SelectImportedModel(model);
         Runtime.SelectedValue = "onnxruntime";
-        await RunAsync(images);
-        if (VisibleResults != images.Length || !HasComparison || archived)
-            return false;
+        await PreviewInputAsync();
+        if (!ShowingInputs || InputPreview.Source is null || ResultsPane.Visibility == Visibility.Visible ||
+            RunMarked.Visibility != Visibility.Visible)
+            throw new InvalidDataException("모델 변경 후 입력 또는 선택 항목이 사라졌습니다.");
+        await RecheckAsync();
+        if (!InputStatus.Text.Contains("키 파일") || runId != previousId || !ShowingInputs)
+            throw new InvalidDataException("키 입력 실패 후 검사 원본이 유지되지 않았습니다.");
+        keyPath = key;
+        await RunMarkedAsync();
+        if (ShowingInputs || VisibleResults != 1 || CurrentInput != 1 || inputs.Length != 2 || !HasComparison)
+            throw new InvalidDataException($"체크한 이미지만 다시 추론하지 못했습니다. {InputStatus.Text} {Note.Text}");
+        string markedId = runId;
+        await RecheckAsync();
+        if (runId == markedId || VisibleResults != 1 || CurrentInput != 1 || inputs.Length != 2)
+            throw new InvalidDataException($"현재 이미지 재검사에 실패했습니다. {InputStatus.Text} {Note.Text}");
+        await RunLoadedAsync();
+        if (VisibleResults != images.Length || !HasComparison || archived || CurrentInput != 1 ||
+            !string.Equals(model, resultModel, StringComparison.OrdinalIgnoreCase) ||
+            !inputs.Select(file => file.Path).SequenceEqual(images, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException($"모델 교체 후 전체 원본 재검사에 실패했습니다. {InputStatus.Text} {Note.Text}");
         await ArchiveAsync();
         return archived;
     }
@@ -554,10 +545,7 @@ public partial class ReviewPage : UserControl
             list.KeyDown += (_, e) => { if (e.Key == Key.Enter && list.SelectedItem is SavedInferenceRun) dialog.DialogResult = true; };
             if (dialog.ShowDialog() == true && list.SelectedItem is SavedInferenceRun saved)
             {
-                ClearReview();
-                openedFromHistory = archived = true;
-                runId = saved.Id;
-                await ResetReviewAsync();
+                await RestoreRunAsync(saved.Id, true);
             }
         }
         catch (Exception error) { Note.Text = error.Message; }
@@ -577,22 +565,37 @@ public partial class ReviewPage : UserControl
         dialog.ShowDialog();
         if (dialog.InferenceId.Length > 0)
         {
-            ClearReview();
-            openedFromHistory = true;
-            runId = dialog.InferenceId;
-            await ResetReviewAsync();
+            await RestoreRunAsync(dialog.InferenceId, false);
         }
         else if (!archived && dialog.DeletedJobs.Contains(runId))
         {
             ClearReview();
-            Note.Text = "작업 기록과 미리보기를 삭제했습니다.";
+            SetInputPane(inputs.Length > 0);
+            InputStatus.Text = "작업 기록과 미리보기를 삭제했습니다.";
         }
     }
 
-    private async Task ResetReviewAsync()
+    private async Task RestoreRunAsync(string id, bool saved)
     {
+        SetInputs([]);
+        ClearReview();
+        openedFromHistory = true;
+        archived = saved;
+        runId = id;
+        await ResetReviewAsync(newRun: true);
+    }
+
+    private async Task ResetReviewAsync(bool newRun = false, int focus = 0)
+    {
+        if (newRun)
+        {
+            Order.SelectedIndex = 0;
+            Descending.IsChecked = false;
+            InputStatus.Text = "";
+        }
         ClearPage();
-        await LoadPageAsync();
+        if (newRun) SetInputPane(false);
+        await LoadPageAsync(focus / PerPage * PerPage, newRun, focus);
     }
 
     private void SearchKeyDown(object sender, KeyEventArgs e)
@@ -654,7 +657,7 @@ public partial class ReviewPage : UserControl
         finally { populating = wasPopulating; }
     }
 
-    private async Task LoadPageAsync(int? requestedOffset = null)
+    private async Task LoadPageAsync(int? requestedOffset = null, bool newRun = false, int focus = 0)
     {
         if (workspace is null || runId.Length == 0)
             return;
@@ -662,12 +665,13 @@ public partial class ReviewPage : UserControl
         int pageOffset = requestedOffset ?? offset;
         try
         {
-            var request = PageRequest(pageOffset);
+            var request = PageRequest(pageOffset, includeInputs: newRun);
             ClearVisibleRows();
             var page = await workspace.RequestAsync("inference_results", request);
             if (revision != pageRevision)
                 return;
             resultModel = Text(page, "result_model");
+            if (newRun) ReadRunInputs(page);
             normalizedScores = page.GetProperty("score_normalized").GetBoolean();
             if (page.TryGetProperty("segment_rules", out var rules))
             {
@@ -687,7 +691,7 @@ public partial class ReviewPage : UserControl
                 var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
-                            Decode(row, "thumbnail_png"), Text(row, "input_path"), Text(row, "input_sha256"))).ToArray();
+                            Decode(row, "thumbnail_png"))).ToArray();
                 foreach (var row in rows) row.Marked = marked.Contains(row.Index);
                 count = page.GetProperty("filtered_total").GetInt32();
                 offset = pageOffset;
@@ -702,7 +706,8 @@ public partial class ReviewPage : UserControl
                 }
                 Rows.ItemsSource = rows;
                 TileImages.ItemsSource = rows;
-                Rows.SelectedIndex = 0;
+                Rows.SelectedIndex = Math.Max(0, Array.FindIndex(rows, row => row.Index == focus));
+                if (newRun && Rows.SelectedItem is Row chosen) Rows.ScrollIntoView(chosen);
                 Note.Text = $"{(count == 0 ? 0 : offset + 1)}–{Math.Min(offset + PerPage, count)} / {count}장";
                 if (openedFromHistory)
                     Note.Text += $" · 기록의 모델 {resultModel}";
@@ -724,6 +729,7 @@ public partial class ReviewPage : UserControl
 
     private async void ShowRow(object sender, SelectionChangedEventArgs e)
     {
+        UpdateInputActions();
         if (!populating && GridMode.IsChecked != true)
             await LoadImageAsync();
     }
@@ -805,6 +811,7 @@ public partial class ReviewPage : UserControl
 
     internal bool HasCleanProject(string checkpoint) =>
         selectedModel == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
+        inputs.Length == 0 && resultToInput.Length == 0 && InputList.Items.Count == 0 && InputPreview.Source is null &&
         VisibleResults == 0 && marked.Count == 0 && SelectedOnly.IsChecked != true && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
         Regions.Items.Count == 0 && Original.Source is null && Result.Source is null;
 

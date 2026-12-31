@@ -29,6 +29,8 @@ public partial class MainWindow
         yield return new("프로젝트와 정답 저장", "Ctrl+S", () => SaveProject(this, new()), needProject);
         yield return new("학습 전 실행 점검", "Ctrl+Shift+R", () => ProbeTraining(this, new()),
             Navigation.SelectedIndex == 2 && workspace.CanTrain ? null : "학습 화면에서 사용");
+        yield return new("불러온 전체 이미지 추론", "Ctrl+Enter", () => _ = Review.RunLoadedAsync(),
+            Navigation.SelectedIndex == 3 && workspace.CanEdit ? null : "추론 화면에서 사용");
         yield return new("현재 이미지 다시 추론", "Ctrl+Shift+I", () => _ = Review.RecheckAsync(),
             Navigation.SelectedIndex == 3 && workspace.CanEdit ? null : "추론 화면에서 사용");
         yield return new("선택한 실험 복제", "Ctrl+Shift+D", () => _ = Analysis.CloneSelectionAsync(),
@@ -71,6 +73,7 @@ public partial class MainWindow
             (ModifierKeys.Control | ModifierKeys.Alt, Key.D0 or Key.NumPad0) => "Ctrl+Alt+0",
             (ModifierKeys.Control | ModifierKeys.Alt, Key.OemPlus or Key.Add) => "Ctrl+Alt++",
             (ModifierKeys.Control | ModifierKeys.Alt, Key.OemMinus or Key.Subtract) => "Ctrl+Alt+-",
+            (ModifierKeys.Control, Key.Enter) => "Ctrl+Enter",
             (ModifierKeys.Control, Key.K) => "search",
             (ModifierKeys.Control, Key.OemQuestion) => "help",
             (ModifierKeys.Control, Key.O) => "Ctrl+O",

@@ -175,7 +175,8 @@ public partial class ReviewPage
         Activate();
         keyPath = "";
         SelectModel(path);
-        Note.Text = Path.GetExtension(path).Equals(".dvsenc", StringComparison.OrdinalIgnoreCase)
-            ? "암호 키를 선택하고 시험 이미지를 여세요." : "시험 이미지를 선택하세요.";
+        InputStatus.Text = (Path.GetExtension(path).Equals(".dvsenc", StringComparison.OrdinalIgnoreCase)
+            ? "암호 키를 선택하세요. " : "") + (inputs.Length == 0
+            ? "시험 이미지를 열어 주세요." : $"불러온 {inputs.Length}장으로 다시 검사할 수 있습니다.");
     }
 }

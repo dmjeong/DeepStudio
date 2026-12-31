@@ -148,20 +148,36 @@
                                 <Button Style="{StaticResource ReviewLink}" Content="모델 ROI 사용" Click="UseModelCrop" IsEnabled="{Binding CanEdit}"/>
                             </StackPanel>
                         </Expander>
-                        <Button x:Name="Sam2Button" Content="SAM2 격자 설정" Click="OpenSam2Settings" Visibility="Collapsed"
-                                Style="{StaticResource ReviewLink}" Foreground="{StaticResource Accent}" Margin="18,3,0,0"/>
-
-                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,16"/>
-                        <Button Content="이미지 선택 및 추론" Click="Start" Style="{StaticResource PrimaryButton}"
-                                MinHeight="38" IsEnabled="{Binding CanEdit}"/>
-                        <Grid Margin="0,6,0,0" IsEnabled="{Binding CanEdit}">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                            <Button Content="폴더 추론" Click="StartFolder" Padding="5,4"/>
-                            <Button Grid.Column="1" Content="검증 데이터 평가" Click="StartValidation" Padding="5,4" Margin="6,0,0,0"/>
-                        </Grid>
+                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,12"/>
+                        <StackPanel IsEnabled="{Binding CanEdit}">
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" x:Name="ShowInputs" Content="목록 보기" Click="ToggleInputs"
+                                        Style="{StaticResource ReviewLink}" Foreground="{StaticResource Accent}"
+                                        IsEnabled="False" Padding="5,0" MinHeight="24" FontSize="12"/>
+                                <TextBlock x:Name="InputCount" Text="입력 이미지" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="3">
+                                <Button Content="파일 열기" Click="Start" Padding="2,4" Margin="0,0,3,0" ToolTip="이미지 한 장 또는 여러 장 선택"/>
+                                <Button Content="폴더 열기" Click="StartFolder" Padding="2,4" Margin="3,0"/>
+                                <Button Content="검증셋" Click="StartValidation" Padding="2,4" Margin="3,0,0,0" ToolTip="프로젝트의 검증 이미지를 불러옵니다."/>
+                            </UniformGrid>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="RunAll" Content="전체 추론" Click="RunAllClicked" IsEnabled="False"
+                                        AutomationProperties.AutomationId="InferLoaded" Style="{StaticResource PrimaryButton}" MinHeight="36"
+                                        ToolTip="현재 모델로 불러온 전체 목록을 검사합니다. 필터와 페이지를 무시합니다. Ctrl+Enter"/>
+                                <Button Grid.Column="1" x:Name="RunCurrent" Content="현재 1장" Click="RunCurrentClicked" IsEnabled="False"
+                                        Padding="8,4" Margin="6,0,0,0" ToolTip="현재 이미지 한 장만 추론합니다. Ctrl+Shift+I"/>
+                            </Grid>
+                            <Button x:Name="RunMarked" Visibility="Collapsed" Content="선택 항목 추론" Click="RunMarkedClicked"
+                                    Margin="0,5,0,0" ToolTip="체크한 항목만 입력 순서로 추론합니다."/>
+                        </StackPanel>
+                        <TextBlock x:Name="InputStatus" TextWrapping="Wrap" Margin="0,5,0,0" MaxHeight="64" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="12"
+                                   Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="InputStatus"/>
                         <Button Content="중지" Click="Stop" Margin="0,6,0,0" Foreground="#AE1E3C" IsEnabled="{Binding CanCancel}"
                                 Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}"/>
-                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,16,0,12"/>
+                        <Border Height="1" Background="{StaticResource Divider}" Margin="0,9,0,10"/>
                         <StackPanel Margin="0,0,0,12" Visibility="{Binding HasItems, ElementName=Classes, Converter={StaticResource VisibleWhen}}">
                             <DockPanel Margin="0,0,0,6">
                                 <TextBlock x:Name="MarkCount" Text="선택 0장" DockPanel.Dock="Right" VerticalAlignment="Center"/>
@@ -198,7 +214,46 @@
                 </ScrollViewer>
             </Border>
 
-            <Grid Grid.Column="2" SizeChanged="ReviewPaneResized">
+            <Grid Grid.Column="2" x:Name="InputPane" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition Width="240"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Panel}" Padding="12">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,0,0,10">
+                            <CheckBox DockPanel.Dock="Right" Content="열지도" Margin="12,0,0,0" VerticalAlignment="Center"
+                                      IsChecked="{Binding IsChecked, ElementName=Cam, Mode=TwoWay}" ToolTip="지원되는 모델에서 추론 시 열지도를 기록합니다."/>
+                            <TextBlock DockPanel.Dock="Right" x:Name="PreviewPixels" Style="{StaticResource ReviewHint}" Margin="8,0,0,0"/>
+                            <TextBlock x:Name="PreviewName" Style="{StaticResource ReviewLine}" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <Border Grid.Row="1" Style="{StaticResource ReviewCanvas}">
+                            <Image x:Name="InputPreview" Stretch="Uniform" AutomationProperties.Name="추론 전 원본"/>
+                        </Border>
+                        <TextBlock Grid.Row="2" Margin="0,10,0,0" x:Name="PreviewNote" TextWrapping="Wrap" FontSize="13"/>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="10">
+                    <DockPanel>
+                        <TextBlock Text="불러온 이미지" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="3,2,0,10"/>
+                        <Button x:Name="BackToResults" DockPanel.Dock="Bottom" Click="ToggleInputs" Margin="0,8,0,0"
+                                Content="이전 결과 보기" Visibility="Collapsed"/>
+                        <ListBox x:Name="InputList" SelectionChanged="PreviewInput" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" HorizontalContentAlignment="Stretch"
+                                 AutomationProperties.Name="불러온 원본 목록">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Name}" Padding="4,5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <DockPanel Grid.Column="2" x:Name="ResultsPane">
+                <Border DockPanel.Dock="Top" x:Name="PreviousResultBanner" Visibility="Collapsed"
+                        Background="#FFF4D6" CornerRadius="5" Padding="10,6" Margin="0,0,0,6">
+                    <TextBlock x:Name="PreviousResultLabel" Style="{StaticResource ReviewLine}" Foreground="#7E4800" FontWeight="SemiBold"/>
+                </Border>
+            <Grid SizeChanged="ReviewPaneResized">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="2.3*" MinHeight="260"/>
                     <RowDefinition Height="12"/>
@@ -442,6 +497,7 @@
                     </DockPanel>
                 </Border>
             </Grid>
+            </DockPanel>
         </Grid>
     </ScrollViewer>
 </UserControl>

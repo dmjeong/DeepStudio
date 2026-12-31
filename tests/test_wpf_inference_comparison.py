@@ -302,3 +302,39 @@ def test_review_checked_indices_are_applied_before_paging_with_stable_identity(t
     for bad in ({"selected": [True]}, {"selected": [-1]}, {"selected_only": "true"}, {"selected": "1"}):
         with pytest.raises(ValueError):
             review(tmp_path, None, bad)
+
+
+def test_reload_original_order_across_pages_and_filtered_archived_results(tmp_path):
+    value = project(tmp_path, "classify", ["OK", "NG"])
+    paths = [image(Path(value.data.test_dir) / f"{i:03d}.png") for i in reversed(range(126))]
+    rows = [{"details": {}, "source_class": "OK"} for _ in paths]
+    archive(value, FIRST, paths, rows)
+    with closing(StudioBridge(tmp_path / "bridge")) as bridge:
+        query = dict(project_path=value._active_filepath, run_id=FIRST, saved=True,
+                     limit=1, search="085", sort="filename")
+        assert "inputs" not in bridge.inference_results(query)
+        page = bridge.inference_results(dict(query, include_inputs=True))
+        assert [r["index"] for r in page["results"]] == [40]
+        assert page["inputs"] == [{"path": str(path), "sha256": digest(path)} for path in paths]
+
+
+def test_worker_checks_all_reused_files_without_second_digest(tmp_path, monkeypatch):
+    from webapp import worker
+
+    inputs = [image(tmp_path / f"image{i}.png") for i in range(3)]
+    files = [str(path) for path in inputs]
+    hashes = [digest(path) for path in inputs]
+    calls = []
+    monkeypatch.setattr(worker, "digest", lambda path: calls.append(path) or digest(path))
+    payload = {"images": files, "expected_image_hashes": hashes}
+    assert [item["path"] for item in worker._inference_inputs(payload)] == files
+    assert calls == files
+    inputs[1].write_bytes(b"changed")
+    with pytest.raises(ValueError, match="원본이 변경"):
+        worker._inference_inputs(payload)
+    assert worker._inference_inputs({"images": files, "expected_image_hashes": [hashes[0], None, hashes[2]]})
+    with pytest.raises(ValueError, match="개수"):
+        worker._inference_inputs(dict(payload, expected_image_hashes=[None]))
+    inputs[1].unlink()
+    with pytest.raises(ValueError, match="원본 이미지를 읽을 수 없습니다"):
+        worker._inference_inputs(payload)

@@ -13,6 +13,7 @@ public partial class ReviewPage
         marked.Clear();
         SelectedOnly.IsChecked = false;
         MarkCount.Text = "선택 0장";
+        UpdateInputActions();
     }
 
     private async void ToggleMark(object sender, RoutedEventArgs e)
@@ -29,6 +30,7 @@ public partial class ReviewPage
         if (value) marked.Add(row.Index);
         else marked.Remove(row.Index);
         MarkCount.Text = $"선택 {marked.Count:N0}장";
+        UpdateInputActions();
     }
 
     private async void SelectMatching(object sender, RoutedEventArgs e) => await SelectMatchingAsync();
@@ -45,6 +47,7 @@ public partial class ReviewPage
             foreach (var value in matches.GetProperty("indices").EnumerateArray())
                 marked.Add(value.GetInt32());
             MarkCount.Text = $"선택 {marked.Count:N0}장";
+            UpdateInputActions();
             foreach (Row row in Rows.Items) row.Marked = marked.Contains(row.Index);
         }
         catch (Exception error) { if (revision == pageRevision) Note.Text = error.Message; }
@@ -59,9 +62,9 @@ public partial class ReviewPage
 
     private async void FilterMarks(object sender, RoutedEventArgs e) => await LoadPageAsync(0);
 
-    private object PageRequest(int pageOffset, bool indicesOnly = false) => new
+    private object PageRequest(int pageOffset, bool indicesOnly = false, bool includeInputs = false) => new
     {
-        project_path = attachedProject, run_id = runId, saved = archived, offset = pageOffset, limit = PerPage,
+        include_inputs = includeInputs, project_path = attachedProject, run_id = runId, saved = archived, offset = pageOffset, limit = PerPage,
         search = Search.Text, class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "",
         decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "", threshold = anomalyThreshold,
         sort = Order.SelectedValue, descending = Descending.IsChecked == true, segment_rules = overrides,

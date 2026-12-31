@@ -211,6 +211,7 @@ public partial class ApplicationHost : Application
             Require(workspace.ExportCheckpointPath == workspace.CheckpointPath, workspace);
             WriteSmokeLog("WPF U-Net Lite: Best, inference, verified ONNX and encrypted model from selected checkpoint");
             Require(await window.VerifyAdditionalPagesAsync(reviewImages, encrypted, key), workspace);
+            WriteSmokeLog("WPF reuse: reopened PT inputs, switched to encrypted ORT, recovered after missing key, reran marked/current/full without a picker");
             await window.CaptureSmokePageAsync(SmokePage.Generation);
             await window.CaptureSmokePageAsync(SmokePage.Models);
             await window.CaptureSmokePageAsync(SmokePage.Vlm);

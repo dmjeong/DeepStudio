@@ -101,7 +101,7 @@ public partial class MainWindow
                 {
                     ArrangeClient(client);
                     await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-                    if (client.Width == 1280 && page == SmokePage.Inference)
+                    if (client.Width == 1280 && page == SmokePage.Inference && fileName is null)
                         Save("17-inference-150pct.png", 144);
                     CheckLayout();
                 }
@@ -131,7 +131,7 @@ public partial class MainWindow
                     UpdateLayout();
                     CheckLayout();
                 }
-                if (page == SmokePage.Inference)
+                if (page == SmokePage.Inference && fileName is null)
                 {
                     ArrangeClient(new Size(2560, 1440));
                     await Dispatcher.Yield(DispatcherPriority.ContextIdle);
@@ -170,6 +170,14 @@ public partial class MainWindow
                 }
                 if (page == SmokePage.Inference)
                 {
+                    CheckVisible(Review.RunAll, Review);
+                    CheckVisible(Review.RunCurrent, Review);
+                    if (Review.InputPane.IsVisible)
+                    {
+                        CheckVisible(Review.InputPreview, Review);
+                        CheckVisible(Review.InputList, Review);
+                        return;
+                    }
                     CheckVisible(Review.Original, Review);
                     CheckVisible(Review.Result, Review);
                     CheckVisible(Review.NextPageButton, Review);
