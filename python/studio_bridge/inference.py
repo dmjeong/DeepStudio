@@ -215,7 +215,7 @@ def review(root, project, data):
 
 
 def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_rules=None, raw_mask=False,
-                 cam_opacity=.5, cam_low=0, cam_high=1):
+                 cam_opacity=.5, cam_low=0, cam_high=1, detail_box=None):
     import numpy as np
     from PIL import Image
     from core.heatmap import render_heatmap
@@ -223,6 +223,8 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
 
     if type(index) is not int or index < 0:
         raise ValueError("추론 이미지 번호가 올바르지 않습니다.")
+    if type(size) is not int or not 1 <= size <= 4096:
+        raise ValueError("표시 크기는 1~4096 정수여야 합니다.")
     record = read_json(root / f"{index}.json")
     if record.get("index") != index:
         raise ValueError("추론 이미지 번호가 다릅니다.")
@@ -284,16 +286,36 @@ def review_image(root, index, *, cam=False, size=1200, region_id=None, segment_r
         single[y:y + height, x:x + width][components == wanted] = item["class_id"]
         overlay, _ = segmentation_preview(single, original, max(2, int(item["class_id"]) + 1), labels=single)
 
+    height, width = original.shape[:2] if original is not None else (0, 0)
+    if detail_box is not None:
+        if (not isinstance(detail_box, list) or len(detail_box) != 4
+                or any(type(v) is not int for v in detail_box)
+                or not 0 <= detail_box[0] < detail_box[2] <= width
+                or not 0 <= detail_box[1] < detail_box[3] <= height):
+            raise ValueError("원본 범위 안의 확대 영역을 지정하세요.")
+        left, top, right, bottom = detail_box
+
     def encode(array):
         if array is None:
             return None
+        # Crop after rendering so a box edge, mask outline or heatmap is identical
+        # to the same pixels of the full cached image, including at crop borders.
+        if detail_box is not None:
+            if array.shape[:2] != (height, width):
+                raise ValueError("저장된 결과와 원본의 확대 좌표가 다릅니다.")
+            array = array[top:bottom, left:right]
         image = Image.fromarray(array)
-        image.thumbnail((size, size))
+        # Three RGB PNGs, even for noisy inputs, need ~48 MiB after base64
+        # at 4 MP each. Leave room for metadata in the 64 MiB DVW1 frame.
+        limit = 12 * 1024**2 / max(3, len(image.getbands()))
+        edge = min(size, int(max(image.size) * (limit / (image.width * image.height)) ** .5))
+        image.thumbnail((edge, edge))
         stream = io.BytesIO()
-        image.save(stream, format="PNG")
+        image.save(stream, format="PNG", compress_level=1 if detail_box is not None else 6)
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
     return {"index": index, "path": record["image_path"], "original_png": encode(original), "cam_available": cam_available,
+            "source_width": width, "source_height": height, "detail_box": detail_box,
             "result_png": encode(overlay if overlay is not None else original), "ground_truth_png": encode(truth),
             "evaluation": details.get("segmentation_evaluation"), "defects": kept, "filtered": filtered,
             "detections": details.get("detections", []), "regions": regions, "error": record.get("error", "")}

@@ -1,4 +1,6 @@
+import base64
 from contextlib import closing
+import io
 import json
 from pathlib import Path
 
@@ -48,6 +50,87 @@ def archive(project, key, inputs, rows, *, crop=None, captured=None, model_size=
         if captured and index in captured:
             np.savez(results / f"{index}.npz", labels=captured[index])
     return Path(archive_inference(project, job, work)["path"])
+
+
+def test_review_detail_uses_cached_source_pixels_for_both_views_and_truth(tmp_path):
+    value = project(tmp_path, "segment", ["흠집"])
+    path = image(Path(value.data.test_dir) / "표본.png")
+    evaluation = {"class_names": ["bg", "흠집"], "crop_box": [1510, 50, 1530, 60]}
+    saved = archive(value, FIRST, [path], [{"details": {"segmentation_evaluation": evaluation}}])
+    cache = saved / "results/0.npz"
+    rgb = np.zeros((130, 2501, 3), np.uint8)
+    rgb[:, ::2, 0] = 255
+    overlay = rgb.copy()
+    overlay[53, 1516] = (10, 100, 200)
+    truth = np.zeros((10, 20), np.uint8)
+    truth[2:8, 4:10] = 1
+    np.savez(cache, original=rgb, preview=overlay, ground_truth=truth)
+    before = digest(cache)
+    query = {"project_path": value._active_filepath, "run_id": FIRST, "index": 0, "saved": True}
+
+    def pixels(reply, key):
+        return np.asarray(Image.open(io.BytesIO(base64.b64decode(reply[key]))))
+
+    with closing(StudioBridge(tmp_path / "jobs")) as bridge:
+        overview = bridge.inference_image(query)
+        assert (overview["source_width"], overview["source_height"]) == (2501, 130)
+        assert pixels(overview, "original_png").shape[1] == 1200
+        full = bridge.inference_image(dict(query, size=4096))
+        box = [1516, 53, 1532, 64]
+        piece = bridge.inference_image(dict(query, size=4096, detail_box=box))
+        assert piece["detail_box"] == box
+        # The saved image is independent of the current 8x6 file and the tag
+        # crosses the viewport edge. No new false border should be painted there.
+        assert np.array_equal(pixels(piece, "original_png"), rgb[53:64, 1516:1532])
+        assert np.array_equal(pixels(piece, "result_png"), overlay[53:64, 1516:1532])
+        assert np.array_equal(pixels(piece, "ground_truth_png"), pixels(full, "ground_truth_png")[53:64, 1516:1532])
+        assert not np.array_equal(pixels(piece, "ground_truth_png"), pixels(piece, "original_png"))
+        for bad in ([0, 0, 2502, 130], [1, 0, 1, 1], [0, -1, 1, 1], [0, False, 1, 1], "0,0,1,1", [0, 0]):
+            with pytest.raises(ValueError, match="확대 영역"):
+                bridge.inference_image(dict(query, detail_box=bad))
+        for bad in (True, 0, 4097, 2.5):
+            with pytest.raises(ValueError, match="표시 크기"):
+                bridge.inference_image(dict(query, size=bad))
+    assert digest(cache) == before
+
+
+def test_review_detail_bounds_square_output(tmp_path):
+    from studio_bridge.inference import review_image
+
+    write_json(tmp_path / "0.json", {"index": 0, "image_path": "synthetic.png"})
+    np.savez(tmp_path / "0.npz", original=np.zeros((2050, 2050, 3), np.uint8))
+    reply = review_image(tmp_path, 0, size=4096, detail_box=[0, 0, 2050, 2050])
+    with Image.open(io.BytesIO(base64.b64decode(reply["original_png"]))) as image:
+        assert image.size == (2048, 2048)
+    assert reply["original_png"] == reply["result_png"]
+
+
+def test_review_detail_preserves_region_and_cam_coordinates(tmp_path):
+    from core.spatial_preview import segmentation_preview
+    from studio_bridge.inference import review_image
+
+    original = np.full((45, 1400, 3), 88, np.uint8)
+    labels = np.zeros(original.shape[:2], np.uint8)
+    labels[13:24, 1230:1260] = 1
+    labels[19:21, 1270:1272] = 1
+    details = {}
+    preview, _ = segmentation_preview(labels, original, 2, labels=labels, details_out=details)
+    np.savez(tmp_path / "0.npz", original=original, labels=labels, preview=preview,
+             activation=np.linspace(0, 1, 200, dtype=np.float32).reshape(10, 20))
+    write_json(tmp_path / "0.json", {"index": 0, "image_path": "inspection.png", "details": details,
+                                     "heatmap": {"kind": "gradcam"}})
+
+    def result(**opts):
+        reply = review_image(tmp_path, 0, size=4096, **opts)
+        return np.asarray(Image.open(io.BytesIO(base64.b64decode(reply["result_png"]))))
+
+    box = [1240, 16, 1280, 26]
+    for options in ({"region_id": 0}, {"cam": True, "cam_low": .3, "cam_opacity": .8}, {"raw_mask": True}):
+        assert np.array_equal(result(detail_box=box, **options), result(**options)[16:26, 1240:1280])
+    assert not np.array_equal(result(detail_box=box, region_id=0), result(detail_box=box, raw_mask=True))
+    np.savez(tmp_path / "0.npz", original=original, preview=preview[:, ::2])
+    with pytest.raises(ValueError, match="확대 좌표"):
+        result(detail_box=box)
 
 
 def test_classification_requires_same_images_and_counts_only_shared_success_and_gt(tmp_path):

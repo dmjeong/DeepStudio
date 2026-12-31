@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              AllowDrop="True" PreviewDragOver="CheckDrop" PreviewDrop="DropModel"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <DockPanel>
+    <ScrollViewer x:Name="CatalogViewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <DockPanel MinHeight="450" Height="{Binding ElementName=CatalogViewport, Path=ViewportHeight}">
         <StackPanel DockPanel.Dock="Top">
             <DockPanel Margin="0,0,0,6">
                 <Button Content="모델 추가" Click="AddModel" DockPanel.Dock="Right"
@@ -11,8 +12,9 @@
             </DockPanel>
             <TextBlock Text="파일 하나를 끌어 놓거나 모델 추가를 누르세요. 서명된 팩 · 사전학습 가중치 · 학습 결과 · ONNX · 암호화 모델"
                        TextWrapping="Wrap" Margin="0,0,0,5" />
-            <TextBlock x:Name="Message" Margin="0,0,0,10" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="ModelSettingsStatus" />
+            <ScrollViewer MaxHeight="62" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="Message" TextWrapping="Wrap" AutomationProperties.AutomationId="ModelSettingsStatus" />
+            </ScrollViewer>
         </StackPanel>
         <TabControl x:Name="CatalogTabs" Style="{StaticResource ReportTabs}">
             <TabItem Header="기본 모델과 추가 모델" AutomationProperties.AutomationId="ModelCatalogTab">
@@ -76,4 +78,5 @@
             </TabItem>
         </TabControl>
     </DockPanel>
+    </ScrollViewer>
 </UserControl>

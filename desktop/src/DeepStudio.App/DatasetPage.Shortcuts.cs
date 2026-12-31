@@ -35,6 +35,7 @@ public partial class DatasetPage
         new("select", "선택", new(Key.V)), new("pan", "누른 채로 화면 이동", new(Key.H)),
         new("grid", "격자 복제", new(Key.G)), new("overlay", "정답 오버레이", new(Key.O)),
         new("fit", "화면 맞춤", new(Key.D0)), new("actual", "원본 크기 1:1", new(Key.D1, ModifierKeys.Control)),
+        new("wide", "넓게 보기 전환", new(Key.F, ModifierKeys.Control | ModifierKeys.Shift)),
         new("undo", "실행 취소", new(Key.Z, ModifierKeys.Control)), new("redo", "다시 실행", new(Key.Y, ModifierKeys.Control)),
         new("duplicate", "선택 복제", new(Key.D, ModifierKeys.Control)),
         new("delete", "선택 삭제", new(Key.Delete)), new("save", "정답 저장", new(Key.S, ModifierKeys.Control)),
@@ -64,9 +65,17 @@ public partial class DatasetPage
 
     private void EnsureCanvasShortcuts()
     {
-        if (shortcutTask == datasetTask || !(datasetTask == "segment" || IsBoxTask))
+        if (shortcutTask == datasetTask)
             return;
         shortcutTask = datasetTask;
+        if (!(datasetTask == "segment" || IsBoxTask))
+        {
+            shortcutBindings.Clear();
+            WideCanvasButton.ToolTip = "이미지 목록과 도구 패널 숨기기 또는 표시";
+            FitButton.ToolTip = "화면 맞춤";
+            ActualSizeButton.ToolTip = "원본 픽셀과 화면 픽셀을 1:1로 표시";
+            return;
+        }
         var specs = ShortcutSpecs(shortcutTask);
         shortcutBindings = specs.ToDictionary(spec => spec.Id, spec => (ShortcutChord?)spec.Default);
         try
@@ -107,6 +116,9 @@ public partial class DatasetPage
                 "polygon" => PolygonTool,
                 "draw" => DrawBoxTool,
                 "fill" => FillTool,
+                "wide" => WideCanvasButton,
+                "fit" => FitButton,
+                "actual" => ActualSizeButton,
                 _ => null,
             };
             if (tool is null) continue;
@@ -317,6 +329,7 @@ public partial class DatasetPage
             case "overlay": ShowOverlay.IsChecked = ShowOverlay.IsChecked != true; break;
             case "fit": FitToViewport(); break;
             case "actual": ActualSize(sender, e); break;
+            case "wide": ToggleWideCanvas(sender, e); break;
             case "undo" when UndoButton.IsEnabled: Undo(sender, e); break;
             case "redo" when RedoButton.IsEnabled: Redo(sender, e); break;
             case "delete" when DeleteBoxButton.IsEnabled: DeleteBox(sender, e); break;

@@ -43,6 +43,16 @@
             <Setter Property="CornerRadius" Value="5"/>
             <Setter Property="Padding" Value="4"/>
         </Style>
+        <Style x:Key="ReviewViewport" TargetType="Canvas">
+            <Setter Property="ClipToBounds" Value="True"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="UseLayoutRounding" Value="False"/>
+            <EventSetter Event="MouseWheel" Handler="ZoomWithWheel"/>
+            <EventSetter Event="MouseLeftButtonDown" Handler="BeginPan"/>
+            <EventSetter Event="MouseLeftButtonUp" Handler="EndPan"/>
+            <EventSetter Event="MouseMove" Handler="MovePan"/>
+            <EventSetter Event="LostMouseCapture" Handler="PanLost"/>
+        </Style>
         <DataTemplate x:Key="DecisionLabel">
             <Border Padding="8,2" CornerRadius="4" VerticalAlignment="Center" HorizontalAlignment="Left">
                 <Border.Style>
@@ -267,21 +277,44 @@
                                     </DockPanel>
                                 </UniformGrid>
                             </DockPanel>
-                            <DockPanel MinHeight="32" Margin="0,0,0,5">
-                                <CheckBox x:Name="TruthToggle" DockPanel.Dock="Right" Content="정답 보기"
-                                          VerticalAlignment="Center" IsEnabled="False" Click="ToggleTruth"/>
-                                <TextBlock x:Name="SourceCaption" Text="원본" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            </DockPanel>
-                            <DockPanel Grid.Column="2" MinHeight="32" Margin="0,0,0,5">
-                                <TextBlock DockPanel.Dock="Left" Text="추론 결과" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0"/>
-                                <ComboBox x:Name="Regions" SelectionChanged="SelectRegion" Visibility="Collapsed"
-                                          MaxWidth="235" AutomationProperties.Name="검출된 개별 분할 영역"/>
-                            </DockPanel>
+                            <Grid Grid.ColumnSpan="3" Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <DockPanel>
+                                    <TextBlock x:Name="SourceCaption" VerticalAlignment="Center" Text="원본" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <CheckBox x:Name="TruthToggle" Content="정답 보기" VerticalAlignment="Center" IsEnabled="False" Click="ToggleTruth"/>
+                                    <TextBlock x:Name="SourceSize" Style="{StaticResource ReviewHint}" Margin="8,0,0,0"/>
+                                </DockPanel>
+                                <StackPanel x:Name="ZoomTools" Grid.Column="1" Orientation="Horizontal" IsEnabled="False" Margin="6,0"
+                                            ToolTip="양쪽 화면 동시 확대 · 휠로 확대/축소 · 드래그로 이동 · 두 번 클릭하면 화면 맞춤">
+                                    <StackPanel.Resources>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Setter Property="Padding" Value="6,3"/>
+                                            <Setter Property="MinWidth" Value="29"/>
+                                        </Style>
+                                    </StackPanel.Resources>
+                                    <Button Content="−" Click="ZoomOut" AutomationProperties.Name="비교 축소"/>
+                                    <TextBlock x:Name="ZoomReadout" Width="58" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="NoWrap"/>
+                                    <Button Content="+" Click="ZoomIn" AutomationProperties.Name="비교 확대"/>
+                                    <Button Content="1:1" Margin="5,0,0,0" Click="ActualSize" ToolTip="원본 1픽셀을 화면 1픽셀로 표시"/>
+                                    <Button Content="맞춤" Margin="4,0,0,0" Click="Fit" ToolTip="두 화면을 중앙에 맞춤"/>
+                                </StackPanel>
+                                <DockPanel Grid.Column="2">
+                                    <TextBlock Text="추론 결과" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="Regions" SelectionChanged="SelectRegion" Visibility="Collapsed"
+                                              MaxWidth="235" AutomationProperties.Name="검출된 개별 분할 영역"/>
+                                </DockPanel>
+                            </Grid>
                             <Border Grid.Row="1" Style="{StaticResource ReviewCanvas}">
-                                <Image x:Name="Original" Stretch="Uniform" AutomationProperties.Name="원본 또는 정답 이미지"/>
+                                <Canvas x:Name="SourceView" Style="{StaticResource ReviewViewport}">
+                                    <Image x:Name="Original" Stretch="Fill" AutomationProperties.Name="원본 또는 정답 이미지"/>
+                                    <Image x:Name="SourceDetail" Stretch="Fill" IsHitTestVisible="False"/>
+                                </Canvas>
                             </Border>
                             <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ReviewCanvas}">
-                                <Image x:Name="Result" Stretch="Uniform" AutomationProperties.Name="추론 결과 이미지"/>
+                                <Canvas x:Name="ResultView" Style="{StaticResource ReviewViewport}">
+                                    <Image x:Name="Result" Stretch="Fill" AutomationProperties.Name="추론 결과 이미지"/>
+                                    <Image x:Name="ResultDetail" Stretch="Fill" IsHitTestVisible="False"/>
+                                </Canvas>
                             </Border>
                         </Grid>
                         <ListBox Grid.Row="1" x:Name="TileImages" Visibility="Collapsed" SelectionChanged="OpenTile"

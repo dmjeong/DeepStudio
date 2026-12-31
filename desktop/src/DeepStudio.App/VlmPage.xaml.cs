@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -42,6 +43,8 @@ public partial class VlmPage : UserControl
     private string resultFolder = "";
     private int imageWidth;
     private int imageHeight;
+    private Rect previewBounds = Rect.Empty;
+    private double previewPixelsPerUnit;
     private int previewRequest;
     private Task? pendingPreview;
     private bool waitingForPreview;
@@ -51,6 +54,12 @@ public partial class VlmPage : UserControl
     public VlmPage()
     {
         InitializeComponent();
+        ImageFrame.LayoutUpdated += (_, _) =>
+        {
+            if (ImageFrame.IsVisible && Preview.Source is not null &&
+                Math.Abs(PreviewDeviceScale() - previewPixelsPerUnit) > 1e-6)
+                ArrangePreview();
+        };
         foreach (var input in new[] { Classes, ReferencePath, BasePath, DataPath, OutputPath })
             input.TextChanged += ReviewSettingsChanged;
         Budget.SelectionChanged += ReviewSettingsChanged;
@@ -246,8 +255,11 @@ public partial class VlmPage : UserControl
         pendingPreview = null;
         currentPath = "";
         Preview.Source = null;
+        previewBounds = Rect.Empty;
+        previewPixelsPerUnit = 0;
         imageWidth = imageHeight = 0;
-        Dimensions.Text = "";
+        Dimensions.Text = PreviewScale.Text = "";
+        PreviewInfo.Visibility = Visibility.Collapsed;
         ImageHint.Text = "‘이미지 열기’를 누르거나 여기에 이미지 한 장을 놓으세요.";
         EmptyImage.Visibility = Visibility.Visible;
         SampleEditor.IsEnabled = false;
@@ -288,24 +300,21 @@ public partial class VlmPage : UserControl
             var reply = await context.RequestAsync("vlm_preview", new { image = path });
             if (request != previewRequest || path != ImagePath.Text.Trim())
                 return;
-            using var bytes = new MemoryStream(Convert.FromBase64String(Field(reply, "preview_base64")));
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.StreamSource = bytes;
-            bitmap.EndInit();
-            bitmap.Freeze();
+            var bitmap = await Task.Run(() => DecodePreview(reply));
+            if (request != previewRequest || path != ImagePath.Text.Trim())
+                return;
             Preview.Source = bitmap;
             imageWidth = reply.GetProperty("width").GetInt32();
             imageHeight = reply.GetProperty("height").GetInt32();
             currentPath = path;
             Dimensions.Text = $"{imageWidth} × {imageHeight} px";
+            PreviewInfo.Visibility = Visibility.Visible;
             EmptyImage.Visibility = Visibility.Collapsed;
             SampleEditor.IsEnabled = !running;
             if (!running)
                 Message.Text = "";
             // A region may have been entered while the preview was loading.
-            DrawRoi();
+            ArrangePreview();
             ResetPrediction();
         }
         catch (Exception error)
@@ -317,6 +326,18 @@ public partial class VlmPage : UserControl
             if (!running)
                 Message.Text = error.Message;
         }
+    }
+
+    private static BitmapImage DecodePreview(JsonElement reply)
+    {
+        using var bytes = new MemoryStream(reply.GetProperty("preview_base64").GetBytesFromBase64(), writable: false);
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        bitmap.StreamSource = bytes;
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private async Task<bool> PrepareReviewAsync()
@@ -348,22 +369,75 @@ public partial class VlmPage : UserControl
         }
     }
 
-    private Rect DisplayBounds()
+    private double PreviewDeviceScale()
     {
-        if (imageWidth <= 0 || imageHeight <= 0 || ImageFrame.ActualWidth <= 0 || ImageFrame.ActualHeight <= 0)
-            return Rect.Empty;
-        double scale = Math.Min(ImageFrame.ActualWidth / imageWidth, ImageFrame.ActualHeight / imageHeight);
+        double dpi = VisualTreeHelper.GetDpi(ImageFrame).DpiScaleX;
+        if (PresentationSource.FromVisual(ImageFrame)?.RootVisual is not Visual root) return dpi;
+        double scale = ImageFrame.TransformToAncestor(root).TransformBounds(new Rect(0, 0, 1, 1)).Width;
+        return scale > 0 && double.IsFinite(scale) ? dpi * scale : dpi;
+    }
+
+    private void ArrangePreview()
+    {
+        if (Preview.Source is not BitmapSource bitmap || imageWidth <= 0 || imageHeight <= 0 ||
+            ImageFrame.ActualWidth <= 0 || ImageFrame.ActualHeight <= 0)
+        {
+            previewBounds = Rect.Empty;
+            DrawRoi();
+            return;
+        }
+        previewPixelsPerUnit = PreviewDeviceScale();
+        bool original = bitmap.PixelWidth == imageWidth && bitmap.PixelHeight == imageHeight;
+        double fit = Math.Min(ImageFrame.ActualWidth / imageWidth, ImageFrame.ActualHeight / imageHeight);
+        // Small sources can be viewed at up to 2x. Never magnify a reduced preview beyond its own resolution.
+        double limit = original ? 2 : Math.Min((double)bitmap.PixelWidth / imageWidth, (double)bitmap.PixelHeight / imageHeight);
+        double zoom = Math.Min(fit * previewPixelsPerUnit, limit);
+        double scale = zoom / previewPixelsPerUnit;
         double width = imageWidth * scale, height = imageHeight * scale;
-        return new((ImageFrame.ActualWidth - width) / 2, (ImageFrame.ActualHeight - height) / 2, width, height);
+        // Use a single original-aspect rectangle for rendering, hit testing and ROI projection.
+        // A rounded thumbnail's aspect ratio can differ slightly from the source.
+        previewBounds = new((ImageFrame.ActualWidth - width) / 2, (ImageFrame.ActualHeight - height) / 2, width, height);
+        Canvas.SetLeft(Preview, previewBounds.Left);
+        Canvas.SetTop(Preview, previewBounds.Top);
+        Preview.Width = width;
+        Preview.Height = height;
+        RenderOptions.SetBitmapScalingMode(Preview,
+            original && zoom >= 1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+        PreviewScale.Text = original ? $"화면 {zoom * 100:0.#}%" : $"미리보기 {bitmap.PixelWidth} × {bitmap.PixelHeight} px";
+        DrawRoi();
     }
 
     private Point Unscale(Point point, Rect box) => new(
         Math.Clamp((point.X - box.X) * imageWidth / box.Width, 0, imageWidth),
         Math.Clamp((point.Y - box.Y) * imageHeight / box.Height, 0, imageHeight));
 
+    internal void VerifyPreviewLayout()
+    {
+        var bounds = Preview.TransformToAncestor(RoiCanvas).TransformBounds(new Rect(Preview.RenderSize));
+        if (previewBounds.IsEmpty || !PreviewInfo.IsVisible || PreviewScale.Text.Length == 0 ||
+            bounds.Width * PreviewDeviceScale() > 2 * imageWidth + .01 ||
+            bounds.Height * PreviewDeviceScale() > 2 * imageHeight + .01)
+            throw new InvalidDataException("VLM 원본 크기 또는 미리보기 배율을 확인하세요.");
+        try
+        {
+            roiStart = new Point(imageWidth / 4d, imageHeight / 4d);
+            roiEnd = new Point(imageWidth * .75, imageHeight * .75);
+            DrawRoi();
+            var area = new Rect(Canvas.GetLeft(Box), Canvas.GetTop(Box), Box.Width, Box.Height);
+            if (!Box.IsVisible || (Unscale(area.TopLeft, bounds) - roiStart.Value).Length > .01 ||
+                (Unscale(area.BottomRight, bounds) - roiEnd.Value).Length > .01)
+                throw new InvalidDataException("VLM 검사 영역과 원본 픽셀 좌표가 다릅니다.");
+        }
+        finally
+        {
+            roiStart = roiEnd = null;
+            DrawRoi();
+        }
+    }
+
     private void StartRoi(object sender, MouseButtonEventArgs e)
     {
-        var bounds = DisplayBounds();
+        var bounds = previewBounds;
         var point = e.GetPosition(RoiCanvas);
         if (running || bounds.IsEmpty || !bounds.Contains(point) || !RoiCanvas.CaptureMouse())
             return;
@@ -375,7 +449,7 @@ public partial class VlmPage : UserControl
     {
         if (roiStart is null || !RoiCanvas.IsMouseCaptured)
             return;
-        var bounds = DisplayBounds();
+        var bounds = previewBounds;
         if (!bounds.IsEmpty)
             roiEnd = Unscale(e.GetPosition(RoiCanvas), bounds);
         DrawRoi();
@@ -402,7 +476,7 @@ public partial class VlmPage : UserControl
         DrawRoi();
     }
 
-    private void ImageFrameResized(object sender, SizeChangedEventArgs e) => DrawRoi();
+    private void ImageFrameResized(object sender, SizeChangedEventArgs e) => ArrangePreview();
     private void RoiChanged(object sender, TextChangedEventArgs e)
     {
         DrawRoi();
@@ -414,7 +488,7 @@ public partial class VlmPage : UserControl
     {
         if (Box is null || RegionHint is null)
             return;
-        Rect bounds = DisplayBounds();
+        Rect bounds = previewBounds;
         Rect area = Rect.Empty;
         if (roiStart is Point start && roiEnd is Point end)
             area = new(start, end);

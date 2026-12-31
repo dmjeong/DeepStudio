@@ -101,7 +101,6 @@ public partial class ExperimentResultWindow : Window
                 var image = new BitmapImage();
                 image.BeginInit();
                 image.CacheOption = BitmapCacheOption.OnLoad;
-                image.DecodePixelWidth = 400;
                 image.StreamSource = stream;
                 image.EndInit();
                 image.Freeze();

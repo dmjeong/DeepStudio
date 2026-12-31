@@ -9,6 +9,7 @@ public partial class ApplicationHost : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DialogSizing.Register();
         bool smoke = e.Args is ["--smoke-test"] or ["--smoke-test-e2e", _];
         try
         {
@@ -108,6 +109,7 @@ public partial class ApplicationHost : Application
 
     private static async Task RunSmokeAsync(string[] args)
     {
+        DialogSizing.VerifyGeometry();
         var settings = EngineEnvironment.Locate();
         if (settings.IsInstalled && args is ["--smoke-test-e2e", var installedTestRoot])
         {

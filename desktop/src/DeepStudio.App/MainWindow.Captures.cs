@@ -11,7 +11,7 @@ internal enum SmokePage { Project, Dataset, Training, Inference, Export, Generat
 
 public partial class MainWindow
 {
-    private const int CaptureWidth = 1440, CaptureHeight = 900;
+    private const int CaptureWidth = 1920, CaptureHeight = 1000;
     private string? captureDirectory;
     private bool capturingSmokePage;
     private FrameworkElement? captureRoot;
@@ -76,13 +76,15 @@ public partial class MainWindow
             ArrangeClient(size);
             await Dispatcher.Yield(DispatcherPriority.ContextIdle);
 
-            void Save()
+            void Save(string? alternate = null, double dpi = 96)
             {
-                var bitmap = new RenderTargetBitmap(CaptureWidth, CaptureHeight, 96, 96, PixelFormats.Pbgra32);
+                int width = (int)Math.Round(root.ActualWidth * dpi / 96);
+                int height = (int)Math.Round(root.ActualHeight * dpi / 96);
+                var bitmap = new RenderTargetBitmap(width, height, dpi, dpi, PixelFormats.Pbgra32);
                 bitmap.Render(root);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                string name = fileName ?? $"{(int)page + 1:00}-{page.ToString().ToLowerInvariant()}.png";
+                string name = alternate ?? fileName ?? $"{(int)page + 1:00}-{page.ToString().ToLowerInvariant()}.png";
                 using var output = File.Create(Path.Combine(captureDirectory, name));
                 encoder.Save(output);
             }
@@ -91,16 +93,53 @@ public partial class MainWindow
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
-            if (page is SmokePage.Dataset or SmokePage.Training or SmokePage.Inference or SmokePage.Generation or SmokePage.Vlm or SmokePage.Analysis)
+            try
             {
-                try
+                // Simulate available client area, excluding the taskbar and window chrome.
+                // Drawing a higher DPI bitmap is not a physical monitor change.
+                foreach (Size client in new Size[] { new(1440, 900), new(1280, 660), new(1024, 680), new(1024, 600) })
                 {
-                    ArrangeClient(new Size(1024, 680));
+                    ArrangeClient(client);
                     await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    if (client.Width == 1280 && page == SmokePage.Inference)
+                        Save("17-inference-150pct.png", 144);
                     CheckLayout();
                 }
-                finally { ArrangeClient(size); }
+                if (page == SmokePage.Project)
+                {
+                    SelectDisplayScale(150);
+                    UpdateLayout();
+                    if (appliedScale > 90) throw new InvalidDataException("Workspace did not fit the small client.");
+                    ArrangeClient(size);
+                    if (appliedScale != 145) throw new InvalidDataException("Workspace scale did not recover.");
+                    StepDisplayScale(-1);
+                    UpdateLayout();
+                    if (appliedScale != 125) throw new InvalidDataException("Smaller workspace command failed.");
+                    SelectDisplayScale(0);
+                    LogToggle.IsChecked = true;
+                    UpdateLayout();
+                    var normal = WorkspaceHost.ActualHeight;
+                    ToggleFocusMode(this, new());
+                    UpdateLayout();
+                    if (Navigation.IsVisible || LogView.IsVisible || WorkspaceHost.ActualHeight <= normal)
+                        throw new InvalidDataException("Focus mode did not free space.");
+                    ToggleFocusMode(this, new());
+                    UpdateLayout();
+                    if (!Navigation.IsVisible || !LogView.IsVisible || Math.Abs(WorkspaceHost.ActualHeight - normal) > 1)
+                        throw new InvalidDataException("Focus mode lost the log or navigation.");
+                    LogToggle.IsChecked = false;
+                    UpdateLayout();
+                    CheckLayout();
+                }
+                if (page == SmokePage.Inference)
+                {
+                    ArrangeClient(new Size(2560, 1440));
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    Save("18-inference-qhd.png");
+                    CheckLayout();
+                }
             }
+            finally { ArrangeClient(size); }
 
             void CheckLayout()
             {
@@ -134,6 +173,8 @@ public partial class MainWindow
                     CheckVisible(Review.Original, Review);
                     CheckVisible(Review.Result, Review);
                     CheckVisible(Review.NextPageButton, Review);
+                    CheckVisible(Review.ZoomTools, Review);
+                    Review.VerifyComparisonZoom();
                 }
                 if (page == SmokePage.Generation)
                 {
@@ -147,6 +188,7 @@ public partial class MainWindow
                     CheckVisible(VlmReview.Preview, VlmReview);
                     CheckVisible(VlmReview.ReviewStart, VlmReview);
                     CheckVisible(VlmReview.Results, VlmReview);
+                    VlmReview.VerifyPreviewLayout();
                 }
             }
         }
@@ -161,6 +203,8 @@ public partial class MainWindow
     {
         if (Navigation.Items.Count != Enum.GetValues<SmokePage>().Length)
             throw new InvalidDataException("Expected one navigation item per workspace page.");
+        CheckVisible(ScaleButton, root);
+        CheckVisible(FocusButton, root);
         CheckVisible(LogToggle, root);
         CheckVisible(Navigation, root);
         foreach (ListBoxItem item in Navigation.Items)
@@ -198,6 +242,7 @@ public partial class DatasetPage
             Math.Abs(center.Y - Viewport.ActualHeight / 2) > 2)
             throw new InvalidDataException($"Small editor image did not auto-fit: {Scale.ScaleX}, center {center} in {Viewport.RenderSize}, " +
                 $"viewport {Viewport.ViewportWidth}×{Viewport.ViewportHeight}, offset {Viewport.HorizontalOffset},{Viewport.VerticalOffset}.");
+        VerifyCanvasDisplay();
     }
 }
 

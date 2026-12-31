@@ -1,6 +1,6 @@
-# DeepStudio WPF 3.0.0v
+# DeepStudio WPF 3.1.0v
 
-[사내 설치·진단·분석 안내](../docs/WPF_3.0.0.md) · [설치 패키지 준비](installer/INSTALL.ko.md)
+[화면 배율과 원본 픽셀 검사](../docs/WPF_3.1.0.md) · [사내 설치·진단·분석 안내](../docs/WPF_3.0.0.md) · [설치 패키지 준비](installer/INSTALL.ko.md)
 
 ## VMamba 모델 선택
 

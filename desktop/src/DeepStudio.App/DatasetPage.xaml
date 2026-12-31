@@ -67,13 +67,13 @@
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="208"/>
+            <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="272"/>
+            <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
         <!-- Files stay virtualized. Only the image list scrolls under the filters. -->
-        <Border Style="{StaticResource Panel}" Padding="0">
+        <Border x:Name="ImagePanel" Width="208" Margin="0,0,10,0" Style="{StaticResource Panel}" Padding="0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="12,10,12,9">
                     <DockPanel Margin="0,0,0,8">
@@ -190,11 +190,23 @@
             </DockPanel>
         </Border>
 
-        <Border Grid.Column="1" Margin="10,0" Style="{StaticResource Panel}" Padding="0" Background="#1A1F35">
+        <Border Grid.Column="1" Style="{StaticResource Panel}" Padding="0" Background="#1A1F35">
             <DockPanel>
                 <Border DockPanel.Dock="Top" Background="White" CornerRadius="8,8,0,0" Padding="8,8">
                     <DockPanel>
+                        <Button x:Name="WideCanvasButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
+                                Content="넓게 보기" Click="ToggleWideCanvas" AutomationProperties.AutomationId="ToggleWideCanvas"
+                                ToolTip="이미지 목록과 도구 패널 숨기기 또는 표시" Margin="6,0,0,0" Padding="8,3" MinHeight="30"/>
                         <StackPanel x:Name="EditHistory" DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel x:Name="WideTools" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="13" Height="13" CornerRadius="3" Margin="8,0,6,0"
+                                        Background="{Binding SelectedItem.Swatch, ElementName=Classes}"/>
+                                <TextBlock Text="{Binding SelectedItem.Name, ElementName=Classes}" MaxWidth="160" TextWrapping="NoWrap"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                           VerticalAlignment="Center"/>
+                                <Button Content="정답 저장" Click="Save" IsEnabled="{Binding IsEnabled, ElementName=SaveButton}"
+                                        Margin="12,0,8,0" Padding="8,3" MinHeight="30" Style="{StaticResource PrimaryButton}"/>
+                            </StackPanel>
                             <CheckBox x:Name="ShowOverlay" Content="정답 표시" IsChecked="True" Margin="4,0,6,0"
                                       VerticalAlignment="Center" Checked="ToggleOverlay" Unchecked="ToggleOverlay"/>
                             <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Content="&#xE7A7;"
@@ -218,7 +230,8 @@
                                 <TextBlock x:Name="ZoomReadout" Foreground="White" Width="60" FontSize="13" TextWrapping="NoWrap" TextAlignment="Center" VerticalAlignment="Center"/>
                                 <Button Content="+" Style="{StaticResource CanvasButton}" Click="ZoomIn" AutomationProperties.Name="확대"/>
                                 <Button x:Name="FitButton" Content="맞춤" Style="{StaticResource CanvasButton}" Click="Fit"/>
-                                <Button Content="1:1" Style="{StaticResource CanvasButton}" Click="ActualSize"
+                                <Button x:Name="ActualSizeButton" Content="1:1" Style="{StaticResource CanvasButton}" Click="ActualSize"
+                                        AutomationProperties.AutomationId="CanvasActualSize"
                                         ToolTip="원본 픽셀과 화면 픽셀을 1:1로 표시"/>
                             </StackPanel>
                             <TextBlock x:Name="PointerPosition" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="#D5DAF3" Margin="4,0,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
@@ -238,6 +251,7 @@
                                   PreviewMouseDown="BeginViewportPan" PreviewMouseMove="MoveViewportPan"
                                   PreviewMouseUp="EndViewportPan" LostMouseCapture="ViewportCaptureLost">
                         <Grid x:Name="Canvas" HorizontalAlignment="Center" VerticalAlignment="Center" Background="Transparent" Focusable="True"
+                              SnapsToDevicePixels="True"
                               MouseLeftButtonDown="BeginStroke" MouseMove="ContinueStroke" MouseLeftButtonUp="EndStroke"
                               LostMouseCapture="CaptureLost" PreviewKeyDown="CanvasKey"
                               AutomationProperties.Name="정답 라벨 캔버스">
@@ -254,7 +268,7 @@
             </DockPanel>
         </Border>
 
-        <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
+        <Border x:Name="ToolPanel" Grid.Column="2" Width="272" Margin="10,0,0,0" Style="{StaticResource Panel}" Padding="0">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="14,10,12,4">
                     <Button x:Name="ShortcutSettingsButton" DockPanel.Dock="Right" Content="단축키" Click="EditCanvasShortcuts"

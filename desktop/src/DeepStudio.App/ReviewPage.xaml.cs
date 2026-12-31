@@ -63,6 +63,7 @@ public partial class ReviewPage : UserControl
     public ReviewPage()
     {
         InitializeComponent();
+        InitializeComparison();
         try
         {
             if (File.Exists(CamPreferences) && JsonSerializer.Deserialize<int[]>(File.ReadAllText(CamPreferences))
@@ -197,6 +198,7 @@ public partial class ReviewPage : UserControl
         }
         CamControls.Visibility = Visibility.Collapsed;
         imageRevision++;
+        ClearComparison();
         originalImage = truthImage = null;
         RefreshSource();
         Result.Source = null;
@@ -685,7 +687,7 @@ public partial class ReviewPage : UserControl
                 var rows = page.GetProperty("results").EnumerateArray().Select(row =>
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
-                            Decode(Text(row, "thumbnail_png")), Text(row, "input_path"), Text(row, "input_sha256"))).ToArray();
+                            Decode(row, "thumbnail_png"), Text(row, "input_path"), Text(row, "input_sha256"))).ToArray();
                 foreach (var row in rows) row.Marked = marked.Contains(row.Index);
                 count = page.GetProperty("filtered_total").GetInt32();
                 offset = pageOffset;
@@ -732,6 +734,14 @@ public partial class ReviewPage : UserControl
             await LoadImageAsync(region.Index);
     }
 
+    private object ImageQuery(Row row, int regionId, int[]? detailBox = null, int size = 1200) => new
+    {
+        project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
+        cam_opacity = CamOpacity.Value / 100, cam_low = CamLow.Value / 100, cam_high = CamHigh.Value / 100,
+        region_id = regionId >= 0 ? regionId : (int?)null, raw_mask = regionId == RawMask,
+        segment_rules = overrides, detail_box = detailBox, size,
+    };
+
     private async Task LoadImageAsync(int regionId = DefaultView, bool displayOnly = false)
     {
         if (!displayOnly)
@@ -741,30 +751,25 @@ public partial class ReviewPage : UserControl
             return;
         try
         {
-            var image = await workspace.RequestAsync("inference_image", new
-            {
-                project_path = attachedProject, run_id = runId, saved = archived, index = row.Index, cam = Cam.IsChecked == true,
-                cam_opacity = CamOpacity.Value / 100, cam_low = CamLow.Value / 100, cam_high = CamHigh.Value / 100,
-                region_id = regionId >= 0 ? regionId : (int?)null,
-                raw_mask = regionId == RawMask,
-                segment_rules = overrides,
-            });
+            var image = await workspace.RequestAsync("inference_image", ImageQuery(row, regionId));
             if (revision != imageRevision)
                 return;
             if (!ReferenceEquals(row, Rows.SelectedItem) || image.GetProperty("index").GetInt32() != row.Index)
                 return;
             if (displayOnly)
             {
-                Result.Source = Decode(Text(image, "result_png"));
+                Result.Source = Decode(image, "result_png");
+                SetComparison(row, regionId, image);
                 return;
             }
             bool hasCam = image.TryGetProperty("cam_available", out var available) && available.ValueKind == JsonValueKind.True;
             CamControls.Visibility = hasCam && Cam.IsChecked == true && regionId == DefaultView
                 ? Visibility.Visible : Visibility.Collapsed;
-            originalImage = Decode(Text(image, "original_png"));
-            truthImage = Decode(Text(image, "ground_truth_png"));
+            originalImage = Decode(image, "original_png");
+            truthImage = Decode(image, "ground_truth_png");
             RefreshSource();
-            Result.Source = Decode(Text(image, "result_png"));
+            Result.Source = Decode(image, "result_png");
+            SetComparison(row, regionId, image);
             bool filtered = image.GetProperty("filtered").GetBoolean();
             if (regionId == DefaultView)
             {
@@ -823,6 +828,7 @@ public partial class ReviewPage : UserControl
         await LoadPageAsync(0);
         if (count != initialCount || Rows.Items.Cast<Row>().Any(item => item.Marked))
             throw new InvalidDataException("선택 해제 후 결과가 복구되지 않았습니다.");
+        VerifyComparisonZoom(restoreFit: false);
         TruthToggle.IsChecked = true;
         RefreshSource();
         var first = Original.Source;
@@ -830,7 +836,7 @@ public partial class ReviewPage : UserControl
         try { Rows.SelectedIndex = 1; }
         finally { populating = false; }
         await LoadImageAsync();
-        if (truthImage is null || Original.Source != truthImage || first == Original.Source)
+        if (truthImage is null || Original.Source != truthImage || first == Original.Source || manualZoom != 0)
             throw new InvalidDataException("다른 행을 선택한 뒤 정답 보기가 유지되지 않았습니다.");
         Search.Text = "missing-annotation-9bb7";
         await LoadPageAsync();
@@ -863,12 +869,15 @@ public partial class ReviewPage : UserControl
         bool truth = truthImage is not null && TruthToggle.IsChecked == true;
         SourceCaption.Text = truth ? "정답" : "원본";
         Original.Source = truth ? truthImage : originalImage;
+        SourceDetail.Source = truth ? detailTruth : detailOriginal;
     }
 
-    private static BitmapImage? Decode(string data)
+    private static BitmapImage? Decode(JsonElement reply, string key)
     {
-        if (data.Length == 0) return null;
-        using var bytes = new MemoryStream(Convert.FromBase64String(data));
+        if (!reply.TryGetProperty(key, out var data) || data.ValueKind != JsonValueKind.String) return null;
+        // Decode UTF-8 JSON directly without a second, UTF-16 copy of the PNG.
+        using var bytes = new MemoryStream(data.GetBytesFromBase64());
+        if (bytes.Length == 0) return null;
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;

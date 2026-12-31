@@ -13,6 +13,8 @@ import subprocess
 import sys
 import threading
 
+from PIL import Image
+
 from core.class_management import validate_class_name
 from vlm.data import EXTENSIONS, messages, read_rgb, save_review_sample
 from vlm.models import DEFAULT_MODEL_KEY, MODELS, read_adapter
@@ -109,12 +111,15 @@ def vlm_preview(bridge, data):
     source = _path(data, "image", required=True, file=True)
     if source.suffix.lower() not in EXTENSIONS:
         raise ValueError("지원하는 검사 이미지 파일을 선택하세요.")
-    image = read_rgb(source)
-    width, height = image.size
-    image.thumbnail((1000, 720))
-    with BytesIO() as buffer:
-        image.save(buffer, format="JPEG", quality=88)
-        encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    # read_rgb applies the same EXIF orientation used by review and saved crops.
+    # Bound the RGB preview to 12 MiB before PNG encoding (~16 MiB base64
+    # for incompressible pixels, well below the 64 MiB DVW1 payload limit).
+    with read_rgb(source) as image, BytesIO() as buffer:
+        width, height = image.size
+        image.thumbnail((2048, 2048), Image.LANCZOS)
+        image.info.clear()
+        image.save(buffer, format="PNG", compress_level=1)
+        encoded = base64.b64encode(buffer.getbuffer()).decode("ascii")
     return {"width": width, "height": height, "preview_base64": encoded}
 
 

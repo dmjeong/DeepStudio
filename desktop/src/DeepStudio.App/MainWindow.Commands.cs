@@ -35,7 +35,15 @@ public partial class MainWindow
             Navigation.SelectedIndex == 8 && workspace.CanTrain ? null : "모델 분석에서 실행 선택");
         yield return new("라벨링 단축키 설정 · Qt 호환", "", Dataset.EditBindings,
             Navigation.SelectedIndex == 1 && workspace.CanEdit ? null : "데이터셋에서 사용");
-        yield return new("작업 로그 열기 / 닫기", "", () => LogToggle.IsChecked = LogToggle.IsChecked != true);
+        yield return new("작업 로그 열기 / 닫기", "", () =>
+        {
+            if (focusMode) ToggleFocusMode(this, new());
+            LogToggle.IsChecked = LogToggle.IsChecked != true;
+        });
+        yield return new(focusMode ? "집중 보기 종료" : "집중 보기", "F11", () => ToggleFocusMode(this, new()));
+        yield return new("화면 크기 자동", "Ctrl+Alt+0", () => SelectDisplayScale(0));
+        yield return new("화면 크게", "Ctrl+Alt++", () => StepDisplayScale(1));
+        yield return new("화면 작게", "Ctrl+Alt+-", () => StepDisplayScale(-1));
         yield return new("Python · GPU 환경 진단 및 복구", "", RepairEnvironment, workspace.IsBusy ? "작업을 먼저 마치세요" : null);
     }
 
@@ -57,8 +65,12 @@ public partial class MainWindow
         // Bubbling keeps custom canvas bindings, Korean IME and input controls first.
         if (e.Handled || e.Key is Key.ImeProcessed or Key.DeadCharProcessed || !IsActive ||
             Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox) return;
-        string shortcut = (Keyboard.Modifiers, e.Key) switch
+        string shortcut = (Keyboard.Modifiers, e.Key == Key.System ? e.SystemKey : e.Key) switch
         {
+            (ModifierKeys.None, Key.F11) => "F11",
+            (ModifierKeys.Control | ModifierKeys.Alt, Key.D0 or Key.NumPad0) => "Ctrl+Alt+0",
+            (ModifierKeys.Control | ModifierKeys.Alt, Key.OemPlus or Key.Add) => "Ctrl+Alt++",
+            (ModifierKeys.Control | ModifierKeys.Alt, Key.OemMinus or Key.Subtract) => "Ctrl+Alt+-",
             (ModifierKeys.Control, Key.K) => "search",
             (ModifierKeys.Control, Key.OemQuestion) => "help",
             (ModifierKeys.Control, Key.O) => "Ctrl+O",

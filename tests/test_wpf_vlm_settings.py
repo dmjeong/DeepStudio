@@ -4,6 +4,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import random
 import sys
 import zipfile
 
@@ -170,7 +171,7 @@ def test_vlm_bridge_preview_and_split_safe_sample(tmp_path):
         preview = call("vlm_preview", {"image": str(source)})
         assert (preview["width"], preview["height"]) == (42, 80)
         image = Image.open(BytesIO(base64.b64decode(preview["preview_base64"])))
-        assert image.size == (42, 80)
+        assert image.format == "PNG" and image.size == (42, 80)
         data = tmp_path / "분할 자료"
         sample = {"data": str(data), "image": str(source), "label": "크랙", "split": "train", "roi": [1, 4, 21, 36]}
         saved = Path(call("vlm_save_sample", sample)["path"])
@@ -180,6 +181,45 @@ def test_vlm_bridge_preview_and_split_safe_sample(tmp_path):
             call("vlm_save_sample", {**sample, "split": "val"})
         with pytest.raises(RemoteError, match="예약"):
             call("vlm_save_sample", {**sample, "label": "con"})
+
+
+@pytest.mark.parametrize("size", [(64, 48), (1603, 1107), (1107, 1603)])
+def test_vlm_preview_retains_single_pixel_features_without_resizing_small_images(tmp_path, size):
+    from studio_bridge.vlm_settings import vlm_preview
+
+    path = tmp_path / "fine.png"
+    source = Image.new("RGB", size, (81, 82, 83))
+    source.paste((83, 81, 84), (9, 0, 10, size[1]))
+    source.putpixel((size[0] - 1, size[1] - 1), (255, 0, 0))
+    source.save(path)
+    result = vlm_preview(None, {"image": str(path)})
+    with Image.open(BytesIO(base64.b64decode(result["preview_base64"]))) as preview:
+        assert preview.format == "PNG" and preview.size == size
+        assert preview.tobytes() == source.tobytes()
+
+
+def test_vlm_large_preview_is_bounded_and_keeps_original_sample_and_review_coordinates(tmp_path):
+    from studio_bridge.vlm_settings import runner_command
+
+    # Noisy RGB stresses the largest PNG payload. The ROI is beyond the preview's right edge.
+    path = tmp_path / "large.bmp"
+    source = Image.frombytes("RGB", (2051, 2051), random.Random(17).randbytes(2051 * 2051 * 3))
+    source.save(path)
+    roi = [2048, 103, 2051, 110]
+    with connection(tmp_path / "review jobs") as call:
+        result = call("vlm_preview", {"image": str(path)})
+        assert (result["width"], result["height"]) == source.size
+        assert len(result["preview_base64"]) < 17 * 1024**2
+        with Image.open(BytesIO(base64.b64decode(result["preview_base64"]))) as preview:
+            assert preview.format == "PNG" and preview.size == (2048, 2048)
+        sample = {"data": str(tmp_path / "data"), "image": str(path), "label": "점", "split": "train", "roi": roi}
+        with Image.open(call("vlm_save_sample", sample)["path"]) as crop:
+            assert crop.tobytes() == source.crop(roi).tobytes()
+    args = runner_command({"action": "review", "model": "gemma-4-e4b", "budget": 280,
+                           "image": str(path), "roi": roi}, sys.executable)
+    assert args[args.index("--image") + 1] == str(path.resolve())
+    assert args[args.index("--roi") + 1:args.index("--roi") + 5] == list(map(str, roi))
+    assert args[args.index("--image-budget") + 1] == "280"
 
 
 @pytest.mark.parametrize(("model", "budget"), [("gemma-4-e4b", 280), ("ministral-3-3b", 512)])

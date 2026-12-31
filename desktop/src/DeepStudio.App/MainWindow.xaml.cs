@@ -18,6 +18,7 @@ public partial class MainWindow : Window
         this.workspace = workspace;
         this.smokeTest = smokeTest;
         InitializeComponent();
+        InitializeDisplay();
         DataContext = workspace;
         Dataset.Attach(workspace);
         Review.Attach(workspace);
@@ -111,7 +112,7 @@ public partial class MainWindow : Window
     private int recentRevision;
 
     private void TrainingAreaResized(object sender, SizeChangedEventArgs e) =>
-        Dashboard.LossPlot.Height = Math.Clamp(e.NewSize.Height - 402, 115, 204);
+        Dashboard.LossPlot.Height = Math.Clamp(e.NewSize.Height - 402, 115, 380);
 
     private void GoToDataset(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 1;
 

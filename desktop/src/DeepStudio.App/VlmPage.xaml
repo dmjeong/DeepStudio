@@ -251,17 +251,26 @@
                         <DockPanel x:Name="ImagePicker" Margin="0,0,0,9">
                             <TextBlock Text="검사 이미지" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                             <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Content="이미지 열기" Tag="ImagePath" Click="BrowseFile"/>
-                            <TextBlock x:Name="Dimensions" DockPanel.Dock="Right" Style="{StaticResource Hint}" Margin="10,0"/>
+                            <StackPanel x:Name="PreviewInfo" DockPanel.Dock="Right" Margin="10,0" VerticalAlignment="Center"
+                                        Visibility="Collapsed" ToolTip="검사와 영역 저장에는 원본 이미지와 원본 픽셀 좌표를 사용합니다.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="원본" Style="{StaticResource Hint}" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="Dimensions" Style="{StaticResource Hint}" TextWrapping="NoWrap"/>
+                                </StackPanel>
+                                <TextBlock x:Name="PreviewScale" Foreground="{StaticResource TextSecondary}" FontSize="12"
+                                           TextWrapping="NoWrap" AutomationProperties.AutomationId="VlmPreviewScale"/>
+                            </StackPanel>
                             <TextBox x:Name="ImagePath" Style="{StaticResource Entry}" Tag="이미지 경로 입력" LostFocus="ImagePathChanged"
                                      TextChanged="ImageEdited" KeyDown="ImageKeyDown" AutomationProperties.Name="VLM 검사 이미지"/>
                         </DockPanel>
                         <Border Grid.Row="1" Background="#191E33" CornerRadius="6" Padding="4" AllowDrop="True"
                                 PreviewDragOver="ImageDragOver" Drop="DropImage">
-                            <Grid x:Name="ImageFrame" ClipToBounds="True" SizeChanged="ImageFrameResized">
-                                <Image x:Name="Preview" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="검사 이미지 미리보기"/>
+                            <Grid x:Name="ImageFrame" ClipToBounds="True" UseLayoutRounding="False" SizeChanged="ImageFrameResized">
                                 <Canvas x:Name="RoiCanvas" Background="Transparent" MouseLeftButtonDown="StartRoi"
                                         MouseMove="MoveRoi" MouseLeftButtonUp="FinishRoi" LostMouseCapture="LoseRoi"
                                         AutomationProperties.Name="검사 영역 그리기" Cursor="Cross">
+                                    <Image x:Name="Preview" Stretch="Fill" IsHitTestVisible="False" SnapsToDevicePixels="True"
+                                           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="검사 이미지 미리보기"/>
                                     <Rectangle x:Name="Box" Stroke="#B1BDFF" StrokeThickness="2" Fill="#304F46D9" Visibility="Collapsed" IsHitTestVisible="False"/>
                                 </Canvas>
                                 <StackPanel x:Name="EmptyImage" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">

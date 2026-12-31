@@ -36,6 +36,7 @@ public partial class DatasetPage : UserControl
     private bool stroking;
     private bool editorReady;
     private bool fitMode = true;
+    private double screenZoom = 1;
     private int totalImages;
 
     public DatasetPage()
@@ -45,6 +46,13 @@ public partial class DatasetPage : UserControl
         InitializeBrushPreview();
         Viewport.SizeChanged += (_, _) => RefitIfNeeded();
         Viewport.IsVisibleChanged += (_, _) => RefitIfNeeded();
+        // An ancestor's scale can change without changing the viewport's layout size.
+        Viewport.LayoutUpdated += (_, _) =>
+        {
+            if (loadedImage is not null && Viewport.IsVisible &&
+                Math.Abs(screenZoom - Scale.ScaleX * PixelsPerViewportUnit()) > 1e-6)
+                RefitIfNeeded();
+        };
         editorReady = true;
         ConfigureTools("");
         UpdateControls();
@@ -168,6 +176,54 @@ public partial class DatasetPage : UserControl
         if (mask is null || !mask.Pixels.Span.SequenceEqual(expected))
             throw new InvalidDataException("초안이 정답 파일을 변경했습니다.");
         ShowDraftActions();
+    }
+
+    // Run on the attached, visible editor in the Windows screenshot smoke test.
+    private void VerifyCanvasDisplay()
+    {
+        double width = Viewport.ActualWidth;
+        bool dirty = IsDirty;
+        var root = PresentationSource.FromVisual(Viewport)?.RootVisual ??
+            throw new InvalidDataException("캔버스 표시 장치가 없습니다.");
+        try
+        {
+            ToggleWideCanvas(this, new());
+            UpdateLayout();
+            if (!fitMode || Viewport.ActualWidth <= width || Images.IsVisible || Classes.IsVisible || !WideTools.IsVisible)
+                throw new InvalidDataException("넓게 보기에서 편집 공간을 확보하지 못했습니다.");
+            ActualSize(this, new());
+            CheckActualSize();
+            // Simulate an additional UI scale while 1:1 is active, independent of the runner's DPI.
+            Viewport.LayoutTransform = new ScaleTransform(.8, .8);
+            UpdateLayout();
+            CheckActualSize();
+            ZoomAroundCenter(.5 / PixelsPerViewportUnit());
+            if (RenderOptions.GetBitmapScalingMode(ImageSource) != BitmapScalingMode.HighQuality ||
+                RenderOptions.GetBitmapScalingMode(MaskOverlay) != BitmapScalingMode.NearestNeighbor)
+                throw new InvalidDataException("축소 사진과 마스크의 보간 설정이 올바르지 않습니다.");
+        }
+        finally
+        {
+            Viewport.ClearValue(LayoutTransformProperty);
+            SetWideCanvas(false);
+            FitToViewport();
+            UpdateLayout();
+        }
+        if (dirty != IsDirty || Math.Abs(Viewport.ActualWidth - width) > 1)
+            throw new InvalidDataException("화면 조정으로 편집 상태 또는 기본 패널 배치가 달라졌습니다.");
+
+        void CheckActualSize()
+        {
+            var dpi = VisualTreeHelper.GetDpi(Viewport);
+            Rect Bounds(FrameworkElement layer) => layer.TransformToAncestor(root).TransformBounds(new Rect(layer.RenderSize));
+            Rect photo = Bounds(ImageSource), labels = Bounds(IsBoxTask ? BoxOverlay : MaskOverlay);
+            if (Math.Abs(photo.Width * dpi.DpiScaleX - imageWidth) > .01 ||
+                Math.Abs(photo.Height * dpi.DpiScaleY - imageHeight) > .01 ||
+                (photo.TopLeft - labels.TopLeft).Length > .01 || (photo.BottomRight - labels.BottomRight).Length > .01 ||
+                RenderOptions.GetBitmapScalingMode(ImageSource) != BitmapScalingMode.NearestNeighbor ||
+                ZoomReadout.Text != "100%")
+                throw new InvalidDataException($"원본 1:1 표시 또는 정답 정렬 오류: {photo}, {labels}, {ZoomReadout.Text}");
+        }
     }
 
     private async void RefreshImages(object sender, RoutedEventArgs e)
@@ -387,6 +443,7 @@ public partial class DatasetPage : UserControl
             }
             else
             {
+                SetWideCanvas(false);
                 // An unmatched mask intentionally blocks mask_open. Keep the decoded
                 // original selected so it can be relinked without allowing an overwrite.
                 ClearAnnotations();
@@ -623,6 +680,8 @@ public partial class DatasetPage : UserControl
         PreviousImage.IsEnabled = ready && index > 0;
         NextImage.IsEnabled = ready && index >= 0 && index + 1 < totalImages;
         ZoomTools.IsEnabled = loadedImage is not null;
+        if (!loading && loadedImage is null) SetWideCanvas(false);
+        WideCanvasButton.IsEnabled = loadedImage is not null || ImagePanel.Visibility == Visibility.Collapsed;
         UndoButton.IsEnabled = ready && (mask?.CanUndo == true || boxEditing?.CanUndo == true);
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
@@ -739,17 +798,42 @@ public partial class DatasetPage : UserControl
         FitToViewport();
         Canvas.Focus();
     }
-    private void ActualSize(object sender, RoutedEventArgs e) => ZoomAroundCenter(1 / VisualTreeHelper.GetDpi(Canvas).DpiScaleX);
+    private void ActualSize(object sender, RoutedEventArgs e) => ZoomAroundCenter(1 / PixelsPerViewportUnit());
+
+    private void ToggleWideCanvas(object sender, RoutedEventArgs e)
+    {
+        if (stroking || boxDragging || panButton is not null) return;
+        Point center = ViewCenter();
+        SetWideCanvas(ImagePanel.Visibility == Visibility.Visible);
+        if (loadedImage is null) return;
+        if (!fitMode) CenterOn(center);
+        Canvas.Focus();
+    }
+
+    private void SetWideCanvas(bool wide)
+    {
+        ImagePanel.Visibility = ToolPanel.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+        WideTools.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        WideCanvasButton.Content = wide ? "패널 표시" : "넓게 보기";
+    }
+
+    private Point ViewCenter() =>
+        Viewport.TranslatePoint(new(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2), Canvas);
 
     private void ZoomAroundCenter(double factor)
     {
         if (loadedImage is null) return;
-        Point anchor = Viewport.TranslatePoint(new(Viewport.ViewportWidth / 2, Viewport.ViewportHeight / 2), Canvas);
+        Point anchor = ViewCenter();
         SetZoom(factor);
+        CenterOn(anchor);
+        Canvas.Focus();
+    }
+
+    private void CenterOn(Point anchor)
+    {
         Viewport.UpdateLayout();
         Viewport.ScrollToHorizontalOffset(anchor.X * Scale.ScaleX - Viewport.ViewportWidth / 2);
         Viewport.ScrollToVerticalOffset(anchor.Y * Scale.ScaleY - Viewport.ViewportHeight / 2);
-        Canvas.Focus();
     }
 
     private void FitToViewport()
@@ -772,10 +856,26 @@ public partial class DatasetPage : UserControl
 
     private void RefitIfNeeded()
     {
-        if (!fitMode || loadedImage is null || !Viewport.IsVisible || Viewport.ActualWidth <= 8 || Viewport.ActualHeight <= 8)
+        if (loadedImage is null || !Viewport.IsVisible || Viewport.ActualWidth <= 8 || Viewport.ActualHeight <= 8)
             return;
+        if (!fitMode)
+        {
+            // Keep a manual zoom (including 1:1) in device pixels across monitor and shell changes.
+            double factor = screenZoom / PixelsPerViewportUnit();
+            if (Math.Abs(Scale.ScaleX - factor) > 1e-8) SetZoom(factor);
+            return;
+        }
         // Measure the full frame so showing scrollbars at a manual zoom never affects the next fit.
         SetZoom(Math.Min((Viewport.ActualWidth - 8) / imageWidth, (Viewport.ActualHeight - 8) / imageHeight), fit: true);
+    }
+
+    private double PixelsPerViewportUnit()
+    {
+        // Include the shell's uniform LayoutTransform but exclude the canvas's own image zoom.
+        double dpi = VisualTreeHelper.GetDpi(Viewport).DpiScaleX;
+        if (PresentationSource.FromVisual(Viewport)?.RootVisual is not Visual root) return dpi;
+        double shell = Viewport.TransformToAncestor(root).TransformBounds(new Rect(0, 0, 1, 1)).Width;
+        return shell > 0 && double.IsFinite(shell) ? dpi * shell : dpi;
     }
 
     private void SetZoom(double factor, bool fit = false)
@@ -783,7 +883,14 @@ public partial class DatasetPage : UserControl
         if (fitMode != fit) SetFitMode(fit);
         Scale.ScaleX = Scale.ScaleY = Math.Clamp(factor, .0001, 16);
         BoxOverlay.DrawingScale = Scale.ScaleX;
-        ZoomReadout.Text = $"{Scale.ScaleX * VisualTreeHelper.GetDpi(Canvas).DpiScaleX * 100:0.#}%";
+        screenZoom = Scale.ScaleX * PixelsPerViewportUnit();
+        bool actual = !fit && Math.Abs(screenZoom - 1) < 1e-8;
+        if (actual) ActualSizeButton.Background = (Brush)FindResource("Accent");
+        else ActualSizeButton.ClearValue(BackgroundProperty);
+        // Filter the photograph only when reducing it. Class boundaries always remain discrete.
+        RenderOptions.SetBitmapScalingMode(ImageSource,
+            screenZoom < 1 - 1e-8 ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
+        ZoomReadout.Text = $"{screenZoom * 100:0.#}%";
         RefreshBrushPreview();
     }
 

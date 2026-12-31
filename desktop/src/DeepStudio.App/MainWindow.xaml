@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:DeepStudio.App"
         Style="{StaticResource {x:Type Window}}" Title="DeepStudio"
-        Width="1360" Height="850" MinWidth="840" MinHeight="620" WindowStartupLocation="CenterScreen">
+        Width="1440" Height="900" MinWidth="780" MinHeight="520" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Key="NavItem" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="#CED2EF" />
@@ -14,12 +14,12 @@
                         <Border Background="{TemplateBinding Background}">
                             <Grid>
                                 <Border x:Name="Bar" VerticalAlignment="Top" Height="3" />
-                                <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                           Stroke="{TemplateBinding Foreground}" StrokeThickness="1.7"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center"/>
-                                    <ContentPresenter Margin="0,4,0,0" HorizontalAlignment="Center" />
+                                          Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                    <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -43,13 +43,14 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid Background="{StaticResource WindowBackground}">
+    <Grid x:Name="ShellViewport" Background="{StaticResource WindowBackground}">
+      <Grid x:Name="ShellContent">
         <Grid.RowDefinitions>
-            <RowDefinition Height="52" />
+            <RowDefinition Height="46" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="36" />
-            <RowDefinition Height="66" />
+            <RowDefinition x:Name="StatusRow" Height="30" />
+            <RowDefinition x:Name="NavigationRow" Height="46" />
         </Grid.RowDefinitions>
         <Border Background="{StaticResource ShellBackground}" Padding="19,0">
             <DockPanel>
@@ -60,6 +61,14 @@
                 <Button DockPanel.Dock="Right" Content="명령 찾기   Ctrl+K" Style="{StaticResource SecondaryButton}"
                         AutomationProperties.AutomationId="Commands" ToolTip="단축키와 환경 복구 · Ctrl+/" Click="ShowCommands"
                         Padding="10,2" Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12" />
+                <Button x:Name="FocusButton" DockPanel.Dock="Right" Content="집중 보기" Click="ToggleFocusMode"
+                        AutomationProperties.AutomationId="WorkspaceFocus" Style="{StaticResource SecondaryButton}"
+                        ToolTip="현재 화면을 넓게 사용하거나 돌아가기 · F11" Padding="10,2"
+                        Margin="8,0,0,0" VerticalAlignment="Center" FontSize="12"/>
+                <Button x:Name="ScaleButton" DockPanel.Dock="Right" Click="ShowDisplayMenu"
+                        ToolTip="인터페이스 크기 선택 · Ctrl+Alt+0으로 자동 조정" AutomationProperties.AutomationId="WorkspaceScale"
+                        Style="{StaticResource SecondaryButton}" FontSize="12" Padding="10,2"
+                        Margin="12,0,0,0" VerticalAlignment="Center"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Ellipse Width="8" Height="8" Margin="12,0,8,0">
                         <Ellipse.Style>
@@ -109,7 +118,7 @@
                          ToolTip="학습 실행별 Best 지표, 학습 곡선, 클래스별 결과와 설정을 비교합니다."
                          Tag="M2 2 V22 H23 M6 17 V12 H9 V17 Z M12 17 V4 H15 V17 Z M18 17 V8 H21 V17 Z"/>
         </ListBox>
-        <Grid Grid.Row="1" Margin="14,14,14,12">
+        <Grid x:Name="WorkspaceHost" Grid.Row="1" Margin="10,9,10,8">
             <Grid x:Name="ProjectPage">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="0.38*" MinWidth="300" MaxWidth="416" />
@@ -425,9 +434,9 @@
         <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,7"
                 Visibility="{Binding IsChecked, ElementName=LogToggle, Converter={StaticResource VisibleWhen}}">
             <TextBox Text="{Binding LogText, Mode=OneWay}" TextChanged="FollowLog" IsReadOnly="True" TextWrapping="Wrap"
-                     Height="112" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" BorderThickness="0" AutomationProperties.Name="작업 로그" />
+                     x:Name="LogView" Height="112" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" BorderThickness="0" AutomationProperties.Name="작업 로그" />
         </Border>
-        <Border Grid.Row="3" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="16,0">
+        <Border x:Name="StatusPanel" Grid.Row="3" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="16,0">
             <DockPanel>
                 <ToggleButton DockPanel.Dock="Right" x:Name="LogToggle" Width="100" BorderThickness="0" Margin="8,2,0,2"
                               AutomationProperties.AutomationId="ToggleLog" Background="{StaticResource Tint}" Foreground="#4037BD">
@@ -447,5 +456,6 @@
                            AutomationProperties.AutomationId="OperationStatus" ToolTip="{Binding Status}" />
             </DockPanel>
         </Border>
+      </Grid>
     </Grid>
 </Window>
