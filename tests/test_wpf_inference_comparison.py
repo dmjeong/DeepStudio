@@ -210,6 +210,11 @@ def test_review_checked_indices_are_applied_before_paging_with_stable_identity(t
     assert page["filtered_total"] == 63 and [r["index"] for r in page["results"]] == [5, 3, 1]
     assert review(tmp_path, None, dict(selected, selected=[]))["filtered_total"] == 0
     assert review(tmp_path, None, dict(selected, selected_only=False))["filtered_total"] == 126
+    cleared = dict(selected, selected_only=False, selected=[], offset=0)
+    empty = review(tmp_path, None, dict(cleared, search="missing-annotation-9bb7"))
+    assert empty["filtered_total"] == 0 and empty["results"] == []
+    restored = review(tmp_path, None, dict(cleared, search=""))
+    assert restored["filtered_total"] == 126 and restored["results"][0]["index"] == 125
     import pytest
     for bad in ({"selected": [True]}, {"selected": [-1]}, {"selected_only": "true"}, {"selected": "1"}):
         with pytest.raises(ValueError):

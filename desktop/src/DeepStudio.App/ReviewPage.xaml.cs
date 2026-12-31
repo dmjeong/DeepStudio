@@ -13,10 +13,32 @@ public partial class ReviewPage : UserControl
 {
     private sealed record Region(int Index, string Name);
     private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
-    private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
-                              double? Milliseconds, BitmapImage? Thumbnail, string InputPath, string InputHash)
+    // WPF uses rows as selection keys. Toggling a checkbox must not change
+    // equality or hashing, and a new page must never equal the old selection.
+    private sealed class Row(int index, string file, string source, string decision, double? score,
+                            double? milliseconds, BitmapImage? thumbnail, string inputPath, string inputHash)
+        : System.ComponentModel.INotifyPropertyChanged
     {
-        public bool Marked { get; set; }
+        public int Index { get; } = index;
+        public string File { get; } = file;
+        public string Source { get; } = source;
+        public string Decision { get; } = decision;
+        public double? Score { get; } = score;
+        public double? Milliseconds { get; } = milliseconds;
+        public BitmapImage? Thumbnail { get; } = thumbnail;
+        public string InputPath { get; } = inputPath;
+        public string InputHash { get; } = inputHash;
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public bool Marked
+        {
+            get;
+            set
+            {
+                if (field == value) return;
+                field = value;
+                PropertyChanged?.Invoke(this, new(nameof(Marked)));
+            }
+        }
     }
 
     private Workspace? workspace;
@@ -617,6 +639,19 @@ public partial class ReviewPage : UserControl
         await UpdateViewAsync();
     }
 
+    private void ClearVisibleRows()
+    {
+        bool wasPopulating = populating;
+        populating = true;
+        try
+        {
+            ClearImage();
+            Rows.SelectedIndex = TileImages.SelectedIndex = -1;
+            Rows.ItemsSource = TileImages.ItemsSource = null;
+        }
+        finally { populating = wasPopulating; }
+    }
+
     private async Task LoadPageAsync(int? requestedOffset = null)
     {
         if (workspace is null || runId.Length == 0)
@@ -625,7 +660,9 @@ public partial class ReviewPage : UserControl
         int pageOffset = requestedOffset ?? offset;
         try
         {
-            var page = await workspace.RequestAsync("inference_results", PageRequest(pageOffset));
+            var request = PageRequest(pageOffset);
+            ClearVisibleRows();
+            var page = await workspace.RequestAsync("inference_results", request);
             if (revision != pageRevision)
                 return;
             resultModel = Text(page, "result_model");
@@ -655,6 +692,12 @@ public partial class ReviewPage : UserControl
                 PrevPageButton.IsEnabled = offset > 0;
                 NextPageButton.IsEnabled = offset + PerPage < count;
                 EmptyMessage.Text = "조건에 맞는 결과가 없습니다.";
+                if (rows.Length == 0)
+                {
+                    // Keep filter choices and rules so clearing the search restores this run.
+                    Note.Text = $"0 / {count}장";
+                    return;
+                }
                 Rows.ItemsSource = rows;
                 TileImages.ItemsSource = rows;
                 Rows.SelectedIndex = 0;
@@ -669,6 +712,9 @@ public partial class ReviewPage : UserControl
         catch (Exception error)
         {
             if (revision != pageRevision) return;
+            ClearVisibleRows();
+            count = offset = 0;
+            PrevPageButton.IsEnabled = NextPageButton.IsEnabled = false;
             EmptyMessage.Text = "결과를 불러오지 못했습니다.";
             Note.Text = error.Message;
         }
@@ -788,8 +834,12 @@ public partial class ReviewPage : UserControl
             throw new InvalidDataException("다른 행을 선택한 뒤 정답 보기가 유지되지 않았습니다.");
         Search.Text = "missing-annotation-9bb7";
         await LoadPageAsync();
-        if (VisibleResults != 0 || Original.Source is not null || Result.Source is not null || Regions.Items.Count != 0)
-            throw new InvalidDataException("검색 결과가 없는데 이전 이미지가 남아 있습니다.");
+        if (VisibleResults != 0 || TileImages.Items.Count != 0 || Original.Source is not null ||
+            Result.Source is not null || Regions.Items.Count != 0 || truthImage is not null ||
+            originalImage is not null || Note.Text != "0 / 0장")
+            throw new InvalidDataException($"검색 후 이전 결과가 남았거나 조회 실패. rows={VisibleResults}, " +
+                $"tiles={TileImages.Items.Count}, src={Original.Source is not null}, dst={Result.Source is not null}, " +
+                $"regions={Regions.Items.Count}, query={Search.Text}, detail={Note.Text}");
         Search.Text = "";
         TruthToggle.IsChecked = false;
         if (workspace is null || savedRules is null || !segmentClasses.Contains("crack"))

@@ -46,7 +46,6 @@ public partial class ReviewPage
                 marked.Add(value.GetInt32());
             MarkCount.Text = $"선택 {marked.Count:N0}장";
             foreach (Row row in Rows.Items) row.Marked = marked.Contains(row.Index);
-            Rows.Items.Refresh();
         }
         catch (Exception error) { if (revision == pageRevision) Note.Text = error.Message; }
         finally { MarkAll.IsEnabled = true; }
