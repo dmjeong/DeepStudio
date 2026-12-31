@@ -1,0 +1,24 @@
+1. UI
+  project create: task를 선택해서 생성하게 한다. 직관적으로 보고 선택할 수 있어야 한다
+  project load는 뭐.. 좀 시각적으로만 잘 보이면 된다
+    * project load 시 바로 Dataset 화면으로 넘어간다.
+
+  Dataset Task 별로 달라야 하긴하는데.. Seg/obj detection 같이 lableing이 필요한 task에선 좀 화면이 난잡하다.
+    * 버튼에 마우스 호버링 1초 이상 시 설명 or 단축키 표시
+    * dataset을 train/val/test로 옮기고 다루는 page와 lableing하는 page 구분이 필요, tab control로 구분하면 어떨지?
+      - 현재 datasetpage.xaml이지만 그안에 컨트롤로 구분이 필요하다. 더 좋은 방법 있으면 고려
+      - lableing page 진입 시 label viewer에 focus되어 lable tool들 단축키가 바로 먹을 수 있게 한다.
+  Train
+    * 모델분석,mlflow 버튼 필요 없음
+    * 디버그를 위한 전체 로깅을 확인할 수 있는 dashboard or listbox필요
+    * 학습 설정화면이 qt보다 좋지 않다. 직관적이지 않고 가중치 없을 때 대처 pop-up도 없음
+    * 손실 추이 no, 영어로 표현할 것
+    * layer별 features의 추이 기록하는 listbox or control 필요
+      
+  inference
+    * 최악의 design
+    * 모델 선택 암호 키.. 이게 너무 직관적이지 않다. 그리고 이미지 로드, 폴더 로드 후 추론 정지 버튼이 따로 있어야 한다.
+    * 열지도가 아니라 Grad-Cam이라고 하던가... heatmap이라고 하던가..
+
+  나머지 화면도 개선 필요, 특히 모델 분석은 아직 쓸만하지 않다.
+    
