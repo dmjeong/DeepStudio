@@ -78,6 +78,7 @@ jobs:
         run: >
           python -m pytest -q --timeout=60 --junitxml=wpf-parity.xml
           tests/test_all_task_crop.py tests/test_best_loss_cards.py tests/test_generation_vlm_layout.py
+          tests/test_original_size_training_ui.py
       - name: Build Windows x64 Release
         run: python desktop/scripts/wpf.py build
       - name: Start the source EXE with the existing Python on PATH

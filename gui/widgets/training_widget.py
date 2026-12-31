@@ -14,7 +14,7 @@ from core.project import ProjectData, ProjectManager, TrainingConfig
 from core.best_metrics import (best_epoch_metrics, display_metrics, metric_label, saved_detection_evaluation,
                                selection_value_for_display)
 from core.qt_training import TrainWorker, PatchCoreWorker
-from core.training_modes import (training_engine_name, training_capabilities, MODE_LABELS,
+from core.training_modes import (training_engine_name, training_capabilities, MODE_LABELS, DENSE_IDS, HYBRID_IDS,
                                  BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS, LOCAL_TRANSFORMER_TEACHERS, UPSTREAM_ADAPTER_IDS,
                                  SAM2_ADAPTER_IDS)
 from core.training_progress import remaining_seconds, run_description
@@ -60,14 +60,14 @@ class TrainingWidget(TrainingForm, QWidget):
         """
         is_anomaly = self.project is not None and self.project.task == "anomaly"
         is_dinomaly = self.model_id_combo.currentData() == "dinomaly_vits14"
-        mode = "custom" if is_anomaly and not is_dinomaly else self.mode_combo.currentData()
-        self.mode_group.setVisible(not is_anomaly or is_dinomaly)
+        mode = self.mode_combo.currentData()
+        self.mode_group.setVisible(not is_anomaly or is_dinomaly or self.model_id_combo.currentData() in DENSE_IDS)
         # 모델 피커: 파인튜닝에서만
         self.efficientnet_frame.setVisible(str(mode).startswith("efficientnet") and mode != "efficientnet_resume")
         self.efficientnet_model_combo.setEnabled(mode != "efficientnet_resume")
         # 이전 모델 경로: 이어학습에서만
         self.resume_frame.setVisible(mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                                              "upstream_resume", "upstream_transfer", "sam2_transfer"})
+                                              "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"})
         from core.training_modes import MODE_HELP
         help_text = MODE_HELP.get(mode, "지원하지 않는 학습 모드입니다. 현재 엔진을 선택하세요.")
         if mode == "custom" and self.model_id_combo.currentData() in BUILTIN_ADAPTER_IDS:
@@ -101,7 +101,7 @@ class TrainingWidget(TrainingForm, QWidget):
         # EfficientNet 학습 전략 (freeze 등): 파인튜닝·이어학습에서만
         self.finetune_frame.setVisible(
             mode in ("efficientnet_finetune", "efficientnet_transfer", "builtin_finetune", "builtin_transfer",
-                     "upstream_finetune", "upstream_transfer")
+                     "upstream_finetune", "upstream_transfer", "vmamba_finetune", "vmamba_transfer")
         )
         self._update_selection_options()
         # Refresh the metric list before settings callbacks validate its value.
@@ -112,7 +112,13 @@ class TrainingWidget(TrainingForm, QWidget):
         """Only offer initialization paths that belong to the selected model."""
         model_id = self.model_id_combo.currentData() or ""
         name = self.model_id_combo.currentText()
-        if model_id == "dinomaly_vits14":
+        if model_id in DENSE_IDS:
+            modes = ["vmamba_scratch", "vmamba_transfer"]
+            if model_id not in HYBRID_IDS:
+                modes.insert(0, "vmamba_finetune")
+            choices = [(key, MODE_LABELS[key]) for key in modes]
+            self.mode_desc.setText(f"선택 모델: {name}")
+        elif model_id == "dinomaly_vits14":
             choices = [("builtin_finetune", "DINOv2 기본 가중치 + 새 재구성기"),
                        ("builtin_transfer", "로컬 Dinomaly / DINOv2 가중치로 시작"),
                        ("builtin_resume", "중단한 Dinomaly 학습 재개")]
@@ -180,7 +186,8 @@ class TrainingWidget(TrainingForm, QWidget):
             self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(preferred)))
         finally:
             self.mode_combo.blockSignals(False)
-        self.mode_combo.setEnabled((self.project.task not in {"anomaly", "obb"} or model_id == "dinomaly_vits14") and len(choices) > 1)
+        can_select = self.project.task not in {"anomaly", "obb"} or model_id == "dinomaly_vits14" or model_id in DENSE_IDS
+        self.mode_combo.setEnabled(can_select and len(choices) > 1)
 
     def _set_model_options(self, project):
         """Filter the shared catalog to the current task and restore model_id."""
@@ -283,11 +290,12 @@ class TrainingWidget(TrainingForm, QWidget):
             "Mask2Former는 초기에 검증 손실이 줄어도 mIoU가 한동안 같을 수 있습니다. "
             "0이면 조기 종료 없이 설정한 에폭까지 학습합니다." if mask2former else "")
         if self.project.task == "anomaly":
-            method = "dinomaly" if model_id == "dinomaly_vits14" else "patchcore"
+            method = ("reconstruction" if model_id in DENSE_IDS else
+                      "dinomaly" if model_id == "dinomaly_vits14" else "patchcore")
             self.anomaly_method_combo.blockSignals(True)
             self.anomaly_method_combo.setCurrentIndex(self.anomaly_method_combo.findData(method))
             self.anomaly_method_combo.blockSignals(False)
-            self.anomaly_method_combo.setEnabled(model_id != "dinomaly_vits14")
+            self.anomaly_method_combo.setEnabled(model_id != "dinomaly_vits14" and model_id not in DENSE_IDS)
             self.project.training.anomaly_method = method
 
         # The selected catalog ID is the source of truth for the worker too.
@@ -581,7 +589,7 @@ class TrainingWidget(TrainingForm, QWidget):
             control.setEnabled(not resume and key in applied)
         self.amp_check.setEnabled(not is_pc and not resume and self._device_manager.cuda_available)
         self.tl_group.setVisible(not is_pc and self._selected_container_spec()[0] is None and
-                                 (is_anomaly or self.mode_combo.currentData() == "custom"))
+                                 self.mode_combo.currentData() == "custom")
 
     def _update_image_settings(self, capabilities, resume, is_dinomaly):
         task = self.project.task if self.project is not None else ""
@@ -748,7 +756,7 @@ class TrainingWidget(TrainingForm, QWidget):
         self.debug_batches.setValue(cfg.layer_debug_batches)
 
         # ── 학습 모드 복원 ──
-        mode = "custom" if project.task == "anomaly" and project.model.model_id != "dinomaly_vits14" else getattr(cfg, "training_mode", "builtin_finetune")
+        mode = getattr(cfg, "training_mode", "builtin_finetune")
         self._populate_training_modes(mode)
         if hasattr(self, "_on_model_id_changed"):
             self._on_model_id_changed(keep_mode=True)
@@ -830,7 +838,7 @@ class TrainingWidget(TrainingForm, QWidget):
         self.resume_edit.setText(
             (getattr(mcfg, "pretrained_weights", "") or "")
             if mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                        "upstream_resume", "upstream_transfer", "sam2_transfer"}
+                        "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"}
             else ""
         )
 
@@ -943,7 +951,7 @@ class TrainingWidget(TrainingForm, QWidget):
         cfg.scheduler = sch_map.get(self.scheduler_combo.currentIndex(), "cosine")
 
         # ── 학습 모드 ──
-        cfg.training_mode = "custom" if self.project.task == "anomaly" and self.model_id_combo.currentData() != "dinomaly_vits14" else self.mode_combo.currentData()
+        cfg.training_mode = self.mode_combo.currentData()
         cfg.efficientnet_model = self.efficientnet_model_combo.currentData() or "efficientnet_b0"
         cfg.efficientnet_no_decay = self.efficientnet_no_decay_check.isChecked()
         capabilities = self._training_capabilities()
@@ -966,14 +974,14 @@ class TrainingWidget(TrainingForm, QWidget):
         if mcfg.model_id not in {"efficientnet_b0", "efficientnet_b1"} and cfg.training_mode.startswith("efficientnet"):
             cfg.training_mode = "custom"
         if cfg.training_mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                                 "upstream_resume", "upstream_transfer", "sam2_transfer"}:
+                                 "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"}:
             # 이어학습: resume_edit → pretrained_weights
             mcfg.pretrained_weights = self.resume_edit.text().strip()
         elif cfg.training_mode == "custom" and not str(mcfg.model_id).startswith("sam2_hiera_"):
             # 커스텀: weights_edit → pretrained_weights
             mcfg.pretrained_weights = self.weights_edit.text().strip()
         elif cfg.training_mode in {"efficientnet_finetune", "builtin_finetune", "efficientnet_scratch", "builtin_scratch",
-                                   "upstream_finetune", "upstream_scratch", "sam2_finetune"}:
+                                   "upstream_finetune", "upstream_scratch", "sam2_finetune", "vmamba_scratch", "vmamba_finetune"}:
             # 파인튜닝: 프리트레인드 모델이 소스이므로 경로 불필요
             mcfg.pretrained_weights = ""
 
@@ -981,14 +989,14 @@ class TrainingWidget(TrainingForm, QWidget):
         # ┌──────────────────────┬──────────────────────────────┐
         # │ custom 모드          │ freeze_check (커스텀 TL)      │
         # └──────────────────────┴──────────────────────────────┘
-        if cfg.training_mode in {"efficientnet_scratch", "builtin_scratch", "upstream_scratch"}:
+        if cfg.training_mode in {"efficientnet_scratch", "builtin_scratch", "upstream_scratch", "vmamba_scratch"}:
             # Freezing random features is never a useful scratch-training mode.
             mcfg.freeze_backbone = False
         elif cfg.training_mode in ("sam2_finetune", "sam2_transfer"):
             # SAM2 native worker deliberately freezes its Hiera image encoder.
             mcfg.freeze_backbone = True
         elif cfg.training_mode in ("efficientnet_finetune", "efficientnet_transfer", "builtin_finetune", "builtin_transfer",
-                                   "upstream_finetune", "upstream_transfer"):
+                                   "upstream_finetune", "upstream_transfer", "vmamba_finetune", "vmamba_transfer"):
             mcfg.freeze_backbone = self.finetune_freeze_check.isChecked()
         else:
             mcfg.freeze_backbone = self.freeze_check.isChecked()
@@ -1267,8 +1275,8 @@ class TrainingWidget(TrainingForm, QWidget):
             if not path or not os.path.isfile(path):
                 QMessageBox.warning(self, "가중치 파일 확인", f"전이학습 가중치 파일이 없습니다:\n{path}")
                 return
-        if not is_anomaly and mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
-                                       "upstream_resume", "upstream_transfer", "sam2_transfer"}:
+        if mode in {"efficientnet_resume", "efficientnet_transfer", "builtin_transfer", "builtin_resume",
+                    "upstream_resume", "upstream_transfer", "sam2_transfer", "vmamba_transfer"}:
             resume_path = self.project.model.pretrained_weights
             if not resume_path:
                 QMessageBox.warning(

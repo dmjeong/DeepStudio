@@ -91,3 +91,46 @@ def test_original_size_available_for_every_shipped_model(tmp_path):
         widget.close()
         widget.deleteLater()
         app.processEvents()
+
+
+def test_vmamba_dense_modes_survive_project_reload_and_model_switch(tmp_path):
+    from core.training_modes import DENSE_IDS, HYBRID_IDS, validate_training_options
+    from python.models.vmamba_catalog import MODELS
+
+    app = QApplication.instance() or QApplication([])
+    widget = TrainingWidget()
+    checkpoint = tmp_path / "기존 학습.pt"
+    checkpoint.touch()
+    try:
+        for model_id in sorted(DENSE_IDS):
+            task = MODELS[model_id][1]
+            project = ProjectManager.create_new("vmamba", task, str(tmp_path / model_id), ["background", "crack"])
+            project.model.model_id = model_id
+            project.training.training_mode = "vmamba_transfer"
+            project.model.pretrained_weights = str(checkpoint)
+            widget.set_project(ProjectManager.load(ProjectManager.save(project)))
+            assert not widget.mode_group.isHidden() and widget.mode_combo.isEnabled()
+            assert widget.mode_combo.currentData() == "vmamba_transfer"
+            assert not widget.resume_frame.isHidden() and widget.resume_edit.text() == str(checkpoint)
+            assert (widget.mode_combo.findData("vmamba_finetune") < 0) == (model_id in HYBRID_IDS)
+            widget.collect_config()
+            assert widget.project.training.training_mode == "vmamba_transfer"
+            assert widget.project.model.pretrained_weights == str(checkpoint)
+            if task == "anomaly":
+                assert not widget.anomaly_method_combo.isEnabled()
+                assert widget.project.training.anomaly_method == "reconstruction"
+            validate_training_options(widget.project)
+            widget.mode_combo.setCurrentIndex(widget.mode_combo.findData("vmamba_scratch"))
+            widget.collect_config()
+            assert widget.project.training.training_mode == "vmamba_scratch"
+            assert not widget.project.model.pretrained_weights and not widget.project.model.freeze_backbone
+            if task == "anomaly":
+                widget.model_id_combo.setCurrentIndex(widget.model_id_combo.findData("patchcore_resnet18"))
+                widget.collect_config()
+                assert widget.project.training.anomaly_method == "patchcore"
+                assert widget.project.training.training_mode == "custom"
+                assert widget.anomaly_method_combo.isEnabled()
+    finally:
+        widget.close()
+        widget.deleteLater()
+        app.processEvents()
