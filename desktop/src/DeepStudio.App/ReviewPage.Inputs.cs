@@ -80,7 +80,7 @@ public partial class ReviewPage
     private void UpdateInputActions()
     {
         bool ready = inputs.Length > 0;
-        InputCount.Text = ready ? $"입력 이미지  {inputs.Length:N0}장" : "입력 이미지";
+        InputCount.Text = ready ? $"02   검사 이미지  {inputs.Length:N0}장" : "02   검사 이미지";
         RunAll.Content = ready ? $"전체 추론 · {inputs.Length:N0}장" : "전체 추론";
         RunAll.IsEnabled = ready;
         RunCurrent.IsEnabled = CurrentInput >= 0;

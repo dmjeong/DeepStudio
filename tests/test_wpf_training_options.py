@@ -338,3 +338,21 @@ def test_resolution_risk_ignores_holdouts_and_measures_active_crop(tmp_path):
         assert inspect(patch_training=True, patch_scale=0.25)["lost"] == 1
         assert inspect(patch_training=True, patch_scale=1.0)["lost"] == 0
         assert inspect(original_size_training=True)["lost"] == 0
+
+
+def test_normalization_mode_is_scoped_to_builtin_segmentation(tmp_path):
+    current = project(tmp_path, "segment")
+    opts = {"model_id": "unet_lite", "training_mode": "builtin_scratch", "normalization_mode": "train"}
+    apply_training_options(current, opts)
+    assert training_options(current)["defaults"]["normalization_mode"] == "train"
+    dino = training_options(current, "dinov2_vitb14_reg_seg")
+    assert all(item["capabilities"]["domain_normalization"] for item in dino["modes"])
+    sam = training_options(current, "sam2_hiera_tiny")
+    assert sam["defaults"]["normalization_mode"] == "imagenet"
+    assert not any(item["capabilities"]["domain_normalization"] for item in sam["modes"])
+    with pytest.raises(ValueError, match="정규화"):
+        apply_training_options(current, dict(opts, normalization_mode="test"))
+    with pytest.raises(ValueError, match="정규화"):
+        apply_training_options(project(tmp_path, "classify"),
+                               {"model_id": "efficientnet_b0", "training_mode": "efficientnet_scratch",
+                                "normalization_mode": "train"})

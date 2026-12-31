@@ -87,24 +87,24 @@
         <Border Style="{StaticResource Panel}" Margin="0,12,0,12" Padding="16,14,16,12">
             <StackPanel>
                 <WrapPanel Margin="0,0,0,8">
-                    <TextBlock Text="손실 추이" FontSize="17" FontWeight="SemiBold" Margin="0,0,24,0"/>
+                    <TextBlock Text="Loss" FontSize="17" FontWeight="SemiBold" Margin="0,0,24,0"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
                         <Line X2="24" Y1="2" Y2="2" Stroke="{StaticResource Accent}" StrokeThickness="2.25" VerticalAlignment="Center"/>
-                        <TextBlock Text="학습" Foreground="{StaticResource TextSecondary}" Margin="7,0,6,0"/>
+                        <TextBlock Text="Train" Foreground="{StaticResource TextSecondary}" Margin="7,0,6,0"/>
                         <TextBlock Text="{Binding Latest.TrainLoss, StringFormat=G5, TargetNullValue=—, FallbackValue=—}"
                                    FontWeight="SemiBold" ToolTip="최근 완료 에폭의 Train Loss"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Line X2="24" Y1="2" Y2="2" Stroke="{StaticResource ValidationLine}" StrokeThickness="2.25"
                               StrokeDashArray="2,2" VerticalAlignment="Center"/>
-                        <TextBlock Text="검증" Foreground="{StaticResource TextSecondary}" Margin="7,0,6,0"/>
+                        <TextBlock Text="Validation" Foreground="{StaticResource TextSecondary}" Margin="7,0,6,0"/>
                         <TextBlock Text="{Binding Latest.ValLoss, StringFormat=G5, TargetNullValue=—, FallbackValue=—}"
                                    FontWeight="SemiBold" ToolTip="최근 완료 에폭의 Val Loss"/>
                     </StackPanel>
                 </WrapPanel>
                 <Grid x:Name="LossPlot" Height="204">
                     <local:TrainingLossChart AutomationProperties.AutomationId="TrainingLossChart"
-                                             AutomationProperties.Name="에폭별 학습 및 검증 손실 추이"/>
+                                             AutomationProperties.Name="Train Loss / Validation Loss"/>
                     <Border CornerRadius="6" Background="#F7F8FC" Padding="14">
                         <Border.Style>
                             <Style TargetType="Border">

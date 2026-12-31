@@ -4,6 +4,7 @@ from dataclasses import fields
 from datetime import datetime
 import json
 import os
+import shutil
 from pathlib import Path
 from numbers import Real
 from threading import Lock
@@ -36,7 +37,7 @@ class TrainingJournal:
 
     def event(self, name, args):
         if name not in {"log_message", "training_error", "epoch_finished", "lr_updated", "best_epoch_updated",
-                        "early_stopped", "training_finished", "validation_classes"}:
+                        "early_stopped", "training_finished", "validation_classes", "layer_debug"}:
             return
         entry = {"time": now(), "event": name, "args": json_value(args)}
         with self._lock, (self.directory / "events.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
@@ -53,6 +54,12 @@ class TrainingJournal:
             runs = [r for r in saved.get("runs", []) if r.get("config_snapshot", {}).get("job_id") == self.header["job_id"]]
         if runs:
             write_json(self.directory / "results.json", runs)
+        console = job_dir / "console.log"
+        if console.is_file() and not console.is_symlink():
+            try:
+                shutil.copyfile(console, self.directory / "console.log")
+            except OSError as exc:
+                self.header["console_error"] = str(exc)
         self.header.update(status=result["status"], ended_at=now(), error=result.get("error", ""),
                            run_ids=[r["run_id"] for r in runs])
         write_json(self.directory / "run.json", self.header)

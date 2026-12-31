@@ -29,7 +29,7 @@ from torch import nn
 
 from models.builtin_models import (CLASS_HEAD_PREFIX, HEAD_PREFIXES, build_builtin_model, get_builtin_spec,
                             make_builtin_checkpoint)
-from dataset.loaders import create_classification_loaders, create_segmentation_loaders
+from dataset.loaders import PatchSegmentationDataset, create_classification_loaders, create_segmentation_loaders
 
 
 def _default_num_workers(device_type: str, original_size: bool) -> int:
@@ -151,6 +151,18 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
                         distiller=None, scaler=None, observer=None, observation_epoch=1):
     training = optimizer is not None
     model.train(training)
+    if not training and isinstance(getattr(loader, "dataset", None), PatchSegmentationDataset):
+        from train.patch_validation import validate_patches
+
+        def check_stop():
+            if should_stop is not None and should_stop():
+                raise _Stopped()
+
+        loss, confusion = validate_patches(model, loader, criterion, device, check_stop, progress)
+        intersection = confusion.diag()
+        predicted_area, gt_area = confusion.sum(0), confusion.sum(1)
+        return _segmentation_scores(loss, intersection, gt_area + predicted_area - intersection,
+                                    predicted_area, gt_area, metrics_out, pixel_counts_out, class_report_out)
     if training:
         # Freezing a pretrained backbone must also preserve its BN statistics.
         for module in model.modules():
@@ -218,6 +230,12 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
                 progress(index + 1)
     if samples == 0 or intersection is None:
         raise ValueError("segmentation loader contains no samples")
+    return _segmentation_scores(total_loss / samples, intersection, union, predicted_area, gt_area,
+                                metrics_out, pixel_counts_out, class_report_out)
+
+
+def _segmentation_scores(loss, intersection, union, predicted_area, gt_area,
+                         metrics_out, pixel_counts_out, class_report_out):
     if class_report_out is not None:
         class_report_out.update(iou=(intersection / union.clamp(min=1)).tolist(),
                                 predicted=predicted_area.tolist(), truth=gt_area.tolist())
@@ -230,8 +248,8 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
     if metrics_out is not None:
         dice_denominator = union[evaluated] + intersection[evaluated]
         dice = 2 * intersection[evaluated] / dice_denominator.clamp(min=1)
-        metrics_out.update(mIoU=float(iou.mean()), dice_score=float(dice.mean()), val_loss=total_loss / samples)
-    return total_loss / samples, float(iou.mean())
+        metrics_out.update(mIoU=float(iou.mean()), dice_score=float(dice.mean()), val_loss=loss)
+    return loss, float(iou.mean())
 
 
 RARE_PIXEL_FRACTION = 0.001
@@ -358,8 +376,13 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                   center_crop: dict | None = None, teacher_checkpoint=None,
                   distillation_alpha=.3, distillation_temperature=2.,
                   original_size_training: bool = False, use_amp: bool = False,
-                  mask2former_num_queries: int | None = None, observer=None) -> Path:
+                  mask2former_num_queries: int | None = None, observer=None,
+                  normalization_mode: str = "imagenet") -> Path:
     spec = get_builtin_spec(model_id)
+    if normalization_mode not in ("imagenet", "train"):
+        raise ValueError("normalization_mode must be imagenet or train")
+    if normalization_mode == "train" and spec.task != "segment":
+        raise ValueError("학습 이미지 정규화는 기본 분할 모델에서만 지원합니다.")
     gui_path = str(Path(__file__).resolve().parents[2] / "gui")
     if gui_path not in sys.path:
         sys.path.insert(0, gui_path)
@@ -505,6 +528,23 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                          if resume is not None else None)
     if resume_checkpoint is not None and resume_checkpoint.get("model_id") != model_id:
         raise ValueError("resume checkpoint model_id does not match the requested adapter")
+    if spec.task == "segment":
+        from dataset.loaders import get_normalize_params
+        from dataset.segmentation_normalization import checkpoint_normalization, train_image_statistics
+
+        if resume_checkpoint is not None:
+            # Resume preserves the input distribution of the saved optimizer, even if the dataset changed.
+            normalization_mode, input_mean, input_std = checkpoint_normalization(resume_checkpoint, in_channels)
+        elif normalization_mode == "train":
+            log(f"정규화 계산 · 학습 원본 {len(train_loader.dataset.pairs):,}장 (패치·증강 적용 전)")
+            input_mean, input_std = train_image_statistics(train_loader.dataset, should_stop=should_stop)
+        else:
+            input_mean, input_std = get_normalize_params(in_channels)
+        if normalization_mode == "train" or (input_mean, input_std) != get_normalize_params(in_channels):
+            for loader in (train_loader, val_loader):
+                loader.dataset.mean, loader.dataset.std = list(input_mean), list(input_std)
+        origin = "체크포인트 복원" if resume_checkpoint is not None else "새 학습"
+        log(f"입력 정규화 · {normalization_mode} ({origin}) · mean={input_mean} · std={input_std}")
     model_options = {}
     if model_id == "mask2former_swin_small":
         from models.transformer_segmenters import MASK2FORMER_DEFAULT_QUERIES, checkpoint_query_count, transfer_query_weights
@@ -521,6 +561,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         model_options["mask2former_num_queries"] = mask2former_num_queries
     model = build_builtin_model(model_id, num_classes, in_channels,
                                 pretrained=pretrained, backbone_weights=backbone_weights, **model_options)
+    if spec.task == "segment":
+        model.normalization_mode = normalization_mode
+        model.input_mean, model.input_std = list(input_mean), list(input_std)
     if transformer_state is not None:
         model.initialize_from_weights(transformer_state, initial_weights)
         del transformer_state
@@ -616,12 +659,15 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         criterion = nn.CrossEntropyLoss(ignore_index=255, label_smoothing=label_smoothing)
     distiller = None
     if teacher_checkpoint:
+        teacher_options = {}
         if spec.task == "classify":
             from train.classification_distillation import ClassificationDistiller as Distiller
         else:
             from train.segmentation_distillation import SegmentationDistiller as Distiller
+            teacher_options = {"student_normalization": (input_mean, input_std),
+                               "original_size_region": original_size_region}
         distiller = Distiller(teacher_checkpoint, class_names, in_channels, target,
-                              alpha=distillation_alpha, temperature=distillation_temperature)
+                              alpha=distillation_alpha, temperature=distillation_temperature, **teacher_options)
         log(f"동일 증강 입력 교사 증류: {distiller.config}")
     training_config = {
         "distillation": distiller.config if distiller else None,
@@ -648,6 +694,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
     if model_id == "mask2former_swin_small":
         training_config["mask2former_num_queries"] = mask2former_num_queries
     if spec.task == "segment":
+        training_config["normalization_mode"] = normalization_mode
+        training_config["normalization_mean"] = list(input_mean)
+        training_config["normalization_std"] = list(input_std)
         training_config["unlabeled_policy"] = "background"
         training_config["automatic_background_images"] = {
             split: len(getattr(getattr(loader, "dataset", None), "unlabeled", []))
@@ -658,6 +707,15 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
             log(f"분할 학습 설정 | {input_mode} {input_size[1]}×{input_size[0]} · 배치 {batch_size} · "
                 f"{optimizer_name} · 기준 학습률 헤드 {learning_rate:g} / 백본 {encoder_lr} · "
                 f"준비 에폭 {warmup_epochs} · 클래스 가중치 {class_weights} · Best 기준 {policy.metric}")
+    if tiling:
+        from train.patch_validation import batch_count, validation_metadata
+        training_config.update(validation_metadata(model))
+        validation_batches = batch_count(val_loader)
+        log(f"패치 검증 · Best: 원본 {len(val_loader.dataset.pairs)}장 · {validation_batches}배치 · "
+            f"{tiling['tile']}px 타일, {tiling['overlap']}px 겹침 · 확률을 합친 뒤 원본 픽셀당 1회 평가 · "
+            "val_loss는 제외 픽셀을 뺀 원본별 손실 평균")
+        if training_config["validation_inference"] == "whole_preferred":
+            log("이 모델은 추론에서 전체 영역 1회 처리를 우선하므로 타일 검증 점수와 다를 수 있습니다.")
     start_epoch = 0
     history: list[dict] = []
     best_metric = float("inf") if policy.direction == "min" else float("-inf")
@@ -699,6 +757,9 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
             )
             if resume_best_checkpoint.get("model_id") != model_id:
                 raise ValueError("best checkpoint model_id does not match the resume adapter")
+            if spec.task == "segment" and checkpoint_normalization(resume_best_checkpoint, in_channels) != (
+                    normalization_mode, input_mean, input_std):
+                raise ValueError("Best 체크포인트와 재개할 모델의 입력 정규화 설정이 다릅니다.")
             if (model_id == "mask2former_swin_small"
                     and checkpoint_query_count(resume_best_checkpoint) != mask2former_num_queries):
                 raise ValueError("Best 체크포인트의 Mask2Former 마스크 후보 수가 재개할 모델과 다릅니다.")
@@ -708,6 +769,10 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                 raise ValueError("Best 체크포인트의 원본 크기 학습 설정이 재개 설정과 다릅니다.")
         else:
             resume_best_checkpoint = checkpoint
+        if spec.task == "segment":
+            from train.patch_validation import check_resume_basis
+            check_resume_basis(checkpoint, training_config)
+            check_resume_basis(resume_best_checkpoint, training_config)
         if resume_best_checkpoint.get("metric") is not None:
             best_metric = float(resume_best_checkpoint["metric"])
             best_epoch = int(resume_best_checkpoint.get("epoch", start_epoch - 1)) + 1
@@ -733,12 +798,17 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         if should_stop():
             break
         training_clock.start_epoch()
+        if hasattr(observer, "start_epoch"):
+            observer.start_epoch(epoch + 1)
         validation_metrics = {}
         report = None
         # 데스크톱 요청만: 배치마다 중지 요청 확인 + 에폭 안의 진행 기록. 웹 요청은 기본 호출 모양 그대로
         def watch(label, loader):
             observation = ({"observer": observer, "observation_epoch": epoch + 1}
                            if observer is not None and label == "학습" else {})
+            if tiling and label == "검증":
+                return {"should_stop": should_stop, "progress": _BatchProgress(
+                    log, f"에폭 {epoch + 1} 패치 검증", validation_batches, target) if class_report else None}
             return {**observation, **({"should_stop": should_stop,
                      "progress": _BatchProgress(log, f"에폭 {epoch + 1} {label}", len(loader), target)}
                     if class_report else {})}
@@ -748,6 +818,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                 train_loss, train_metric = _classification_epoch(model, train_loader, criterion, optimizer, target,
                                                                  **distillation, **training_precision,
                                                                  **watch("학습", train_loader))
+                if hasattr(observer, "watch_validation"):
+                    observer.watch_validation(model, epoch + 1)
                 val_loss, val_metric = _classification_epoch(model, val_loader, criterion, None, target,
                                                              validation_metrics, **watch("검증", val_loader))
             else:
@@ -760,6 +832,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                                                                **training_precision, **watch("학습", train_loader))
                 if epoch == start_epoch and class_weights == "none":
                     _log_rare_class_hint(seen_pixels, class_names, log)
+                if hasattr(observer, "watch_validation"):
+                    observer.watch_validation(model, epoch + 1)
                 report = {} if class_report else None
                 extra = {"class_report_out": report} if report is not None else {}  # 기본 호출 모양은 그대로
                 val_loss, val_metric = _segmentation_epoch(model, val_loader, criterion, None, target,
@@ -894,6 +968,8 @@ def main() -> None:
                         help="segment: CE + foreground Dice (default) or plain pixel CE")
     parser.add_argument("--class_weights", choices=("none", "balanced", "sqrt"), default="none",
                         help="segment: class weights from training pixel counts")
+    parser.add_argument("--normalization_mode", choices=("imagenet", "train"), default="imagenet",
+                        help="segment: use fixed defaults or original training ROI channel mean/std")
     parser.add_argument("--mask2former_num_queries", type=int,
                         help="Mask2Former mask candidates, 1–100 (new model: 100; resume uses the checkpoint)")
     args = parser.parse_args()
@@ -906,6 +982,7 @@ def main() -> None:
                   resume=args.resume, pretrained=args.pretrained,
                   initial_weights=args.initial_weights, selection_metric=args.selection_metric,
                   segmentation_loss=args.segmentation_loss, class_weights=args.class_weights,
+                  normalization_mode=args.normalization_mode,
                   mask2former_num_queries=args.mask2former_num_queries)
 
 

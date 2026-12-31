@@ -200,6 +200,7 @@ def _train_builtin_project(context, project, device, *, class_report=False):
                          selection_metric=cfg.selection_metric,
                          class_names=(list(data.class_names) if project.task == "segment" else None),
                          segmentation_loss=cfg.segmentation_loss,
+                         normalization_mode=cfg.normalization_mode,
                          teacher_checkpoint=cfg.teacher_checkpoint or None,
                          distillation_alpha=cfg.distillation_alpha,
                          distillation_temperature=cfg.distillation_temperature,
@@ -1134,7 +1135,7 @@ def run_job(request_path, monitor_parent=True):
                     hint = ""
                     if isinstance(exc, ModuleNotFoundError) and not getattr(sys, "frozen", False):
                         hint = (f" 사용한 Python: {sys.executable}. "
-                                "데스크톱의 학습 → 모델 비교 → MLflow 열기에서 앱 실행 환경에 설치할 수 있습니다.")
+                                "데스크톱의 모델 분석 → MLflow 열기에서 앱 실행 환경에 설치할 수 있습니다.")
                     context.emit("log_message", [f"MLflow를 연결할 수 없습니다: {exc}. 프로젝트 학습 로그에 계속 기록합니다.{hint}"])
         # 작업 프로세스에서만 모델 라이브러리를 가져오고 CPU 자원을 제한한다.
         threads = request["payload"].get("threads", max(1, min(4, os.cpu_count() or 1)))

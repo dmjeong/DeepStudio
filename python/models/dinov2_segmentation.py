@@ -167,6 +167,9 @@ class DinoV2Segmentation(nn.Module):
         self.head = nn.Conv2d(32, num_classes, 1)
 
     def backbone_input(self, x):
+        if self.in_channels == 1 and getattr(self, "normalization_mode", "imagenet") == "train":
+            # Already standardized on gray train pixels. Preserve this domain in all three channels.
+            return x.expand(-1, 3, -1, -1)
         # Existing gray deployment normalization -> exactly replicated RGB
         # ImageNet normalization. The same adapter is part of the ONNX graph.
         return ((x * 0.226 + 0.449) - self.rgb_mean) / self.rgb_std if self.in_channels == 1 else x

@@ -9,7 +9,12 @@ namespace DeepStudio.App;
 public partial class MainWindow
 {
     private sealed record ModelOption(string Id, string Name);
-    private sealed record ModeOption(string Id, string Name, string Help, bool RequiresCheckpoint, string MissingAsset, JsonElement Capabilities);
+    private sealed record ModeOption(string Id, string Name, string Help, bool RequiresCheckpoint, JsonElement Asset, JsonElement Capabilities)
+    {
+        public string PreparedPath { get; set; } = Asset.ValueKind == JsonValueKind.Object ? Get(Asset, "path") : "";
+        public string MissingAsset => Asset.ValueKind == JsonValueKind.Object && !System.IO.File.Exists(PreparedPath)
+            ? Get(Asset, "file") : "";
+    }
     private string trainingProject = "";
     private bool updatingTraining;
     private int trainingRevision;
@@ -124,10 +129,11 @@ public partial class MainWindow
             fixedInputSize = data.GetProperty("constraints").TryGetProperty("fixed_input_size", out var size) &&
                 size.ValueKind == JsonValueKind.Number ? size.GetInt32() : null;
             recipeDefaults = defaults;
+            NormalizeInput.SelectedValue = Get(defaults, "normalization_mode") == "train" ? "train" : "imagenet";
             recipeOverrides = [];
             TrainingMode.ItemsSource = data.GetProperty("modes").EnumerateArray()
                 .Select(item => new ModeOption(Get(item, "id"), Get(item, "label"), Get(item, "help"),
-                    item.GetProperty("requires_checkpoint").GetBoolean(), MissingAsset(item), item.GetProperty("capabilities"))).ToArray();
+                    item.GetProperty("requires_checkpoint").GetBoolean(), item.GetProperty("pretrained_asset"), item.GetProperty("capabilities"))).ToArray();
             TrainingMode.SelectedValue = Get(defaults, "training_mode");
             if (TrainingMode.SelectedIndex < 0)
                 TrainingMode.SelectedIndex = 0;
@@ -197,7 +203,12 @@ public partial class MainWindow
         bool localWeights = patchcore && recipeOverrides.TryGetValue("patchcore_weight_source", out var source)
             && source is "backbone" or "patchcore";
         if (!localWeights && mode is not null && mode.MissingAsset.Length != 0)
-            TrainingHelp.Text += $" 사전학습 파일이 없으면 학습을 시작할 때 자동으로 받습니다 · {mode.MissingAsset}";
+            TrainingHelp.Text += $" 가중치 준비 필요 · {mode.MissingAsset} (점검 또는 학습 시작 시 선택)";
+        NormalizationPanel.Visibility = mode is not null && Enabled(mode.Capabilities, "domain_normalization")
+            ? Visibility.Visible : Visibility.Collapsed;
+        NormalizeInput.IsEnabled = mode is not null && !Enabled(mode.Capabilities, "resume");
+        NormalizeNote.Text = !NormalizeInput.IsEnabled ? "계속 학습은 체크포인트의 정규화를 복원합니다."
+            : "Train 통계에는 검증·시험 영상을 사용하지 않습니다. 패치 학습도 원본 한 장당 한 번 평가합니다.";
         OriginalSize.IsEnabled = mode is not null && Enabled(mode.Capabilities, "original_size_training");
         PatchTraining.IsEnabled = mode is not null && Enabled(mode.Capabilities, "patch_training");
         bool original = OriginalSize.IsEnabled && OriginalSize.IsChecked == true;
@@ -456,12 +467,6 @@ public partial class MainWindow
         var picker = new OpenFileDialog { Filter = "가중치|*.pt;*.pth;*.safetensors;*.tar|모든 파일|*.*" };
         if (picker.ShowDialog(this) == true)
             target.Text = picker.FileName;
-    }
-
-    private static string MissingAsset(JsonElement mode)
-    {
-        var asset = mode.GetProperty("pretrained_asset");
-        return asset.ValueKind == JsonValueKind.Object && Get(asset, "status") == "missing" ? Get(asset, "file") : "";
     }
 
     private static string Get(JsonElement values, string key) =>

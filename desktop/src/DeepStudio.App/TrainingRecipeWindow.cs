@@ -107,7 +107,7 @@ internal sealed class TrainingRecipeWindow : Window
         {
             Header("레이어 관찰 · auto는 합성곱과 선형층 중 최대 8개");
             Add("layer_debug_enabled", "레이어 관찰 사용"); Add("layer_debug_patterns", "관찰 레이어 패턴");
-            Add("layer_debug_batches", "처음부터 관찰할 배치 수 (1~10)");
+            Add("layer_debug_batches", "에폭마다 관찰할 학습 배치 수 (1~10)");
         }
     }
 

@@ -164,9 +164,10 @@ def _sources(project, payload):
         snapshot = run.config_snapshot
         experiment = snapshot.get("experiment") or {}
         loss = snapshot.get("requested_config", {}).get("training", {}).get("segmentation_loss")
-        title = run.run_id
+        model_id = snapshot.get("model_id") or (snapshot.get("model") or {}).get("model_id")
+        title = f"{model_id} · {run.run_id}" if model_id else run.run_id
         if experiment.get("action") == "loss":
-            title = f"{loss} · 시드 {experiment['seed']} · {run.run_id}"
+            title = f"{loss} · 시드 {experiment['seed']} · {title}"
         paths.append((path, key, {"label": title, "seed": experiment.get("seed"), "loss": loss,
             "group": experiment.get("group") if experiment.get("action") == "loss" else None,
             "dataset_key": experiment.get("dataset_key") if experiment.get("stable") else None,
@@ -197,6 +198,20 @@ def transition(base, row, classify=False):
     elif row["fp"]:
         changes.append("과검 수 동일")
     return " · ".join(changes) or "모두 정답"
+
+
+def _compare_rows(rows, classify):
+    """Never treat two different denominators as a per-original A/B result."""
+    for row in rows:
+        outcomes = row["models"]
+        base = outcomes[0]
+        for other in outcomes[1:]:
+            if (("reason" in other) != ("reason" in base) or
+                    ("reason" not in base and (other["truth"], other["support"]) !=
+                     (base["truth"], base["support"]))):
+                raise ValueError(f"모델마다 평가 가능한 정답이 달라 비교를 중단했습니다. "
+                                 f"판정 임계값과 정답을 확인하세요. {row['image']}")
+        row["changes"] = [[transition(a, b, classify) for b in outcomes] for a in outcomes]
 
 
 def _paired_summary(models, rows, key):
@@ -292,7 +307,7 @@ def evaluate(context, payload):
     final = folder / key
     with TemporaryDirectory(prefix=".pending-", dir=folder) as stage:
         stage = Path(stage)
-        rows = [{"image": sample["path"], "models": []} for sample in samples]
+        rows = [{"image": sample["path"], "sha256": sample["sha256"], "models": []} for sample in samples]
         models, roi = [], None
         for slot, (source, identity, meta) in enumerate(sources):
             info = {**meta, "source": identity, "name": source.name, "sha256": digest(source)}
@@ -328,6 +343,8 @@ def evaluate(context, payload):
                                   normal=int(outcome["support"] == 0), normal_fp=outcome["fp"] if outcome["support"] == 0 else 0)
                 times.append(elapsed)
                 outcome.update(ms=elapsed, prediction=result.summary)
+                if project.task == "anomaly" and result.threshold is not None:
+                    outcome.update(score=float(result.score), threshold=float(result.threshold))
                 if slot:
                     outcome["change"] = transition(rows[i]["models"][0], outcome, project.task == "classify")
                 rows[i]["models"].append(outcome)
@@ -346,14 +363,11 @@ def evaluate(context, payload):
             models.append(info)
         if manifest(project)["dataset_key"] != data["dataset_key"]:
             raise ValueError("시험 도중 원본 또는 라벨이 변경됐습니다. 다시 실행하세요.")
-        if any({i for i, row in enumerate(rows) if "reason" in row["models"][slot]} !=
-               {i for i, row in enumerate(rows) if "reason" in row["models"][0]} for slot in range(1, len(sources))):
-            raise ValueError("모델마다 평가 가능한 정답이 달라 비교를 중단했습니다. 판정 임계값을 확인하세요.")
-        for row in rows:
-            row["changes"] = [[transition(a, b, project.task == "classify") for b in row["models"]]
-                              for a in row["models"]]
+        _compare_rows(rows, project.task == "classify")
+        test_key = fingerprint({"task": project.task, "classes": list(project.data.class_names),
+                                "roi": roi, "files": [f for f in data["content"]["files"] if f.get("split") == "test"]})
         summary, pairs = _paired_summary(models, rows, data["dataset_key"])
-        report = {"id": key, "paired_summary": summary, "pairs": pairs, "task": project.task, "dataset_key": data["dataset_key"], "roi": roi, "threads": threads,
+        report = {"id": key, "paired_summary": summary, "pairs": pairs, "task": project.task, "dataset_key": data["dataset_key"], "test_key": test_key, "roi": roi, "threads": threads,
                   "models": models, "rows": rows, "policy": "분할은 원본 크기 픽셀, 8연결 성분. 분할·탐지 동일 클래스 IoU ≥ 0.5 일대일. 분류 Top-1. 이상검출 저장 임계값. 시간은 첫 장 포함 CPU 추론 호출 전체."}
         unknown = [m["label"] for m in models if not m["origin_verified"]]
         if unknown:

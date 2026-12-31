@@ -8,7 +8,7 @@ import pytest
 
 from core.project import ProjectManager
 from studio_bridge.experiments import manifest
-from studio_bridge.experiment_eval import _components, transition
+from studio_bridge.experiment_eval import _compare_rows, _components, transition
 from tests.test_studio_bridge import connection, wait_for_job
 
 
@@ -78,6 +78,11 @@ def test_real_paired_runs_and_reevaluation(tmp_path):
         assert len(saved["models"]) == 6 and saved["models"][0]["evaluated"] == 2
         assert saved["rows"][0]["models"][1]["change"]
         assert (report.parent / "0" / "target.png").is_file()
+        assert len(saved["test_key"]) == 64
+        assert (report.parent / "0" / "source.png").is_file()
+        assert all((report.parent / "0" / f"{i}.png").is_file() for i in range(6))
+        assert all(len(row["sha256"]) == 64 for row in saved["rows"])
+        assert all("unet_lite" in m["label"] for m in saved["models"])
         assert Path(path).read_bytes() == previous
         common = {"weights": first["checkpoint_path"], "precision": "float32", "opset": 17}
         clear = tmp_path / "검사 1.onnx"
@@ -90,6 +95,7 @@ def test_real_paired_runs_and_reevaluation(tmp_path):
             evaluated = json.loads(Path(name).read_text(encoding="utf-8"))
             assert evaluated["models"][1]["evaluated"] == 2
             assert evaluated["models"][1]["name"] == target.name
+            assert evaluated["test_key"] == saved["test_key"]
             assert str(secret) not in Path(name).read_text(encoding="utf-8")
         page = call("training_history", {"project_path": path, "overview": True, "offset": 7})
         assert page["runs"][0]["dataset_key"] and len(page["runs"]) == 1
@@ -108,6 +114,7 @@ def test_real_paired_runs_and_reevaluation(tmp_path):
         fresh = run("experiment_evaluate", selected=[base])
         info = json.loads(Path(fresh["report"]).read_text(encoding="utf-8"))
         assert info["models"][0]["origin_verified"]
+        assert info["test_key"] != saved["test_key"]
         b.write_bytes(old_b)
         (root / "masks" / "val" / "0.png").unlink()
         job = call("start", {"kind": "train", "project_path": path, "replay": {"source": base, "action": "clone"}})
@@ -121,6 +128,24 @@ def test_recovery_and_new_miss_are_not_cancelled():
     assert _components(target, pred, ["background", "crack"]) == (["crack#1"], 1, 2)
     result = transition({"missing": ["crack#1"], "fp": 0}, {"missing": ["crack#2"], "fp": 1})
     assert result == "새 미검 · 회복 · 과검 증가"
+
+
+def test_ab_changes_keep_same_class_instances_and_exclusions_separate():
+    a = dict(truth="crack", support=3, missing=["crack#1", "crack#2"], fp=0)
+    b = dict(truth="crack", support=3, missing=["crack#2", "crack#3"], fp=1)
+    c = dict(truth="crack", support=3, missing=[], fp=1)
+    rows = [{"image": "lot1/1.png", "models": [a, b, c]},
+            {"image": "lot2/1.png", "models": [{"reason": "마스크 없음"}] * 3}]
+    _compare_rows(rows, False)
+    changes = rows[0]["changes"]
+    assert changes[0][1] == "새 미검 · 회복 · 계속 미검 · 과검 증가"
+    assert changes[1][0] == "새 미검 · 회복 · 계속 미검 · 과검 감소"
+    assert changes[1][2] == "회복 · 과검 수 동일"
+    assert changes[2][1] == "새 미검 · 과검 수 동일"
+    assert rows[1]["changes"][1][2] == "정답 없음"
+    for invalid in ({"reason": "마스크 없음"}, {**b, "support": 1}, {**b, "truth": "fm"}):
+        with pytest.raises(ValueError, match="lot1/1"):
+            _compare_rows([{**rows[0], "models": [a, invalid]}], False)
 
 
 def test_interrupted_epoch_restores_real_model_and_rng(tmp_path):

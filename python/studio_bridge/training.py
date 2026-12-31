@@ -104,6 +104,8 @@ def _configure_selection(project, model_id, spec):
         model.pack_path = ""
         cfg.teacher_checkpoint = ""
         cfg.layer_debug_enabled = False
+        if project.task != "segment" or model_id not in BUILTIN_ADAPTER_IDS:
+            cfg.normalization_mode = "imagenet"
         cfg.patch_training = False
         cfg.small_object_coverage = False
         cfg.detection_foreground_supervision = False
@@ -180,7 +182,9 @@ def _mode_asset(project, mode):
         path = str(builtin_asset_path(key, verify=False))
     except (OSError, RuntimeError, ValueError):
         path = None
+    from studio_bridge.weights import offline_install_root
     return {"id": key, "path": path, "file": Path(ASSET_FILES[key]).name,
+            "offline": bool(offline_install_root()),
             "status": "present_unverified" if path else "missing"}
 
 

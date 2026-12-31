@@ -53,6 +53,7 @@ public partial class DatasetPage : UserControl
                 Math.Abs(screenZoom - Scale.ScaleX * PixelsPerViewportUnit()) > 1e-6)
                 RefitIfNeeded();
         };
+        InitializeDatasetModes();
         editorReady = true;
         ConfigureTools("");
         UpdateControls();
@@ -70,8 +71,16 @@ public partial class DatasetPage : UserControl
 
     internal void ResetDocument()
     {
+        ++projectRevision;
+        activation = Task.CompletedTask;
+        loading = true;
         loadedProject = "";
         loadedSplit = "";
+        Split.SelectedIndex = 0;
+        NewClassName.Clear();
+        Classes.ItemsSource = null;
+        OrphanPanel.Visibility = Visibility.Collapsed;
+        ManageTab.IsChecked = true;
         imageSearch = ImageSearch.Text = "";
         annotationFilter = "all";
         AnnotationFilter.SelectedIndex = 0;
@@ -80,15 +89,20 @@ public partial class DatasetPage : UserControl
         ClearMask();
         source.Clear();
         ConfigureTools("");
-        UpdateControls();
+        SetLoading(false);
     }
 
     internal bool IsDirty => mask?.IsDirty == true || boxEditing?.IsDirty == true || stroking || IsDrawingBox || polygonPoints.Count != 0;
 
-    internal async Task ActivateAsync()
+    private Task activation = Task.CompletedTask;
+    private int projectRevision;
+
+    internal Task ActivateAsync()
     {
-        if (workspace?.ProjectPath != loadedProject && !IsDirty)
-            await ReadImagesAsync(false);
+        if (activation.IsCompleted && workspace?.ProjectPath != loadedProject && !IsDirty)
+            activation = ReadImagesAsync(false);
+        if (IsLabeling) FocusLabelCanvas();
+        return activation;
     }
 
     internal bool CanLeaveImage()
@@ -106,6 +120,7 @@ public partial class DatasetPage : UserControl
     {
         await ActivateAsync();
         VerifyImageBatch();
+        await EnterLabelModeForSmokeAsync();
         var edited = mask ?? throw new InvalidDataException(Note.Text);
         const int row = 8;
         const int column = 4;
@@ -155,6 +170,9 @@ public partial class DatasetPage : UserControl
             throw new InvalidDataException("다각형을 그린 뒤 원본 픽셀에 반영되지 않았습니다.");
 
         var expected = edited.Pixels.ToArray();
+        VerifyDatasetModes();
+        if (!edited.Pixels.Span.SequenceEqual(expected))
+            throw new InvalidDataException("데이터 관리 화면 전환으로 마스크가 달라졌습니다.");
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");
         await SaveAnnotationAsync();
         if (edited.IsDirty)
@@ -322,6 +340,7 @@ public partial class DatasetPage : UserControl
     {
         if (workspace is null || loading || Split.SelectedValue is not string split)
             return;
+        int session = projectRevision;
         string project = workspace.ProjectPath;
         if (workspace.DatasetTask == "anomaly" && split == "val")
             split = "train";
@@ -341,6 +360,7 @@ public partial class DatasetPage : UserControl
                 project_path = project, split, offset = append ? source.Count : 0, limit = 200,
                 search = imageSearch, annotation = annotationFilter
             });
+            if (session != projectRevision) return;
             if (!append)
             {
                 source.Clear();
@@ -375,9 +395,9 @@ public partial class DatasetPage : UserControl
             }
             else Note.Text = $"전체 {totalImages:N0}장 중 {source.Count:N0}장을 불러왔습니다.";
         }
-        catch (Exception error) { Note.Text = error.Message; }
-        finally { SetLoading(false); }
-        if (open is not null)
+        catch (Exception error) { if (session == projectRevision) Note.Text = error.Message; }
+        finally { if (session == projectRevision) SetLoading(false); }
+        if (session == projectRevision && open is not null)
             await ReadAnnotationAsync(open);
     }
 
@@ -399,6 +419,7 @@ public partial class DatasetPage : UserControl
     {
         if (workspace is null)
             return;
+        int session = projectRevision;
         SetLoading(true);
         try
         {
@@ -423,6 +444,7 @@ public partial class DatasetPage : UserControl
                     new { project_path = loadedProject, split = loadedSplit, path = image.Path });
                 if (imageWidth != record.GetProperty("width").GetInt32() || imageHeight != record.GetProperty("height").GetInt32())
                     throw new InvalidDataException("원본 이미지와 정답의 크기가 다릅니다.");
+                if (session != projectRevision) return;
                 revision = Text(record, "revision");
                 loadedImage = image with { Reviewed = IsReviewed(record) };
                 draftClassContract = record.GetProperty("class_names").GetRawText();
@@ -436,6 +458,7 @@ public partial class DatasetPage : UserControl
         }
         catch (Exception error)
         {
+            if (session != projectRevision) return;
             if (ImageSource.Source is null)
             {
                 ClearMask();
@@ -449,19 +472,27 @@ public partial class DatasetPage : UserControl
                 ClearAnnotations();
                 if (OrphanPanel.Visibility == Visibility.Visible && !image.Annotated)
                 {
-                    DatasetManagement.IsExpanded = true;
+                    ManageTab.IsChecked = true;
                     OrphanPanel.BringIntoView();
                 }
             }
             Note.Text = error.Message;
         }
-        finally { SetLoading(false); }
+        finally
+        {
+            if (session == projectRevision)
+            {
+                SetLoading(false);
+                if (IsLabeling) FocusLabelCanvas();
+            }
+        }
     }
 
     private async void Save(object sender, RoutedEventArgs e) => await SaveAnnotationAsync();
 
     private void BeginStroke(object sender, MouseButtonEventArgs e)
     {
+        if (!IsLabeling) return;
         if (IsBoxTask)
         {
             BeginBox(e);
@@ -535,6 +566,7 @@ public partial class DatasetPage : UserControl
 
     private void ContinueStroke(object sender, MouseEventArgs e)
     {
+        if (!IsLabeling) return;
         if (IsBoxTask)
         {
             ContinueBox(e);
@@ -559,6 +591,7 @@ public partial class DatasetPage : UserControl
 
     private void EndStroke(object sender, MouseButtonEventArgs e)
     {
+        if (!IsLabeling) return;
         if (IsBoxTask)
         {
             EndBox(e);
@@ -646,6 +679,8 @@ public partial class DatasetPage : UserControl
     {
         ClearAnnotations();
         loadedImage = null;
+        ImageName.Clear();
+        CurrentImageClass.Text = "";
         imageWidth = imageHeight = 0;
         Canvas.Width = Canvas.Height = 0;
         Viewport.ScrollToHome();
@@ -687,7 +722,12 @@ public partial class DatasetPage : UserControl
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
         ImportFolderButton.IsEnabled = ImportButton.IsEnabled = ready && !string.IsNullOrWhiteSpace(loadedProject);
         BatchImagesButton.IsEnabled = ready && source.Count > 0 && !IsDirty && workspace?.ProjectPath == loadedProject;
-        MoveImageButton.IsEnabled = ready && loadedImage is not null;
+        bool movable = ready && loadedImage is not null && !IsDirty;
+        MoveTrain.IsEnabled = movable && loadedSplit != "train" && (datasetTask != "anomaly" || loadedImage?.ClassName == "good");
+        MoveValidation.IsEnabled = movable && loadedSplit != "val" && datasetTask != "anomaly";
+        MoveTest.IsEnabled = movable && loadedSplit != "test";
+        ModeHint.Text = DatasetHint();
+        ManageTab.IsEnabled = !stroking && !boxDragging;
         ChangeImageClassButton.IsEnabled = ready && loadedImage is not null && (datasetTask == "classify" ||
             datasetTask == "anomaly" && loadedSplit == "test");
         UpdateBoxControls(ready);
@@ -724,6 +764,7 @@ public partial class DatasetPage : UserControl
 
     private async void CanvasKey(object sender, KeyEventArgs e)
     {
+        if (!IsLabeling) return;
         if (e.Key == Key.Escape && rectangleStart is not null)
         {
             FinishRectangle(null);
@@ -813,7 +854,7 @@ public partial class DatasetPage : UserControl
     private void SetWideCanvas(bool wide)
     {
         ImagePanel.Visibility = ToolPanel.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
-        WideTools.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+        WideTools.Visibility = wide && IsLabeling ? Visibility.Visible : Visibility.Collapsed;
         WideCanvasButton.Content = wide ? "패널 표시" : "넓게 보기";
     }
 

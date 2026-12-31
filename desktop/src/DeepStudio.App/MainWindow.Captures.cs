@@ -161,7 +161,10 @@ public partial class MainWindow
                     }, Analysis);
                 }
                 if (page == SmokePage.Dataset)
-                    Dataset.CheckEditorLayout();
+                {
+                    if (fileName == "20-dataset-management.png") Dataset.CheckManagementLayout();
+                    else Dataset.CheckEditorLayout();
+                }
                 if (page == SmokePage.Training)
                 {
                     CheckVisible(Dashboard.BestMetricCards, TrainPage);
@@ -172,6 +175,7 @@ public partial class MainWindow
                 {
                     CheckVisible(Review.RunAll, Review);
                     CheckVisible(Review.RunCurrent, Review);
+                    CheckVisible(Review.StopInference, Review);
                     if (Review.InputPane.IsVisible)
                     {
                         CheckVisible(Review.InputPreview, Review);

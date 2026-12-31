@@ -18,6 +18,8 @@ public partial class MainWindow : Window
         this.workspace = workspace;
         this.smokeTest = smokeTest;
         InitializeComponent();
+        ProjectTaskInput.ItemsSource = ProjectTasks;
+        ProjectTaskInput.SelectedValue = "segment";
         InitializeDisplay();
         DataContext = workspace;
         Dataset.Attach(workspace);
@@ -45,6 +47,11 @@ public partial class MainWindow : Window
             trainingProject = "";
             SetExportOptions(new());
             _ = RefreshRecentAsync();
+            // This event is raised only after create/open/copy succeeded, including file association opens.
+            if (Navigation.SelectedIndex == 1)
+                _ = Dataset.ActivateAsync();
+            else
+                Navigation.SelectedIndex = 1;
         };
     }
 
@@ -88,9 +95,29 @@ public partial class MainWindow : Window
 
     internal Task VerifyDatasetBoxesAsync() => Dataset.VerifyBoxesAsync();
 
-    internal Task VerifyDatasetEditorAsync()
+    internal async Task VerifyDatasetEditorAsync()
     {
-        return Dataset.VerifyEditorAsync();
+        await Dataset.ActivateAsync();
+        if (Navigation.SelectedIndex != 1 || !Dataset.IsVisible || !Dataset.IsManaging)
+            throw new InvalidDataException("새 프로젝트에서 데이터 관리 화면이 열리지 않았습니다.");
+        Navigation.SelectedIndex = 0;
+        foreach (var option in ProjectTasks)
+        {
+            ProjectTaskInput.SelectedValue = option.Id;
+            if (!Equals(ProjectTaskInput.SelectedItem, option))
+                throw new InvalidDataException("프로젝트 검사 방법을 선택할 수 없습니다.");
+        }
+        ProjectTaskInput.SelectedValue = "segment";
+        string path = workspace.ProjectPath;
+        await workspace.OpenProjectAsync(Path.ChangeExtension(path, ".missing"));
+        if (Navigation.SelectedIndex != 0 || workspace.ProjectPath != path)
+            throw new InvalidDataException("열기에 실패한 프로젝트로 화면이 전환됐습니다.");
+        await workspace.OpenProjectAsync(path);
+        await Dataset.ActivateAsync();
+        if (Navigation.SelectedIndex != 1 || !Dataset.IsVisible || !Dataset.IsManaging)
+            throw new InvalidDataException("프로젝트를 다시 연 뒤 데이터 관리 화면이 열리지 않았습니다.");
+        await CaptureSmokePageAsync(SmokePage.Dataset, "20-dataset-management.png");
+        await Dataset.VerifyEditorAsync();
     }
 
     private async void OpenProject(object sender, RoutedEventArgs e)
@@ -160,8 +187,37 @@ public partial class MainWindow : Window
             await workspace.OpenProjectAsync(item.FullPath);
     }
 
+    private sealed record TaskOption(string Id, string Title, string English, string Description, string Hint, string Icon);
+
+    private static readonly TaskOption[] ProjectTasks =
+    [
+        new("classify", "이미지 분류", "Classification", "사진 전체에 클래스 하나",
+            "이미지마다 정상, 파손 등 하나의 클래스를 지정합니다.",
+            "M2 3H12L22 13L13 22L2 11Z M6 7 A1.5 1.5 0 1 1 9 7 A1.5 1.5 0 1 1 6 7Z"),
+        new("detect", "객체 탐지", "Object Detection", "대상별 위치와 개수",
+            "찾을 대상마다 사각형을 그리고 클래스를 지정합니다.",
+            "M2 2H15V14H2Z M9 18V22H22V10H19 M2 6V2H6"),
+        new("segment", "영역 분할", "Segmentation", "결함의 모양과 면적",
+            "불량 영역을 픽셀 단위로 칠합니다. 표시하지 않은 영역은 배경으로 학습합니다.",
+            "M2 11L7 2L18 4L22 15L14 22L4 19Z M6 14L13 7M10 17L17 10M15 17L18 14"),
+        new("anomaly", "이상 탐지", "Anomaly Detection", "정상 패턴에서 벗어난 부분",
+            "Train에는 정상 이미지, Test에는 정상(good) 및 불량(defect) 이미지를 넣습니다.",
+            "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10 M15 15L22 22 M7 10L9 8L12 12L14 9"),
+        new("obb", "회전 상자", "Oriented Bounding Box", "기울어진 대상의 위치와 각도",
+            "방향에 맞춰 회전 상자를 그립니다. 현재 회전 상자 프로젝트는 라벨링만 지원합니다.",
+            "M2 9L18 2L22 13L6 20Z M3 23H21")
+    ];
+
+    private void ProjectTaskChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // A Ctrl-click on a selected ListBox item must not leave task creation without a task.
+        if (sender is ListBox { SelectedIndex: -1 } tasks && e.RemovedItems.Count > 0)
+            tasks.SelectedItem = e.RemovedItems[0];
+    }
+
     private async void CreateProject(object sender, RoutedEventArgs e)
     {
+        if (ProjectTaskInput.SelectedItem is not TaskOption task) return;
         var name = ProjectNameInput.Text.Trim();
         if (string.IsNullOrEmpty(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
@@ -172,8 +228,8 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true && Dataset.CanLeaveImage())
         {
             await workspace.CreateProjectAsync(Path.Combine(dialog.FolderName, name), name,
-                ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                (string)ProjectTaskInput.SelectedValue);
+                task.Id == "anomaly" ? [] : ProjectClassesInput.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                task.Id);
         }
     }
 
@@ -188,6 +244,9 @@ public partial class MainWindow : Window
         SizeInput.Text = "48";
         ChannelInput.SelectedItem = 3;
         OriginalSize.IsChecked = PatchTraining.IsChecked = false;
+        if (NormalizationPanel.Visibility != Visibility.Visible || !NormalizeInput.IsEnabled)
+            throw new InvalidDataException("내장 분할에서 입력 정규화 설정을 사용할 수 없습니다.");
+        NormalizeInput.SelectedValue = "train";
         if (Dataset.IsDirty || TrainingMode.SelectedValue as string != "builtin_scratch" ||
             ChannelInput.SelectedItem is not 3 || DeviceInput.SelectedValue as string != "cpu")
             throw new InvalidOperationException("학습 폼에서 첫 학습을 시작할 수 없습니다.");
@@ -201,6 +260,8 @@ public partial class MainWindow : Window
         if (digest != workspace.DatasetDigest || !ProbeStatus.Text.Contains("첫 파라미터 갱신 완료"))
             throw new InvalidOperationException("학습 전 점검이 완료되지 않았습니다. " + ProbeStatus.Text);
         await SubmitTrainingAsync();
+        var trace = new TrainingTraceWindow(workspace.ProjectPath, true) { Owner = this };
+        await trace.VerifyJournalAsync(epochs);
         if (workspace.Training.Layers.Count == 0)
             throw new InvalidOperationException("기본 분할 모델의 레이어 관찰 결과가 없습니다. " + workspace.Status);
     }
@@ -246,10 +307,13 @@ public partial class MainWindow : Window
             ["teacher_checkpoint"] = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
             ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
             ["patch_training"] = patches,
+            ["normalization_mode"] = NormalizationPanel.Visibility == Visibility.Visible && NormalizeInput.SelectedValue is "train"
+                ? "train" : "imagenet",
+            ["layer_debug_per_epoch"] = Enabled(mode.Capabilities, "layer_debug"),
         };
         if (!patches)
             options.Remove("small_object_coverage");
-        if (!TryAddTrainingCrop(options))
+        if (!TryAddTrainingCrop(options) || !await EnsureTrainingWeightsAsync(mode))
             return;
         if (checkOnly)
         {
@@ -328,7 +392,11 @@ public partial class MainWindow : Window
             { "float16" => "model_fp16", "int8" => "model_int8", _ => "model" },
             InitialDirectory = Path.Combine(workspace.ProjectDirectory, "exports") };
 
-    private void OpenModelAnalysis(object sender, RoutedEventArgs e) => Navigation.SelectedItem = AnalysisLink;
+    private void OpenTrace(object sender, RoutedEventArgs e)
+    {
+        if (workspace.ProjectPath.Length == 0) return;
+        new TrainingTraceWindow(workspace.ProjectPath, (sender as Button)?.Tag as string == "layers") { Owner = this }.Show();
+    }
 
     private void OpenBenchmark(object sender, RoutedEventArgs e) =>
         new BenchmarkWindow(workspace, exportOptions) { Owner = this }.ShowDialog();

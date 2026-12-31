@@ -34,30 +34,10 @@ public partial class DatasetPage
     {
         datasetTask = task;
         EnsureCanvasShortcuts();
-        MaskTools.Visibility = task == "segment" ? Visibility.Visible : Visibility.Collapsed;
-        BoxTools.Visibility = IsBoxTask ? Visibility.Visible : Visibility.Collapsed;
-        ImageClassTools.Visibility = IsImageClassTask ? Visibility.Visible : Visibility.Collapsed;
         bool isAnomaly = task == "anomaly";
-        ValidationSplit.Visibility = ValidationTarget.Visibility = isAnomaly ? Visibility.Collapsed : Visibility.Visible;
-        if (isAnomaly)
-        {
-            if (Split.SelectedValue as string == "val")
-                Split.SelectedValue = "train";
-            if (TargetSplit.SelectedValue as string == "val")
-                TargetSplit.SelectedValue = "train";
-        }
-        ShowOverlay.Visibility = task == "segment" || IsBoxTask ? Visibility.Visible : Visibility.Collapsed;
-        EditHistory.Visibility = SnapGuides.Visibility = ShowOverlay.Visibility;
-        ShortcutSettingsButton.Visibility = ShowOverlay.Visibility;
-        DatasetHeading.Text = task switch
-        {
-            "segment" => "분할 정답 편집",
-            "detect" => "탐지 박스 편집",
-            "obb" => "회전 박스 편집",
-            "classify" => "분류 데이터셋",
-            "anomaly" => "이상검출 데이터셋",
-            _ => "데이터셋",
-        };
+        ValidationSplit.Visibility = MoveValidation.Visibility = isAnomaly ? Visibility.Collapsed : Visibility.Visible;
+        if (isAnomaly && Split.SelectedValue as string == "val") Split.SelectedValue = "train";
+        ApplyDatasetMode();
         SetBoxInstructions();
     }
 
@@ -138,7 +118,7 @@ public partial class DatasetPage
 
     private async void MoveImage(object sender, RoutedEventArgs e)
     {
-        if (!MoveImageButton.IsEnabled || loadedImage is null || TargetSplit.SelectedValue is not string target)
+        if (sender is not Button { IsEnabled: true, Tag: string target } || loadedImage is null || IsDirty)
             return;
         if (target == loadedSplit)
         {
@@ -396,6 +376,8 @@ public partial class DatasetPage
     internal async Task VerifyBoxesAsync()
     {
         await ActivateAsync();
+        await ReadImagesAsync(false); // The smoke import runs outside this page after creation.
+        await EnterLabelModeForSmokeAsync();
         var editing = boxEditing ?? throw new InvalidDataException(Note.Text);
         var tiny = datasetTask == "obb"
             ? BoxLabel.Oriented(0, new(.05, .05), new(.15, .05), new(.05, .15), imageWidth, imageHeight)
@@ -432,6 +414,7 @@ public partial class DatasetPage
         }
         if (!SaveButton.IsEnabled || !UndoButton.IsEnabled)
             throw new InvalidDataException("완성된 박스의 편집 버튼이 비활성화됐습니다.");
+        VerifyDatasetModes();
         Undo(this, new RoutedEventArgs());
         Redo(this, new RoutedEventArgs());
         var image = loadedImage ?? throw new InvalidDataException("선택한 영상이 없습니다.");

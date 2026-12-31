@@ -632,6 +632,8 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
     model.task = spec.task
     model.in_channels = int(in_channels)
     model.num_classes = int(num_classes)
+    if spec.task == "segment":
+        model.normalization_mode = "imagenet"
     model.gradcam_target_layer = _GRADCAM_TARGET_LAYERS[model_id]
     # ViT는 주의(attention)가 입력 전체를 본다: 패치 학습 모델을 큰 영역에 한 번에 넣으면 학습과 다른 함수가 된다.
     # 추론 엔진은 이 표시가 있으면 학습한 패치 크기의 타일로 추론한다 (합성곱 모델은 한 번에).
@@ -675,6 +677,9 @@ def make_builtin_checkpoint(model_id: str, model: nn.Module, *, num_classes: int
                            "layout": "NCHW", "value_scale": 255.0,
                            "color_order": "GRAY" if in_channels == 1 else "RGB"},
     }
+    if spec.task == "segment" and hasattr(model, "input_mean"):
+        payload["preprocessing"].update(normalization_mode=model.normalization_mode,
+                                        mean=list(model.input_mean), std=list(model.input_std))
     if model_id == "mask2former_swin_small":
         payload["model_config"]["num_queries"] = checkpoint_query_count(payload)
     if tiling:
@@ -693,5 +698,9 @@ def load_builtin_checkpoint(checkpoint: dict) -> nn.Module:
                if model_id == "mask2former_swin_small" else {})
     model = build_builtin_model(model_id, int(checkpoint["num_classes"]), int(checkpoint["in_channels"]), **options)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+    if model.task == "segment":
+        from dataset.segmentation_normalization import checkpoint_normalization
+        model.normalization_mode, model.input_mean, model.input_std = checkpoint_normalization(
+            checkpoint, model.in_channels)
     model.weight_provenance = dict(checkpoint.get("weight_provenance", {}))
     return model.cpu().eval()

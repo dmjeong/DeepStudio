@@ -8,7 +8,8 @@ from torch.nn import functional as F
 
 class SegmentationDistiller:
     def __init__(
-        self, checkpoint, class_names, channels, device, *, alpha=0.3, temperature=2.0
+        self, checkpoint, class_names, channels, device, *, alpha=0.3, temperature=2.0,
+        student_normalization=None, original_size_region=None,
     ):
         if not 0 < alpha < 1 or not 0.1 <= temperature <= 20:
             raise ValueError("증류 비중은 0~1 사이, 온도는 0.1~20이어야 합니다")
@@ -31,17 +32,18 @@ class SegmentationDistiller:
             raise ValueError(
                 "교사와 학생은 같은 분할 태스크·입력 채널이어야 합니다. 클래스 순서를 맞추거나 배경과 학생 결함 하나로 학습한 교사를 선택하세요."
             )
-        mean, std = (
-            ([0.449], [0.226])
-            if channels == 1
-            else ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-        )
+        from dataset.loaders import get_normalize_params
+        mean, std = student_normalization or get_normalize_params(channels)
         prep = spec["preprocessing"]
-        if (
-            prep.get("mean", prep.get("normalize_mean")) != mean
-            or prep.get("std", prep.get("normalize_std")) != std
-        ):
-            raise ValueError("교사의 정규화가 학생과 다릅니다")
+        teacher_mean, teacher_std = prep["normalize_mean"], prep["normalize_std"]
+        self.original_size_region = original_size_region
+        self.input_scale = self.input_shift = None
+        if (mean, std) != (teacher_mean, teacher_std):
+            # Keep the same augmented pixels, but use each checkpoint's own input domain.
+            self.input_scale = torch.tensor([s / t for s, t in zip(std, teacher_std)],
+                                            device=device).view(1, channels, 1, 1)
+            self.input_shift = torch.tensor([(m - t) / s for m, t, s in zip(mean, teacher_mean, teacher_std)],
+                                            device=device).view(1, channels, 1, 1)
         self.teacher = (
             load_custom_model(payload, spec).to(device).eval().requires_grad_(False)
         )
@@ -61,6 +63,12 @@ class SegmentationDistiller:
 
     def __call__(self, images, logits, masks, supervised_loss):
         with torch.no_grad():
+            if self.input_scale is not None:
+                images = images * self.input_scale + self.input_shift
+                if self.original_size_region is not None:
+                    width, height = self.original_size_region
+                    images[..., height:, :] = 0
+                    images[..., width:] = 0
             teacher = self.teacher(images)
         logits = logits.float()
         teacher = teacher.float()

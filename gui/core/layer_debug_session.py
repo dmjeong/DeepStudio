@@ -24,11 +24,28 @@ class LayerDebugSession:
                 keep_values=False, max_layers=128)
         self.inspector = inspector
         self.limit = config.layer_debug_batches
+        self.per_epoch = getattr(config, "layer_debug_per_epoch", False)
+        self.epoch = None
+        self._eval_hook = None
         self.record = record
         self.emit = emit
         self.path = Path(run_dir) / "layer_debug.json"
         self.snapshots = []
         self.active = False
+
+    def start_epoch(self, epoch):
+        if self.per_epoch and self.epoch != epoch:
+            self.epoch = epoch
+            self.snapshots.clear()  # Full history is streamed to the project journal.
+
+    def watch_validation(self, model, epoch):
+        """Observe the first actual validation forward, without a second pass."""
+        if not self.per_epoch:
+            return
+        self.inspector.gradient_scale = 1.0
+        self.inspector.attach(model)
+        self.active = True
+        self._eval_hook = model.register_forward_hook(lambda *_: self.capture(epoch, 1, "validation"))
 
     def begin(self, model, gradient_scale=1.0):
         if len(self.snapshots) >= self.limit:
@@ -39,10 +56,10 @@ class LayerDebugSession:
         self.inspector.attach(model)
         self.active = True
 
-    def capture(self, epoch, batch):
+    def capture(self, epoch, batch, phase="train"):
         if not self.active:
             return
-        snapshot = finite_json({"run_id": self.record.run_id, "epoch": epoch, "batch": batch,
+        snapshot = finite_json({"phase": phase, "run_id": self.record.run_id, "epoch": epoch, "batch": batch,
                                 "gradient_scale": self.inspector.gradient_scale,
                                 "gradient_unscaled": True, "layers": self.inspector.records})
         # Detach before validation, even when observation spans multiple epochs.
@@ -60,6 +77,9 @@ class LayerDebugSession:
         self.emit(snapshot)
 
     def close(self):
+        if self._eval_hook is not None:
+            self._eval_hook.remove()
+            self._eval_hook = None
         self.inspector.close()
         self.active = False
 

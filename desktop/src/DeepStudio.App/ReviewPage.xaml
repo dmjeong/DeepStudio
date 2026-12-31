@@ -89,14 +89,40 @@
             </Grid.ColumnDefinitions>
 
             <Border Style="{StaticResource Panel}" Padding="0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="16">
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource ReviewLink}" Content="암호 키"
-                                    Foreground="{StaticResource Accent}" Click="ChooseKey" ToolTip="암호화 모델용 키 파일 선택"/>
-                            <TextBlock Text="추론 설정" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <TextBlock Text="모델" Style="{StaticResource FieldLabel}"/>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Padding="12,10" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0">
+                        <StackPanel>
+                            <TextBlock Text="03   검사 실행" FontWeight="SemiBold"/>
+                            <StackPanel IsEnabled="{Binding CanEdit}">
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="RunAll" Content="전체 추론" Click="RunAllClicked" IsEnabled="False"
+                                        AutomationProperties.AutomationId="InferLoaded" Style="{StaticResource PrimaryButton}" MinHeight="36"
+                                        ToolTip="현재 모델로 불러온 전체 목록을 검사합니다. 필터와 페이지를 무시합니다. Ctrl+Enter"/>
+                                <Button Grid.Column="1" x:Name="RunCurrent" Content="현재 1장" Click="RunCurrentClicked" IsEnabled="False"
+                                        Padding="8,4" Margin="6,0,0,0" ToolTip="현재 이미지 한 장만 추론합니다. Ctrl+Shift+I"/>
+                            </Grid>
+                            <Button x:Name="RunMarked" Visibility="Collapsed" Content="선택 항목 추론" Click="RunMarkedClicked"
+                                    Margin="0,5,0,0" ToolTip="체크한 항목만 입력 순서로 추론합니다."/>
+                            </StackPanel>
+                            <Button x:Name="StopInference" Content="추론 중지" Click="Stop" Margin="0,6,0,0" Foreground="#AE1E3C"
+                                    ToolTip="진행 중인 검사를 중지합니다. 불러온 이미지 목록은 유지합니다.">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="Tag" Value="infer">
+                                                <Setter Property="IsEnabled" Value="{Binding CanCancel}"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="13">
+                        <TextBlock Text="01   검사 모델" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
                         <DockPanel IsEnabled="{Binding CanEdit}">
                             <Button DockPanel.Dock="Right" Content="최근 Best" Click="UseCheckpoint" Margin="6,0,0,0"
                                     Padding="8,4" ToolTip="최근 학습의 Best 체크포인트 사용"/>
@@ -109,6 +135,14 @@
                                 </DockPanel>
                             </Button>
                         </DockPanel>
+                        <DockPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,7,0,0" IsEnabled="{Binding CanEdit}">
+                            <Button Content="키 선택" Click="ChooseKey" DockPanel.Dock="Right" Padding="8,4" Margin="6,0,0,0"
+                                    ToolTip="선택한 .dvsenc 파일에 맞는 .key를 불러옵니다."/>
+                            <TextBlock x:Name="KeyName" Style="{StaticResource ReviewLine}" Text=".key 파일 필요" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Expander Margin="0,10,0,0" HorizontalContentAlignment="Stretch" IsEnabled="{Binding CanEdit}">
+                            <Expander.Header><TextBlock x:Name="EngineSummary" Text="장치 및 스레드" Style="{StaticResource ReviewLine}"/></Expander.Header>
+                            <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition/>
@@ -127,7 +161,7 @@
                                 <TextBox x:Name="Threads" Text="4" AutomationProperties.Name="CPU 스레드"/>
                             </StackPanel>
                         </Grid>
-                        <DockPanel Margin="0,10,0,0">
+                        <DockPanel x:Name="DevicePanel" Margin="0,10,0,0">
                             <ComboBox x:Name="Device" DockPanel.Dock="Right" SelectedValuePath="Tag" SelectedIndex="0"
                                       Width="98" AutomationProperties.Name="체크포인트 추론 장치">
                                 <ComboBoxItem Content="CPU" Tag="cpu"/>
@@ -135,6 +169,8 @@
                             </ComboBox>
                             <TextBlock Text="체크포인트 장치" Style="{StaticResource FieldLabel}" Margin="0" VerticalAlignment="Center"/>
                         </DockPanel>
+                            </StackPanel>
+                        </Expander>
                         <Expander Margin="0,12,0,0" HorizontalContentAlignment="Stretch">
                             <Expander.Header>
                                 <TextBlock x:Name="CropDescription" Text="판정 영역 · 모델 설정" MaxWidth="176"
@@ -154,29 +190,17 @@
                                 <Button DockPanel.Dock="Right" x:Name="ShowInputs" Content="목록 보기" Click="ToggleInputs"
                                         Style="{StaticResource ReviewLink}" Foreground="{StaticResource Accent}"
                                         IsEnabled="False" Padding="5,0" MinHeight="24" FontSize="12"/>
-                                <TextBlock x:Name="InputCount" Text="입력 이미지" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="InputCount" Text="02   검사 이미지" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </DockPanel>
                             <UniformGrid Columns="3">
                                 <Button Content="파일 열기" Click="Start" Padding="2,4" Margin="0,0,3,0" ToolTip="이미지 한 장 또는 여러 장 선택"/>
                                 <Button Content="폴더 열기" Click="StartFolder" Padding="2,4" Margin="3,0"/>
                                 <Button Content="검증셋" Click="StartValidation" Padding="2,4" Margin="3,0,0,0" ToolTip="프로젝트의 검증 이미지를 불러옵니다."/>
                             </UniformGrid>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <Button x:Name="RunAll" Content="전체 추론" Click="RunAllClicked" IsEnabled="False"
-                                        AutomationProperties.AutomationId="InferLoaded" Style="{StaticResource PrimaryButton}" MinHeight="36"
-                                        ToolTip="현재 모델로 불러온 전체 목록을 검사합니다. 필터와 페이지를 무시합니다. Ctrl+Enter"/>
-                                <Button Grid.Column="1" x:Name="RunCurrent" Content="현재 1장" Click="RunCurrentClicked" IsEnabled="False"
-                                        Padding="8,4" Margin="6,0,0,0" ToolTip="현재 이미지 한 장만 추론합니다. Ctrl+Shift+I"/>
-                            </Grid>
-                            <Button x:Name="RunMarked" Visibility="Collapsed" Content="선택 항목 추론" Click="RunMarkedClicked"
-                                    Margin="0,5,0,0" ToolTip="체크한 항목만 입력 순서로 추론합니다."/>
                         </StackPanel>
                         <TextBlock x:Name="InputStatus" TextWrapping="Wrap" Margin="0,5,0,0" MaxHeight="64" TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="12"
                                    Foreground="{StaticResource TextSecondary}" AutomationProperties.AutomationId="InputStatus"/>
-                        <Button Content="중지" Click="Stop" Margin="0,6,0,0" Foreground="#AE1E3C" IsEnabled="{Binding CanCancel}"
-                                Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}"/>
                         <Border Height="1" Background="{StaticResource Divider}" Margin="0,9,0,10"/>
                         <StackPanel Margin="0,0,0,12" Visibility="{Binding HasItems, ElementName=Classes, Converter={StaticResource VisibleWhen}}">
                             <DockPanel Margin="0,0,0,6">
@@ -211,7 +235,8 @@
                             </Button>
                         </StackPanel>
                     </StackPanel>
-                </ScrollViewer>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
             <Grid Grid.Column="2" x:Name="InputPane" Visibility="Collapsed">
@@ -220,8 +245,8 @@
                     <Grid>
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,10">
-                            <CheckBox DockPanel.Dock="Right" Content="열지도" Margin="12,0,0,0" VerticalAlignment="Center"
-                                      IsChecked="{Binding IsChecked, ElementName=Cam, Mode=TwoWay}" ToolTip="지원되는 모델에서 추론 시 열지도를 기록합니다."/>
+                            <CheckBox DockPanel.Dock="Right" Content="{Binding Content, ElementName=Cam}" Visibility="{Binding Visibility, ElementName=Cam}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                      IsChecked="{Binding IsChecked, ElementName=Cam, Mode=TwoWay}" ToolTip="지원 모델의 반응 지도를 추론과 함께 기록합니다."/>
                             <TextBlock DockPanel.Dock="Right" x:Name="PreviewPixels" Style="{StaticResource ReviewHint}" Margin="8,0,0,0"/>
                             <TextBlock x:Name="PreviewName" Style="{StaticResource ReviewLine}" FontWeight="SemiBold"/>
                         </DockPanel>
@@ -268,7 +293,7 @@
                         </Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,6">
                             <StackPanel x:Name="ImageActions" DockPanel.Dock="Right" Orientation="Horizontal">
-                                <CheckBox x:Name="Cam" Content="열지도" VerticalAlignment="Center" Click="RefreshImage"
+                                <CheckBox x:Name="Cam" Content="Grad-CAM" VerticalAlignment="Center" Click="RefreshImage"
                                           ToolTip="추론 전에 체크하면 지원 모델의 반응 지도를 기록합니다. 저장한 지도의 표시 강도는 다시 추론하지 않고 조절합니다." Margin="14,0,0,0"/>
                                 <CheckBox x:Name="GridMode" Content="격자 보기" VerticalAlignment="Center" Margin="14,0,8,0" Click="ChangeView"/>
                                 <Button x:Name="RulesButton" Content="판정 기준" Click="OpenRules" Visibility="Collapsed"
@@ -306,7 +331,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <DockPanel x:Name="CamControls" Grid.Row="2" Grid.ColumnSpan="3" Visibility="Collapsed" Margin="0,6,0,0">
-                                <Button DockPanel.Dock="Right" Content="초기화" ToolTip="열지도 표시만 기본값으로 되돌립니다."
+                                <Button DockPanel.Dock="Right" Content="초기화" ToolTip="Heatmap 표시만 기본값으로 되돌립니다."
                                         Padding="6,3" Style="{StaticResource ReviewLink}" Click="ResetCam"/>
                                 <UniformGrid Rows="1" Columns="3">
                                     <UniformGrid.Resources>
@@ -318,17 +343,17 @@
                                             <Setter Property="Margin" Value="3,0,7,0"/>
                                         </Style>
                                     </UniformGrid.Resources>
-                                    <DockPanel ToolTip="0%는 원본, 100%는 열지도 색상입니다.">
+                                    <DockPanel ToolTip="0%는 원본, 100%는 Heatmap 색상입니다.">
                                         <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamOpacity, Path=Value, StringFormat='농도 {0:0}%'}" Width="68"/>
-                                        <Slider x:Name="CamOpacity" Value="50" AutomationProperties.Name="열지도 불투명도"/>
+                                        <Slider x:Name="CamOpacity" Value="50" AutomationProperties.Name="Heatmap 불투명도"/>
                                     </DockPanel>
                                     <DockPanel ToolTip="하한 미만은 원본을 그대로 표시합니다. 판정에는 영향을 주지 않습니다.">
                                         <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamLow, Path=Value, StringFormat='하한 {0:0}%'}" Width="66"/>
-                                        <Slider x:Name="CamLow" Maximum="99" AutomationProperties.Name="열지도 표시 하한"/>
+                                        <Slider x:Name="CamLow" Maximum="99" AutomationProperties.Name="Heatmap 표시 하한"/>
                                     </DockPanel>
                                     <DockPanel ToolTip="상한 이상의 반응을 가장 강한 색으로 표시합니다.">
                                         <TextBlock Style="{StaticResource ReviewHint}" Text="{Binding ElementName=CamHigh, Path=Value, StringFormat='상한 {0:0}%'}" Width="68"/>
-                                        <Slider x:Name="CamHigh" Minimum="1" Value="100" AutomationProperties.Name="열지도 표시 상한"/>
+                                        <Slider x:Name="CamHigh" Minimum="1" Value="100" AutomationProperties.Name="Heatmap 표시 상한"/>
                                     </DockPanel>
                                 </UniformGrid>
                             </DockPanel>

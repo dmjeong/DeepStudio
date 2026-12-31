@@ -1078,6 +1078,7 @@ class TrainWorker(TrainingEngine):
             optimizer.zero_grad()
             debug_session = getattr(self, "_layer_debug_session", None)
             if debug_session is not None:
+                debug_session.start_epoch(epoch)
                 debug_session.begin(model, scaler.get_scale() if use_amp and scaler is not None else 1.0)
 
             # AMP 활성화 시 autocast + GradScaler 사용

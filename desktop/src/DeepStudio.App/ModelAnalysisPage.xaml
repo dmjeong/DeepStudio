@@ -262,13 +262,13 @@
                                                         ToolTip="기본 분할 모델의 CE와 CE+Dice를 세 시드로 학습하고 동일 시험셋에서 다시 평가합니다."/>
                                             </WrapPanel>
                                             <TextBlock Text="선택한 실행의 Best 비교" Style="{StaticResource SectionTitle}" Margin="0,8,0,2"/>
-                                            <TextBlock Text="고정된 test 폴더에서 CPU로 재평가합니다. 원래 Best는 보존하며 새 평가 ID를 발급합니다."
+                                            <TextBlock Text="선택한 Best를 같은 test 원본에서 CPU로 평가합니다. 새 미검·회복·과검 장수를 누르면 해당 원본, 정답, A와 B 결과를 함께 볼 수 있습니다."
                                                        TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,6"/>
                                             <WrapPanel x:Name="EvaluateTools">
                                                 <TextBlock Text="패치 번호" VerticalAlignment="Center" Margin="0,0,6,6"/>
                                                 <TextBox x:Name="TileNumber" Text="1" Width="55" Margin="0,0,6,6" ToolTip="전체 입력은 1을 사용하세요. 타일 추론이면 왼쪽 위부터 행 순서입니다."/>
                                                 <Button Content="레이어 보기" Click="InspectLayers" Margin="0,0,6,6" ToolTip="기준 모델과 원본 한 장에서 중간 특징을 계산합니다."/>
-                                                <Button Content="결과 재평가" Click="Evaluate" Margin="0,0,6,6"/>
+                                                <Button Content="결과 재평가" Click="Evaluate" Margin="0,0,6,6" ToolTip="기준 A와 후보 B를 한 평가 안에서 비교합니다. 기존 Best는 보존합니다."/>
                                                 <Button Content="배포본과 비교" Click="Evaluate" Tag="deployment" Margin="0,0,6,6"/>
                                                 <Button Content="이전 평가 열기" Click="OpenEvaluation" Margin="0,0,6,6"/>
                                             </WrapPanel>

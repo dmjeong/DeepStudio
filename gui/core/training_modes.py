@@ -127,6 +127,7 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
     separate_adapter = model_id in BUILTIN_ADAPTER_IDS | UPSTREAM_ADAPTER_IDS | SAM2_ADAPTER_IDS
     return {
         "engine": engine,
+        "domain_normalization": task == "segment" and engine == "builtin",
         "distillation": ((task == "classify" and engine in {"builtin", "efficientnet"})
                          or (task == "segment" and engine == "builtin")),
         "patch_training": engine == "dinomaly" or (task == "segment" and engine != "sam2") or (engine == "upstream" and task in {"classify", "detect"}),
@@ -257,6 +258,12 @@ def validate_training_options(project, *, require_runnable=True):
         raise ValueError("EfficientNet weight decay 제외 옵션은 boolean 필요")
     if capabilities["engine"] == "efficientnet" and cfg.efficientnet_model not in capabilities["models"]:
         raise ValueError("EfficientNet B0 또는 B1 선택 필요")
+    if cfg.normalization_mode not in ("imagenet", "train"):
+        raise ValueError("입력 정규화는 imagenet 또는 train을 선택하세요.")
+    if cfg.normalization_mode == "train" and not capabilities.get("domain_normalization"):
+        raise ValueError("학습 영상 정규화는 내장 분할 모델에서 지원합니다.")
+    if type(cfg.layer_debug_per_epoch) is not bool:
+        raise ValueError("에폭별 레이어 관찰 설정을 확인하세요.")
     if type(cfg.layer_debug_enabled) is not bool:
         raise ValueError("레이어 관찰 활성화는 boolean 필요")
     if type(cfg.layer_debug_batches) is not int or not 1 <= cfg.layer_debug_batches <= 10:

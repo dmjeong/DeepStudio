@@ -121,73 +121,110 @@
         <Grid x:Name="WorkspaceHost" Grid.Row="1" Margin="10,9,10,8">
             <Grid x:Name="ProjectPage">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="0.38*" MinWidth="300" MaxWidth="416" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="0.55*" MinWidth="338" MaxWidth="452"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Panel}" Padding="20">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
+                <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="16">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel MaxWidth="1160">
                             <TextBlock Text="새 프로젝트" Style="{StaticResource Heading}" />
-                            <TextBlock Text="프로젝트 이름" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="ProjectNameInput" AutomationProperties.Name="프로젝트 이름" />
-                            <TextBlock Text="검사 유형" Style="{StaticResource FieldLabel}" />
-                            <ComboBox x:Name="ProjectTaskInput" SelectedValuePath="Tag" SelectedIndex="2" AutomationProperties.Name="Task">
-                                <ComboBoxItem Content="Classification" Tag="classify" />
-                                <ComboBoxItem Content="Object Detection" Tag="detect" />
-                                <ComboBoxItem Content="Segmentation" Tag="segment" />
-                                <ComboBoxItem Content="Anomaly Detection" Tag="anomaly" />
-                                <ComboBoxItem Content="Oriented Bounding Box" Tag="obb" />
-                            </ComboBox>
-                            <TextBlock Text="클래스" Style="{StaticResource FieldLabel}" />
-                            <TextBox x:Name="ProjectClassesInput" AutomationProperties.Name="결함 클래스" />
-                            <TextBlock Text="여러 클래스는 쉼표로 구분하세요." FontSize="13" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
-                            <Button Style="{StaticResource PrimaryButton}" Content="폴더 선택 및 만들기" Margin="0,20,0,0" Height="39"
-                                    Click="CreateProject" IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="CreateProject" />
-                            <Border Background="#F5F5FE" Padding="14" CornerRadius="6" Margin="0,22,0,0">
+                            <TextBlock Text="검사 방법을 선택하세요." Margin="0,4,0,10" Foreground="{StaticResource TextSecondary}"/>
+                            <ListBox x:Name="ProjectTaskInput" SelectedValuePath="Id" SelectionChanged="ProjectTaskChanged"
+                                     BorderThickness="0" Background="Transparent" Padding="0" Margin="-4,0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                     KeyboardNavigation.DirectionalNavigation="Contained" AutomationProperties.Name="검사 방법">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                                        <Setter Property="ToolTip" Value="{Binding Hint}"/>
+                                        <Setter Property="ToolTipService.InitialShowDelay" Value="1000"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Card" Padding="11,10" Margin="4" Background="White"
+                                                            BorderBrush="{StaticResource Divider}" BorderThickness="1" CornerRadius="7">
+                                                        <Grid>
+                                                            <Path x:Name="Check" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                  Margin="0,6" Data="M1 6 L5 10 14 1" Visibility="Collapsed" StrokeThickness="2"
+                                                                  Stroke="{StaticResource Accent}" StrokeLineJoin="Round"/>
+                                                            <StackPanel>
+                                                                <Path Data="{Binding Icon}" HorizontalAlignment="Left" Height="24" Width="24"
+                                                                      Stretch="Uniform" Stroke="{StaticResource Accent}" StrokeThickness="1.55"
+                                                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                                                <TextBlock Text="{Binding Title}" Margin="0,6,0,2" FontSize="15" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="{Binding English}" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                                                                <TextBlock Text="{Binding Description}" Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="#9490E5"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                                            <Setter TargetName="Card" Property="Background" Value="{StaticResource Tint}"/>
+                                                            <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource TextPrimary}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                            <TextBlock Text="{Binding SelectedItem.Hint, ElementName=ProjectTaskInput}"
+                                       Margin="0,8,0,6" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding SelectedItem.Content, ElementName=ProjectTaskInput}" Foreground="{StaticResource Accent}" FontWeight="SemiBold" />
-                                    <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="21" Foreground="#535B78">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                <Setter Property="Text" Value="데이터셋에서 이미지마다 클래스를 지정하세요." />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="segment">
-                                                        <Setter Property="Text" Value="이미지를 가져온 뒤 결함 영역을 그려 클래스를 지정하세요. 표시하지 않은 영역은 배경으로 학습합니다." />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="detect">
-                                                        <Setter Property="Text" Value="찾을 대상마다 사각형을 그려 클래스를 지정하세요." />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="anomaly">
-                                                        <Setter Property="Text" Value="정상 이미지로 학습하고 별도의 정상·불량 이미지로 판정 기준을 확인하세요." />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="obb">
-                                                        <Setter Property="Text" Value="회전 상자로 대상의 위치와 각도를 표시합니다. 이 화면에서 만든 회전 상자 프로젝트는 학습을 지원하지 않습니다." />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                    <TextBlock Text="프로젝트 이름" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="ProjectNameInput" AutomationProperties.Name="프로젝트 이름"/>
                                 </StackPanel>
-                            </Border>
+                                <StackPanel Grid.Column="2">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedValue, ElementName=ProjectTaskInput}" Value="anomaly">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="클래스  ·  쉼표로 구분" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="ProjectClassesInput" AutomationProperties.Name="결함 클래스"
+                                             ToolTip="여러 클래스는 쉼표로 구분하세요. 생성 후 데이터 관리에서 추가할 수 있습니다."/>
+                                </StackPanel>
+                            </Grid>
+                            <Button Style="{StaticResource PrimaryButton}" Content="폴더 선택 및 만들기" Margin="0,16,0,0"
+                                    Padding="19,7" MinHeight="38" HorizontalAlignment="Right" Click="CreateProject"
+                                    IsEnabled="{Binding CanEdit}" AutomationProperties.AutomationId="CreateProject"
+                                    ToolTip="저장할 상위 폴더를 선택하고 데이터셋으로 이동합니다." />
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
-                <Grid Grid.Column="2">
+                <Grid Grid.Column="0">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
-                    <Border Style="{StaticResource Panel}" Padding="20,17">
+                    <Border Style="{StaticResource Panel}" Padding="14">
                         <StackPanel>
                             <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="프로젝트 열기" Click="OpenProject" IsEnabled="{Binding CanEdit}"
+                                <Button DockPanel.Dock="Right" Content="열기…" ToolTip="프로젝트 열기 · Ctrl+O" Click="OpenProject" IsEnabled="{Binding CanEdit}"
                                         Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="OpenProject" />
-                                <TextBlock Text="작업 중인 프로젝트" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                <TextBlock Text="현재 프로젝트" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
                             </DockPanel>
-                            <TextBlock Text="{Binding ProjectName}" FontWeight="SemiBold" FontSize="23" Margin="0,8,0,3"
+                            <TextBlock Text="{Binding ProjectName}" FontWeight="SemiBold" FontSize="20" Margin="0,8,0,3"
                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProjectName}" />
                             <TextBlock Text="{Binding ProjectPath}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProjectPath}"
                                        Foreground="{StaticResource TextSecondary}" />
                             <WrapPanel Margin="0,14,0,0">
-                                <Button Content="데이터셋 열기" Style="{StaticResource SecondaryButton}" Click="GoToDataset" IsEnabled="{Binding CanCopyProject}" Margin="0,0,8,3" />
+                                <Button Content="데이터셋" Style="{StaticResource SecondaryButton}" Click="GoToDataset" IsEnabled="{Binding CanCopyProject}" Margin="0,0,8,3" />
                                 <Button Content="저장" Click="SaveProject" IsEnabled="{Binding CanCopyProject}" Margin="0,0,8,3" />
                                 <Button Content="복사본 만들기" Click="CopyProject" IsEnabled="{Binding CanCopyProject}"
                                         AutomationProperties.AutomationId="CopyProject" Margin="0,0,8,3" />
@@ -245,7 +282,10 @@
                 <Border Style="{StaticResource Panel}" Padding="15,13">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top">
-                            <Button Content="모델 분석 · MLflow" DockPanel.Dock="Right" Click="OpenModelAnalysis" />
+                            <Button Content="레이어 추이" DockPanel.Dock="Right" Click="OpenTrace" Tag="layers" Padding="8,4"
+                                    ToolTip="학습 상세 설정에서 레이어 관찰을 켜면 에폭별 특징과 기울기가 기록됩니다."/>
+                            <Button Content="전체 로그" DockPanel.Dock="Right" Click="OpenTrace" Padding="8,4" Margin="0,0,6,0"
+                                    ToolTip="이번 학습과 이전 실행의 전체 메시지와 콘솔 출력을 검색합니다."/>
                             <TextBlock Text="학습 설정" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0" />
                         </DockPanel>
                         <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
@@ -260,7 +300,7 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" IsEnabled="{Binding CanTrain}">
                             <StackPanel Margin="0,0,5,0">
                                 <TextBlock x:Name="ProbeStatus" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" FontSize="12"/>
-                                <TextBlock Text="모델" Style="{StaticResource FieldLabel}" />
+                                <TextBlock Text="01   모델 선택" Style="{StaticResource FieldLabel}" />
                                 <ComboBox x:Name="TrainingModel" SelectedValuePath="Id" DisplayMemberPath="Name"
                                           SelectionChanged="TrainingModelChanged" AutomationProperties.Name="학습 모델" />
                                 <TextBlock Text="학습 모드" Style="{StaticResource FieldLabel}" />
@@ -271,6 +311,16 @@
                                     <Button DockPanel.Dock="Right" Content="가중치 선택" Click="ChooseCheckpoint" Margin="6,0,0,0" />
                                     <TextBox x:Name="CheckpointInput" AutomationProperties.Name="초기 가중치 파일" />
                                 </DockPanel>
+                                <Separator Margin="0,12,0,0"/>
+                                <TextBlock Text="02   입력 영상" Style="{StaticResource FieldLabel}"/>
+                                <StackPanel x:Name="NormalizationPanel" Visibility="Collapsed">
+                                    <ComboBox x:Name="NormalizeInput" SelectedIndex="0" SelectedValuePath="Tag" AutomationProperties.Name="입력 정규화"
+                                              ToolTip="Train 원본의 채널별 평균과 표준편차를 구해 검증·추론·내보내기에 동일하게 사용합니다.">
+                                        <ComboBoxItem Tag="imagenet" Content="정규화  ·  ImageNet 기본값"/>
+                                        <ComboBoxItem Tag="train" Content="정규화  ·  Train 영상에서 계산"/>
+                                    </ComboBox>
+                                    <TextBlock x:Name="NormalizeNote" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
+                                </StackPanel>
                                 <WrapPanel Margin="0,8,0,0">
                                     <CheckBox x:Name="OriginalSize" Content="원본 크기 학습" Click="OriginalSizeChanged" Margin="0,0,12,0" />
                                     <CheckBox x:Name="PatchTraining" Content="패치 학습" Click="PatchTrainingChanged" />
@@ -292,6 +342,8 @@
                                     <Button DockPanel.Dock="Right" Content="파일 선택" Click="ChooseTeacher" Margin="6,0,0,0" />
                                     <TextBox x:Name="TeacherInput" AutomationProperties.Name="교사 체크포인트" />
                                 </DockPanel>
+                                <Separator Margin="0,12,0,0"/>
+                                <TextBlock Text="03   학습 조건" Style="{StaticResource FieldLabel}"/>
                                 <UniformGrid Columns="2">
                                     <StackPanel Margin="0,0,7,0">
                                         <TextBlock Text="에폭" Style="{StaticResource FieldLabel}" />

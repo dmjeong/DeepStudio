@@ -139,12 +139,14 @@ public partial class DatasetPage
     internal async Task VerifyRelinkAndReviewAsync()
     {
         await ActivateAsync();
+        await ReadImagesAsync(false); // The smoke fixture was added after project creation.
         if (ImageSource.Source is null || mask is not null || !RelinkMaskButton.IsEnabled ||
-            !DatasetManagement.IsExpanded || OrphanMasks.Items.Count != 1 || ReviewButton.IsEnabled)
+            !IsManaging || OrphanMasks.Items.Count != 1 || ReviewButton.IsEnabled)
             throw new System.IO.InvalidDataException($"이름을 바꾼 원본의 정답 연결을 시작할 수 없습니다. {Note.Text}");
         await RelinkMaskAsync();
         if (mask is null || !mask.Pixels.Span.Contains((byte)1) || OrphanMasks.Items.Count != 0)
             throw new System.IO.InvalidDataException($"연결한 마스크가 열리지 않습니다. {Note.Text}");
+        LabelTab.IsChecked = true;
         annotationFilter = "needs_review";
         AnnotationFilter.SelectedValue = annotationFilter;
         await ReadImagesAsync(false);

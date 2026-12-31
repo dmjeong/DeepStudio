@@ -92,7 +92,7 @@ public partial class ReviewPage : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Note.Text = $"열지도 설정을 저장하지 못했습니다. {ex.Message}";
+            Note.Text = $"Heatmap 설정을 저장하지 못했습니다. {ex.Message}";
             try { File.Delete(temporary); } catch (Exception cleanup) { System.Diagnostics.Trace.WriteLine(cleanup.Message); }
         }
     }
@@ -225,6 +225,14 @@ public partial class ReviewPage : UserControl
         selectedModel = path;
         bool checkpoint = Workspace.IsExportCheckpoint(path);
         Device.IsEnabled = checkpoint;
+        DevicePanel.Visibility = checkpoint ? Visibility.Visible : Visibility.Collapsed;
+        KeyPanel.Visibility = path.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
+        DisplayKey();
+        bool anomaly = workspace?.DatasetTask == "anomaly";
+        Cam.Content = anomaly ? "Heatmap" : "Grad-CAM";
+        Cam.Visibility = anomaly || (checkpoint && workspace?.DatasetTask == "classify") ? Visibility.Visible : Visibility.Collapsed;
+        if (Cam.Visibility != Visibility.Visible) Cam.IsChecked = false;
+        EngineSummary.Text = checkpoint ? "PyTorch · 장치 / 스레드" : "실행기 / CPU 스레드";
         Runtime.IsEnabled = !checkpoint;
         if (checkpoint)
             Runtime.SelectedValue = "auto";
@@ -249,12 +257,19 @@ public partial class ReviewPage : UserControl
             SelectModel(picker.FileName);
     }
 
+    private void DisplayKey()
+    {
+        KeyName.Text = File.Exists(keyPath) ? Path.GetFileName(keyPath) : ".key 파일 필요";
+        KeyName.ToolTip = KeyName.Text;
+    }
+
     private void ChooseKey(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Filter = "암호 키 (*.key)|*.key" };
         if (picker.ShowDialog(Window.GetWindow(this)) == true)
         {
             keyPath = picker.FileName;
+            DisplayKey();
             InputStatus.Text = "암호 키를 선택했습니다.";
         }
     }
@@ -353,6 +368,7 @@ public partial class ReviewPage : UserControl
             var activeModel = selectedModel;
             var activeProject = attachedProject;
             bool reuseRules = !openedFromHistory && string.Equals(activeModel, resultModel, StringComparison.OrdinalIgnoreCase);
+            StopInference.Tag = "infer";
             InputStatus.Text = $"검사 중 · {batch.Length:N0}장";
             var job = await workspace.RunWorkspaceJobAsync(new
             {
@@ -386,6 +402,7 @@ public partial class ReviewPage : UserControl
             await ResetReviewAsync(newRun: true, focus: focus);
         }
         catch (Exception error) { InputStatus.Text = error.Message; }
+        finally { StopInference.Tag = null; }
     }
 
     private async void OpenRules(object sender, RoutedEventArgs e)
@@ -487,6 +504,9 @@ public partial class ReviewPage : UserControl
         if (!InputStatus.Text.Contains("키 파일") || runId != previousId || !ShowingInputs)
             throw new InvalidDataException("키 입력 실패 후 검사 원본이 유지되지 않았습니다.");
         keyPath = key;
+        DisplayKey();
+        if (KeyPanel.Visibility != Visibility.Visible || KeyName.Text != Path.GetFileName(key))
+            throw new InvalidDataException("암호화 모델의 키 선택 상태 누락");
         await RunMarkedAsync();
         if (ShowingInputs || VisibleResults != 1 || CurrentInput != 1 || inputs.Length != 2 || !HasComparison)
             throw new InvalidDataException($"체크한 이미지만 다시 추론하지 못했습니다. {InputStatus.Text} {Note.Text}");
@@ -811,7 +831,7 @@ public partial class ReviewPage : UserControl
                   string.Join("  ·  ", classes.EnumerateArray().Select(item => $"{Text(item, "name")} IoU {Number(item, "iou"):P1}"))
                 : evaluation.ValueKind == JsonValueKind.Object ? Text(evaluation, "reason") : Text(image, "error");
             if (Cam.IsChecked == true && !hasCam && string.IsNullOrEmpty(Metrics.Text))
-                Metrics.Text = "이 결과에 저장된 열지도가 없습니다. 지원 모델에서 열지도를 체크한 뒤 추론하세요.";
+                Metrics.Text = "저장된 반응 지도가 없습니다. 지원 모델에서 Grad-CAM 또는 Heatmap을 켜고 다시 추론하세요.";
         }
         catch (Exception error) { if (revision == imageRevision) Note.Text = error.Message; }
     }

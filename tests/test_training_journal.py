@@ -176,3 +176,35 @@ def test_analysis_screen_refreshes_first_failed_run_and_opens_csv(tmp_path, monk
     assert not project.runs
     screen.deleteLater()
     app.processEvents()
+
+
+def test_train_normalization_stitched_validation_and_trace_after_job_cleanup(tmp_path):
+    from studio_bridge.training import apply_training_options, training_options
+    project = project_with_images(tmp_path)
+    assert training_options(project)["modes"][0]["capabilities"]["domain_normalization"]
+    apply_training_options(project, {"normalization_mode": "train", "patch_training": True,
+                                     "patches_per_image": 2, "layer_debug_enabled": True,
+                                     "layer_debug_patterns": "auto", "layer_debug_batches": 1,
+                                     "layer_debug_per_epoch": True})
+    ProjectManager.save(project)
+    path = request_path(project, tmp_path, "trace")
+    (path.parent / "console.log").write_text("stderr test\n", encoding="utf-8")
+    result = run_job(path, monitor_parent=False)
+    assert result["status"] == "completed", result
+    shutil.rmtree(path.parent)
+    record = result["output"]["runs"][0]
+    applied = record["config_snapshot"]["training"]
+    assert applied["normalization_mode"] == "train"
+    assert applied["validation_basis"] == "stitched_original_v1"
+    assert 0.19 < applied["normalization_mean"][0] < 0.22
+    assert applied["normalization_std"][0] > 0
+    folder, = [p.parent for p in journal_root(ProjectManager.get_active_filepath(project)).glob("*/run.json")]
+    assert (folder / "console.log").read_text(encoding="utf-8") == "stderr test\n"
+    events = [json.loads(line) for line in (folder / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    layers = [row["args"][0] for row in events if row["event"] == "layer_debug"]
+    assert [(item["epoch"], item["phase"]) for item in layers] == [
+        (1, "train"), (1, "validation"), (2, "train"), (2, "validation")]
+    assert any("gradient" in layer for layer in layers[0]["layers"].values())
+    assert any("eval_output" in layer for layer in layers[1]["layers"].values())
+    messages = recent_messages(folder)
+    assert "입력 정규화" in messages and "패치 검증" in messages

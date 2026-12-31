@@ -71,9 +71,6 @@ public partial class DatasetPage
         if (!(datasetTask == "segment" || IsBoxTask))
         {
             shortcutBindings.Clear();
-            WideCanvasButton.ToolTip = "이미지 목록과 도구 패널 숨기기 또는 표시";
-            FitButton.ToolTip = "화면 맞춤";
-            ActualSizeButton.ToolTip = "원본 픽셀과 화면 픽셀을 1:1로 표시";
             return;
         }
         var specs = ShortcutSpecs(shortcutTask);
@@ -104,27 +101,40 @@ public partial class DatasetPage
 
     private void UpdateToolHints()
     {
-        foreach (var spec in ShortcutSpecs(shortcutTask))
+        void Hint(FrameworkElement tool, string id, string description)
         {
-            FrameworkElement? tool = spec.Id switch
-            {
-                "duplicate" => IsBoxTask ? DuplicateBoxButton : DuplicateMaskButton,
-                "select" => IsBoxTask ? SelectBoxTool : SelectMaskTool,
-                "erase" => IsBoxTask ? EraseBoxTool : EraseTool,
-                "rectangle" => RectangleTool,
-                "brush" => BrushTool,
-                "polygon" => PolygonTool,
-                "draw" => DrawBoxTool,
-                "fill" => FillTool,
-                "wide" => WideCanvasButton,
-                "fit" => FitButton,
-                "actual" => ActualSizeButton,
-                _ => null,
-            };
-            if (tool is null) continue;
-            string caption = spec.Id == "duplicate" ? "인접한 빈 공간에 복제" : spec.Name;
-            tool.ToolTip = shortcutBindings[spec.Id] is { } chord ? $"{caption} · {chord.Label}" : caption;
+            var binding = IsLabeling ? shortcutBindings.GetValueOrDefault(id) : null;
+            tool.ToolTip = binding is { } chord ? $"{description} · {chord.Label}" : description;
+            ToolTipService.SetInitialShowDelay(tool, 1000);
         }
+
+        Hint(WideCanvasButton, "wide", "목록과 도구 패널을 숨기거나 다시 표시합니다.");
+        Hint(FitButton, "fit", "이미지 전체가 보이게 맞춥니다.");
+        Hint(ActualSizeButton, "actual", "원본과 화면을 1:1로 표시합니다.");
+        Hint(ShowOverlay, "overlay", "정답을 숨기거나 다시 표시합니다.");
+        Hint(PreviousImage, "previous", "이전 이미지를 엽니다.");
+        Hint(NextImage, "next", "다음 이미지를 엽니다.");
+        Hint(UndoButton, "undo", "마지막 편집을 취소합니다.");
+        Hint(RedoButton, "redo", "취소한 편집을 다시 적용합니다.");
+        Hint(DuplicateMaskButton, "duplicate", "선택한 영역을 인접한 빈 공간에 복제합니다.");
+        Hint(DuplicateBoxButton, "duplicate", "선택한 박스를 인접한 빈 공간에 복제합니다.");
+        Hint(DeleteMaskButton, "delete", "선택한 영역을 지웁니다.");
+        Hint(DeleteBoxButton, "delete", "선택한 박스를 지웁니다.");
+        Hint(SaveButton, "save", "현재 이미지의 정답을 저장합니다.");
+        Hint(WideSave, "save", "현재 이미지의 정답을 저장합니다.");
+        Hint(SaveNextButton, "save_next", "정답을 저장하고 다음 이미지를 엽니다.");
+        Hint(ReviewNextButton, "review_next", "검수를 완료하고 다음 이미지를 엽니다.");
+        Hint(DrawBoxTool, "draw", datasetTask == "obb" ? "기준선의 양 끝과 높이를 지정합니다." : "대상을 감싸는 박스를 그립니다.");
+        Hint(SelectMaskTool, "select", "이미지에서 편집할 영역을 선택합니다.");
+        Hint(SelectBoxTool, "select", "박스를 선택하고 위치와 크기를 조절합니다.");
+        Hint(BrushTool, "brush", "선택한 클래스로 칠합니다. [ 또는 ]로 크기를 바꿉니다.");
+        Hint(EraseTool, "erase", "지우기 범위에 맞춰 칠한 픽셀을 지웁니다.");
+        Hint(EraseBoxTool, "erase", "클릭한 박스를 삭제합니다.");
+        Hint(RectangleTool, "rectangle", "드래그한 사각형 안을 채웁니다.");
+        Hint(PolygonTool, "polygon", "꼭짓점을 찍고 Enter로 다각형을 완성합니다.");
+        Hint(FillTool, "fill", "클릭한 지점의 연결 영역을 채웁니다.");
+        Hint(MaskGridButton, "grid", "선택한 영역을 격자 간격으로 복제합니다.");
+        Hint(BoxGridButton, "grid", "선택한 박스를 격자 간격으로 복제합니다.");
     }
 
     private static string? ShortcutError(Dictionary<string, ShortcutChord?> proposed)

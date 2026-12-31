@@ -677,7 +677,7 @@ class PatchSegmentationDataset(SegmentationDataset):
         print(f"   패치 학습: {patch_size}×{patch_size}"
               + (f", 배율 {self.scale:.0%}" if self.scale != 1 else ", 원본 해상도") + ", "
               + (f"이미지당 {self.patches_per_image}개 (결함 중심 {self.defect_ratio:.0%})" if self.is_train
-                 else f"검증 타일 {len(self.tiles)}개"))
+                 else f"기본 격자 {len(self.tiles)}개 (실제 검증은 학습기의 평가 기준 사용)"))
 
     @staticmethod
     def _image_size(path):

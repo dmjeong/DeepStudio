@@ -2,17 +2,18 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DeepStudio · 동일 시험셋 재평가" Width="1120" Height="785" MinWidth="780" MinHeight="575"
         WindowStartupLocation="CenterOwner">
-    <Border Style="{StaticResource Panel}" Margin="14">
+    <Border Style="{StaticResource Panel}" Margin="8">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/><RowDefinition Height="1*"/>
                 <RowDefinition Height="Auto"/><RowDefinition Height="1.25*"/>
                 <RowDefinition Height="1.55*"/>
             </Grid.RowDefinitions>
-            <StackPanel Margin="0,0,0,8">
-                <TextBlock Text="동일 시험셋 재평가" Style="{StaticResource Heading}"/>
-                <TextBlock x:Name="Policy" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
+            <StackPanel Margin="0,0,0,5">
                 <TextBlock x:Name="Summary" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="45">
+                    <TextBlock x:Name="Policy" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
+                </ScrollViewer>
             </StackPanel>
             <DataGrid x:Name="Measures" Grid.Row="1" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column">
                 <DataGrid.Columns>
@@ -25,29 +26,56 @@
                     <DataGridTextColumn Header="클래스별 IoU / 픽셀 재현율" Binding="{Binding Quality}" Width="2*" MinWidth="150"/>
                 </DataGrid.Columns>
             </DataGrid>
-            <WrapPanel Grid.Row="2" Margin="0,10,0,6">
-                <TextBlock Text="기준" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="Base" Width="260" Margin="0,0,12,0" SelectionChanged="Changed" AutomationProperties.Name="기준 모델"/>
-                <TextBlock Text="후보" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                <ComboBox x:Name="Candidate" Width="260" Margin="0,0,12,0" SelectionChanged="Changed" AutomationProperties.Name="후보 모델"/>
-                <CheckBox x:Name="Errors" Content="오답 · 과검만" Checked="Changed" Unchecked="Changed"/>
-            </WrapPanel>
+            <StackPanel Grid.Row="2" Margin="0,6,0,4">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="A 기준" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox Grid.Column="1" x:Name="Base" SelectionChanged="Changed" AutomationProperties.Name="기준 모델"/>
+                    <TextBlock Grid.Column="2" Text="→  B 후보" VerticalAlignment="Center" Margin="10,0,8,0"/>
+                    <ComboBox Grid.Column="3" x:Name="Candidate" SelectionChanged="Changed" AutomationProperties.Name="후보 모델"/>
+                </Grid>
+                <ListBox x:Name="CaseFilters" BorderThickness="0" Background="Transparent" Margin="0,3" FontSize="13"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="FilterChanged"
+                         DisplayMemberPath="Caption" AutomationProperties.Name="원본별 판정 변화와 해당 장수">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="6,3"/>
+                            <Setter Property="Margin" Value="0,0,4,2"/>
+                            <Setter Property="Background" Value="{StaticResource WindowBackground}"/>
+                            <Setter Property="IsEnabled" Value="{Binding Enabled}"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+                <TextBlock x:Name="CountNote" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+            </StackPanel>
             <DataGrid x:Name="Images" Grid.Row="3" SelectionMode="Single" SelectionChanged="ShowImage" SelectionUnit="FullRow"
                       AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True" HeadersVisibility="Column">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="시험 원본" Binding="{Binding Image}" Width="*"/>
                     <DataGridTextColumn Header="정답" Binding="{Binding Truth}" Width="*"/>
-                    <DataGridTextColumn Header="기준" Binding="{Binding Before}" Width="*"/>
-                    <DataGridTextColumn Header="후보" Binding="{Binding After}" Width="*"/>
+                    <DataGridTextColumn Header="A 기준" Binding="{Binding Before}" Width="*"/>
+                    <DataGridTextColumn Header="B 후보" Binding="{Binding After}" Width="*"/>
                     <DataGridTextColumn Header="변화" Binding="{Binding Change}" Width="1.2*"/>
                 </DataGrid.Columns>
             </DataGrid>
-            <UniformGrid Grid.Row="4" Columns="4" Margin="0,10,0,2">
-                <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="원본" HorizontalAlignment="Center"/><Image x:Name="OriginalImage"/></DockPanel>
-                <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="정답 영역" HorizontalAlignment="Center"/><Image x:Name="TargetImage"/></DockPanel>
-                <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="기준" HorizontalAlignment="Center"/><Image x:Name="BaseImage"/></DockPanel>
-                <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="후보" HorizontalAlignment="Center"/><Image x:Name="CandidateImage"/></DockPanel>
-            </UniformGrid>
+            <DockPanel Grid.Row="4" Margin="0,5,0,0">
+                <TextBlock x:Name="ImageNote" DockPanel.Dock="Top" FontSize="12" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                <UniformGrid Columns="4">
+                    <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="원본" HorizontalAlignment="Center"/><Image x:Name="OriginalImage"/></DockPanel>
+                    <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="정답" HorizontalAlignment="Center"/>
+                        <Grid><Image x:Name="TargetImage"/><TextBlock x:Name="TargetNote" VerticalAlignment="Center" TextAlignment="Center"/></Grid>
+                    </DockPanel>
+                    <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="A 기준" HorizontalAlignment="Center"/><Image x:Name="BaseImage"/></DockPanel>
+                    <DockPanel Margin="2"><TextBlock DockPanel.Dock="Top" Text="B 후보" HorizontalAlignment="Center"/><Image x:Name="CandidateImage"/></DockPanel>
+                </UniformGrid>
+            </DockPanel>
         </Grid>
     </Border>
 </Window>

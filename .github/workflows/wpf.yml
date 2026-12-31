@@ -61,7 +61,8 @@ jobs:
           tests/test_studio_bridge.py tests/test_debug_wpf_inference.py tests/test_wpf_training_options.py tests/test_wpf_precision.py tests/test_worker_runtime.py
           tests/test_wpf_model_fixtures.py tests/test_vmamba.py
           tests/test_wpf_experiments.py tests/test_wpf_probe.py tests/test_wpf_heatmap_controls.py desktop/tests/test_wpf_acceptance.py tests/test_wpf_windows_model_packs.py
-          tests/test_layer_debug_contracts.py
+          tests/test_layer_debug_contracts.py tests/test_segmentation_normalization.py tests/test_stitched_patch_validation.py
+          tests/test_training_journal.py::test_train_normalization_stitched_validation_and_trace_after_job_cleanup
           tests/test_model_registry.py tests/test_unet_lite.py::test_train_export_and_infer_end_to_end
           tests/test_wpf_box_annotations.py tests/test_wpf_dataset_management.py tests/test_wpf_vlm_settings.py tests/test_wpf_migration_workflows.py
           tests/test_wpf_synthesis.py tests/test_wpf_inference_comparison.py tests/test_wpf_annotation_assist.py

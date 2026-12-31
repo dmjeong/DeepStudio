@@ -13,8 +13,8 @@ public partial class DatasetPage
         if (ReviewTools is null)
             return;
         bool supported = datasetTask == "segment" || IsBoxTask;
-        ReviewTools.Visibility = NeedsReviewFilter.Visibility = ReviewedFilter.Visibility =
-            supported ? Visibility.Visible : Visibility.Collapsed;
+        ReviewTools.Visibility = IsLabeling ? Visibility.Visible : Visibility.Collapsed;
+        NeedsReviewFilter.Visibility = ReviewedFilter.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
         bool editable = ready && (mask is not null || boxEditing is not null);
         ReviewState.Text = IsDirty ? "작업 중" : loadedImage?.Status ?? "이미지를 선택하세요.";
         SaveNextButton.IsEnabled = editable && IsDirty;

@@ -228,7 +228,10 @@ class TransformerSegmenter(nn.Module):
 
     def _outputs(self, image, *, supervise_decoder=False):
         if self.gray:
-            image = (image * .226 + .449 - self.rgb_mean) / self.rgb_std
+            if getattr(self, "normalization_mode", "imagenet") == "train":
+                image = image.expand(-1, 3, -1, -1)
+            else:
+                image = (image * .226 + .449 - self.rgb_mean) / self.rgb_std
         h, w = image.shape[-2:]
         # Align the four feature levels in the pixel decoder, including odd-sized ROIs.
         image = F.pad(image, (0, (-w) % 32, 0, (-h) % 32))
