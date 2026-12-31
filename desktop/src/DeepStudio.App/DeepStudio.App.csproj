@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows</TargetFramework>
-    <Version>4.0.1</Version>
+    <Version>4.1.0</Version>
     <InformationalVersion>$(Version)v</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <UseWPF>true</UseWPF>
@@ -12,6 +12,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" GeneratePathProperty="true" />
+    <!-- WPF-UI and WPF-UI.Abstractions ship the same MIT notice and third-party credits. -->
+    <Content Include="$(PkgWPF-UI)/LICENSE.md;$(PkgWPF-UI)/ThirdPartyNotices.txt"
+             Link="licenses/WPF-UI/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../DeepStudio.EngineClient/DeepStudio.EngineClient.csproj" />
   </ItemGroup>
 </Project>

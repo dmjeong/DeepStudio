@@ -1,6 +1,7 @@
 <UserControl x:Class="DeepStudio.App.GenerationPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <UserControl.Resources>
         <Style x:Key="SamplePanel" TargetType="Border">
             <Setter Property="CornerRadius" Value="5" />
@@ -19,8 +20,8 @@
                 <TextBlock DockPanel.Dock="Top" Text="불량 생성 설정" Style="{StaticResource Heading}"/>
                 <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                     <Button DockPanel.Dock="Right" Content="중지" Click="Cancel" IsEnabled="{Binding CanCancel}" Width="68" Margin="8,0,0,0"/>
-                    <Button x:Name="GeneratePreview" Content="미리 생성" Click="Generate" Style="{StaticResource PrimaryButton}"
-                            IsEnabled="{Binding CanCopyProject}" MinHeight="38" AutomationProperties.AutomationId="GeneratePreview"/>
+                    <ui:Button x:Name="GeneratePreview" Content="미리 생성" Click="Generate" Icon="{ui:SymbolIcon Symbol=Sparkle24}" Appearance="Primary" FontWeight="SemiBold"
+                            IsEnabled="{Binding CanCopyProject}" MinHeight="32" AutomationProperties.AutomationId="GeneratePreview"/>
                 </DockPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,4,0">

@@ -125,7 +125,12 @@ public partial class ReviewPage : UserControl
         }
     }
 
-    internal void Attach(Workspace value) => workspace = value;
+    internal void Attach(Workspace value, bool persistLayout)
+    {
+        workspace = value;
+        _ = new WorkspacePane("inference-model", ModelToggle, ModelPanel, ModelGrip, 242, 400, persistLayout);
+        _ = new WorkspacePane("inference-input", InputToggle, InputPanel, InputGrip, 168, 360, persistLayout);
+    }
 
     internal void Activate()
     {

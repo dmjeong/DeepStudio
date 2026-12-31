@@ -115,7 +115,7 @@ public partial class MainWindow
         LogToggle.IsChecked = !focusMode && restoreLog;
         FocusButton.Content = focusMode ? "메뉴 복원" : "집중 보기";
         Navigation.Visibility = StatusPanel.Visibility = focusMode ? Visibility.Collapsed : Visibility.Visible;
-        NavigationRow.Height = new GridLength(focusMode ? 0 : 46);
-        StatusRow.Height = new GridLength(focusMode ? 0 : 30);
+        NavigationRow.Height = new GridLength(focusMode ? 0 : 40);
+        StatusRow.Height = new GridLength(focusMode ? 0 : 26);
     }
 }

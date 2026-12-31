@@ -93,6 +93,56 @@ public partial class MainWindow
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
+            if (page == SmokePage.Dataset && fileName is null)
+            {
+                var width = Dataset.Viewport.ActualWidth;
+                var source = Dataset.ImageSource.Source;
+                var index = Dataset.Images.SelectedIndex;
+                try
+                {
+                    Dataset.ImagesToggle.IsChecked = false;
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    var single = Dataset.Viewport.ActualWidth;
+                    if (single <= width || Dataset.Images.IsVisible || !Dataset.ToolPanel.IsVisible)
+                        throw new InvalidDataException("Dataset image pane did not release its column.");
+                    Dataset.ToolsToggle.IsChecked = false;
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    if (Dataset.Viewport.ActualWidth <= single || Dataset.ToolPanel.IsVisible || !Dataset.WideTools.IsVisible)
+                        throw new InvalidDataException("Dataset editing actions were lost in focus mode.");
+                    Save("21-dataset-focused.png");
+                }
+                finally { Dataset.ImagesToggle.IsChecked = Dataset.ToolsToggle.IsChecked = true; }
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                if (Math.Abs(width - Dataset.Viewport.ActualWidth) > 1 || source is null ||
+                    source != Dataset.ImageSource.Source || index != Dataset.Images.SelectedIndex)
+                    throw new InvalidDataException("Restoring panes changed the dataset selection or size.");
+                CheckLayout();
+            }
+            if (page == SmokePage.Inference && (fileName is null or "19-loaded-inputs.png"))
+            {
+                var inputs = Review.InputPane.IsVisible;
+                var work = inputs ? (FrameworkElement)Review.InputPane : Review.ResultsPane;
+                var width = work.ActualWidth;
+                var index = Review.InputList.SelectedIndex;
+                var source = Review.InputPreview.Source;
+                try
+                {
+                    Review.ModelToggle.IsChecked = false;
+                    if (inputs) Review.InputToggle.IsChecked = false;
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    if (work.ActualWidth <= width || Review.ModelPanel.IsVisible || Review.InputPanel.IsVisible)
+                        throw new InvalidDataException("Inference did not expand when hiding side panels.");
+                    CheckVisible(Review.RunAll, Review);
+                    CheckVisible(Review.StopInference, Review);
+                    if (inputs) CheckVisible(Review.InputPreview, Review);
+                    else Save("22-inference-focused.png");
+                }
+                finally { Review.ModelToggle.IsChecked = Review.InputToggle.IsChecked = true; }
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                if (inputs && (index != Review.InputList.SelectedIndex || source is null || source != Review.InputPreview.Source))
+                    throw new InvalidDataException("Restoring panels cleared the loaded inference image.");
+                CheckLayout();
+            }
             try
             {
                 // Simulate available client area, excluding the taskbar and window chrome.

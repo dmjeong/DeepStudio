@@ -1,6 +1,7 @@
 <UserControl x:Class="DeepStudio.App.ModelAnalysisPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:local="clr-namespace:DeepStudio.App">
     <UserControl.Resources>
         <Style x:Key="Sheet" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
@@ -58,8 +59,8 @@
                 <Button x:Name="EpochCsv" Click="SaveEpochCsv" Content="전체 CSV 저장" Margin="0,0,6,0" IsEnabled="False"
                         ToolTip="선택과 관계없이 프로젝트의 전체 학습 실행과 모든 에폭을 저장합니다."/>
                 <Button x:Name="Tracking" Click="OpenTracking" Content="MLflow 열기" Margin="0,0,6,0" IsEnabled="False"/>
-                <Button x:Name="SaveReport" Click="ExportComparison" Content="비교 CSV 저장" IsEnabled="False" ToolTip="선택한 실행의 지표 차이, 설정, 에폭 기록만 저장합니다."
-                        Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="SaveComparisonCsv"/>
+                <ui:Button x:Name="SaveReport" Click="ExportComparison" Content="비교 CSV 저장" IsEnabled="False" ToolTip="선택한 실행의 지표 차이, 설정, 에폭 기록만 저장합니다."
+                        Icon="{ui:SymbolIcon Symbol=ArrowDownload24}" Appearance="Primary" FontWeight="SemiBold" AutomationProperties.AutomationId="SaveComparisonCsv"/>
             </StackPanel>
             <TextBlock Text="모델 분석" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0"/>
             <TextBlock x:Name="RunCount" Style="{StaticResource Tiny}" Margin="12,4,6,0"/>

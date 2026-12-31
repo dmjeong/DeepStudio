@@ -59,9 +59,19 @@ public partial class DatasetPage : UserControl
         UpdateControls();
     }
 
-    internal void Attach(Workspace value)
+    private WorkspacePane? imagesPane, toolsPane;
+    private bool wideCanvas;
+
+    internal void Attach(Workspace value, bool persistLayout)
     {
         workspace = value;
+        imagesPane = new("dataset-images", ImagesToggle, ImagePanel, ImagesGrip, 184, 380, persistLayout);
+        toolsPane = new("dataset-tools", ToolsToggle, ToolPanel, ToolsGrip, 248, 390, persistLayout);
+        ImagesToggle.Checked += RestoreCanvasFocus;
+        ImagesToggle.Unchecked += RestoreCanvasFocus;
+        ToolsToggle.Checked += RestoreCanvasFocus;
+        ToolsToggle.Unchecked += RestoreCanvasFocus;
+        SetWideCanvas(false);
         value.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(Workspace.IsBusy) or nameof(Workspace.ProjectPath))
@@ -716,7 +726,7 @@ public partial class DatasetPage : UserControl
         NextImage.IsEnabled = ready && index >= 0 && index + 1 < totalImages;
         ZoomTools.IsEnabled = loadedImage is not null;
         if (!loading && loadedImage is null) SetWideCanvas(false);
-        WideCanvasButton.IsEnabled = loadedImage is not null || ImagePanel.Visibility == Visibility.Collapsed;
+        WideCanvasButton.IsEnabled = loadedImage is not null || wideCanvas;
         UndoButton.IsEnabled = ready && (mask?.CanUndo == true || boxEditing?.CanUndo == true);
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
@@ -847,17 +857,31 @@ public partial class DatasetPage : UserControl
     {
         if (stroking || boxDragging || panButton is not null) return;
         Point center = ViewCenter();
-        SetWideCanvas(ImagePanel.Visibility == Visibility.Visible);
+        if (!wideCanvas && BothPanesHidden)
+            ImagesToggle.IsChecked = ToolsToggle.IsChecked = true;
+        else
+            SetWideCanvas(!wideCanvas);
         if (loadedImage is null) return;
         if (!fitMode) CenterOn(center);
         Canvas.Focus();
     }
 
+    private void RestoreCanvasFocus(object sender, RoutedEventArgs e)
+    {
+        SetWideCanvas(false);
+        if (IsLabeling) FocusLabelCanvas();
+    }
+
+    private bool BothPanesHidden => ImagesToggle.IsChecked != true && ToolsToggle.IsChecked != true;
+
     private void SetWideCanvas(bool wide)
     {
-        ImagePanel.Visibility = ToolPanel.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
-        WideTools.Visibility = wide && IsLabeling ? Visibility.Visible : Visibility.Collapsed;
-        WideCanvasButton.Content = wide ? "패널 표시" : "넓게 보기";
+        wideCanvas = wide;
+        imagesPane?.HideTemporarily(wide);
+        toolsPane?.HideTemporarily(wide);
+        WideTools.Visibility = IsLabeling && ToolPanel.Visibility == Visibility.Collapsed
+            ? Visibility.Visible : Visibility.Collapsed;
+        WideCanvasButton.Content = wide || BothPanesHidden ? "패널 복원" : "넓게 보기";
     }
 
     private Point ViewCenter() =>
