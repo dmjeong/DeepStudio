@@ -8,6 +8,9 @@ public partial class DatasetPage
     private readonly List<MaskPoint> polygonPoints = [];
     private byte polygonClass;
 
+    private MaskPoint MaskPolygonPoint(Point point) =>
+        new(Math.Clamp(point.X, 0, imageWidth), Math.Clamp(point.Y, 0, imageHeight));
+
     private void AddPolygonPoint(Point point, int clicks)
     {
         if (mask is null || Classes.SelectedItem is not Label label)
@@ -41,8 +44,8 @@ public partial class DatasetPage
         var points = polygonPoints.Select(point => new BoxPoint(point.X / imageWidth, point.Y / imageHeight));
         if (cursor is Point tip)
         {
-            var snapped = MaskPolygonPoint(tip);
-            points = points.Append(new(snapped.X / imageWidth, snapped.Y / imageHeight));
+            var vertex = MaskPolygonPoint(tip);
+            points = points.Append(new(vertex.X / imageWidth, vertex.Y / imageHeight));
         }
         ImmutableArray<BoxPoint> guides = [.. points];
         BoxOverlay.Show([], -1, null, -1, guides, boxColors);

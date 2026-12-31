@@ -380,42 +380,6 @@ internal sealed class MaskEditing
         return CommitAreaEdit();
     }
 
-    internal MaskPoint SnapToBoundary(MaskPoint point, double radius)
-    {
-        int top = Math.Max(0, (int)Math.Floor(point.Y - radius));
-        int bottom = Math.Min(Height - 1, (int)Math.Floor(point.Y + radius));
-        int left = Math.Max(0, (int)Math.Floor(point.X - radius));
-        int right = Math.Min(Width - 1, (int)Math.Floor(point.X + radius));
-        double best = radius * radius;
-        var nearest = point;
-        for (int y = top; y <= bottom; y++)
-        for (int x = left; x <= right; x++)
-        {
-            int index = y * Width + x;
-            byte id = pixels[index];
-            if (id is 0 or Ignore)
-                continue;
-            double onRow = Math.Clamp(point.Y, y, y + 1.0);
-            double onColumn = Math.Clamp(point.X, x, x + 1.0);
-            if (x == 0 || pixels[index - 1] != id) Consider(x, onRow);
-            if (x == Width - 1 || pixels[index + 1] != id) Consider(x + 1.0, onRow);
-            if (y == 0 || pixels[index - Width] != id) Consider(onColumn, y);
-            if (y == Height - 1 || pixels[index + Width] != id) Consider(onColumn, y + 1.0);
-        }
-        return nearest;
-
-        void Consider(double x, double y)
-        {
-            double dx = x - point.X, dy = y - point.Y;
-            double distance = dx * dx + dy * dy;
-            if (distance < best)
-            {
-                best = distance;
-                nearest = new(x, y);
-            }
-        }
-    }
-
     internal int ApplyGrid(MaskGridSeed seed, MaskGridFootprint footprint, byte classId, bool replaceSeed,
         IEnumerable<MaskGridPlacement> candidates)
     {

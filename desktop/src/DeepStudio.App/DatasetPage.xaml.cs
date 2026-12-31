@@ -187,6 +187,10 @@ public partial class DatasetPage : UserControl
         if (edited.Pixels.Span[where] != 0)
             throw new InvalidDataException("지우개 다시 적용 결과가 다릅니다.");
         PolygonTool.IsChecked = true;
+        AddPolygonPoint(new(column + 1.25, row + .5), 1);
+        if (polygonPoints.Count != 1 || polygonPoints[0] != new MaskPoint(column + 1.25, row + .5))
+            throw new InvalidDataException("기존 라벨 옆에서 다각형 꼭짓점이 입력 위치와 다릅니다.");
+        ClearPolygon();
         foreach (var point in new Point[] { new(12, 1), new(19, 1), new(17, 5), new(12, 5) })
             AddPolygonPoint(point, 1);
         if (!FinishPolygonButton.IsEnabled || SaveButton.IsEnabled)

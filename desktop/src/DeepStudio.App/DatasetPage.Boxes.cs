@@ -159,7 +159,6 @@ public partial class DatasetPage
         }
         else if (Classes.SelectedItem is Label label)
         {
-            point = SnapBoxPoint(point, -1);
             if (datasetTask == "obb")
                 AddOrientedPoint(point, label.Id);
             else
@@ -246,7 +245,7 @@ public partial class DatasetPage
     {
         if (boxEditing is null || !IsDrawingBox)
             return;
-        var point = SnapBoxPoint(Position(e), dragIndex);
+        var point = Position(e);
         if (boxDragging)
         {
             boxDraft = dragIndex >= 0 && resizeAnchor is null

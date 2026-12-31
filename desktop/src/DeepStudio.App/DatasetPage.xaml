@@ -528,8 +528,6 @@
                             </UniformGrid>
                         </StackPanel>
                         <Border Height="1" Background="{StaticResource Divider}" Margin="0,12,0,1"/>
-                        <CheckBox x:Name="SnapGuides" Content="기존 라벨 경계에 스냅" ToolTip="라벨을 그릴 때 가까운 기존 경계에 맞춥니다." Margin="0,10,0,0"
-                                  AutomationProperties.AutomationId="AnnotationSnap" />
                         <Expander x:Name="DisplayOptions" Header="화면 표시" Margin="0,8,0,0">
                             <StackPanel>
                                 <TextBlock x:Name="OpacityLabel" Text="정답 불투명도" Style="{StaticResource FieldLabel}" />

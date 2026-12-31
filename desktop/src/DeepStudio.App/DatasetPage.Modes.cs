@@ -82,7 +82,7 @@ public partial class DatasetPage
         var edit = IsLabeling ? Visibility.Visible : Visibility.Collapsed;
         LabelTab.Visibility = EditHistory.Visibility = ShowOverlay.Visibility =
             OpacityLabel.Visibility = OverlayOpacity.Visibility = spatial;
-        LabelDraft.Visibility = SnapGuides.Visibility = ShortcutSettingsButton.Visibility =
+        LabelDraft.Visibility = ShortcutSettingsButton.Visibility =
             UndoButton.Visibility = RedoButton.Visibility = ReviewTools.Visibility = edit;
         DatasetExplorer.Visibility = IsLabeling ? Visibility.Collapsed : Visibility.Visible;
         LabelWorkspace.Visibility = PaneCommands.Visibility = edit;

@@ -204,9 +204,6 @@ static void CheckComponentEditing()
     Require(!editor.ReclassifyComponent(locked, 0) && editor.Pixels.Span[3] == 1, "locked components cannot be removed");
     Require(editor.Undo() && editor.Pixels.Span.SequenceEqual(original) && !editor.CanUndo,
         "selection edit preserves the entire one-step undo history");
-    Require(editor.SnapToBoundary(new(2.2, .5), .4) == new MaskPoint(2, .5) &&
-        editor.SnapToBoundary(new(2.7, 1.35), .2) == new MaskPoint(2.7, 1.35),
-        "guide lock snaps to the nearest original-pixel foreground edge within its radius");
 }
 
 static void CheckImageLabelList()
