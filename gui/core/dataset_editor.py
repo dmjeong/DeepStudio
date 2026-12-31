@@ -2,6 +2,7 @@
 
 import copy
 import io
+import json
 import os
 import shutil
 import uuid
@@ -16,11 +17,48 @@ from core.class_management import (
     LOSSLESS_MASK_EXTENSIONS,
     SPLITS,
     _plain_path,
+    _remap_drawings,
     _walk_files,
     validate_class_name,
 )
 from core.project import ProjectManager
 from PIL import Image
+
+
+def _reclass_mask(path, mask, old, new, count):
+    """Preserve object IDs, locks and drawing history or abort the batch transaction."""
+    from core.mask_annotations import METADATA_KEY, MaskDocument
+
+    pixels = np.array(mask)
+    if pixels.ndim != 2 or pixels.dtype.kind not in "ui":
+        raise ValueError("정수 클래스 마스크 필요")
+    if not np.any(pixels == old):
+        return None
+    pixels[pixels == old] = new
+    if METADATA_KEY in mask.info:
+        doc = MaskDocument.from_image(mask, mask.width, mask.height, count)
+        if not doc.shapes and not doc.objects:
+            # An ordinary saved raster has empty metadata. Never silently flatten
+            # a drawing whose metadata and externally edited pixels disagree.
+            info = json.loads(mask.info[METADATA_KEY])
+            if not isinstance(info, dict) or info.get("shapes") != [] or info.get("objects"):
+                raise ValueError(f"그리기 기록과 픽셀이 일치하지 않습니다. {path.name}")
+            return MaskDocument(mask.width, mask.height, count, base=pixels).encode()
+        if any(item["class_id"] == old and item.get("locked") for item in doc.annotation_objects()):
+            raise ValueError(f"잠긴 영역이 있습니다. 라벨링에서 잠금을 먼저 해제하세요. {path.name}")
+        if old in doc.base_classes and new in doc.base_classes and (
+            f"base:{old}" in doc.objects or f"base:{new}" in doc.objects
+        ):
+            raise ValueError(f"원본 영역의 객체 설정이 합쳐집니다. 라벨링에서 개별 변경하세요. {path.name}")
+        lut = list(range(256))
+        lut[old] = new
+        data = _remap_drawings(path, lut, count, count, pixels)
+        if data is None:
+            raise ValueError(f"그리기 기록을 보존할 수 없습니다. 라벨링에서 개별 변경하세요. {path.name}")
+        return data
+    stream = io.BytesIO()
+    Image.fromarray(pixels).save(stream, format=mask.format)
+    return stream.getvalue()
 
 
 def folder_classes(project):
@@ -591,16 +629,9 @@ def edit_dataset(
                         reclass_changed = True
                     else:
                         with Image.open(label) as mask:
-                            pixels = np.array(mask)
-                            if pixels.ndim != 2 or pixels.dtype.kind not in "ui":
-                                raise ValueError("정수 클래스 마스크 필요")
-                            if not np.any(pixels == old):
-                                continue
-                            pixels[pixels == old] = new
-                            out = Image.fromarray(pixels)
-                            stream = io.BytesIO()
-                            out.save(stream, format=mask.format)
-                            tx.write(label, stream.getvalue())
+                            data = _reclass_mask(label, mask, old, new, len(names))
+                        if data is not None:
+                            tx.write(label, data)
                             reclass_changed = True
             elif action == "mask_annotations":
                 base = (

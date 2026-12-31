@@ -84,7 +84,7 @@ public partial class DatasetPage
     {
         if (loadedImage is not { } previous)
             return false;
-        var updated = previous with { Annotated = true, Reviewed = IsReviewed(response) };
+        var updated = previous with { Annotated = true, Reviewed = IsReviewed(response), Regions = CurrentRegions(), Problem = false };
         loadedImage = updated;
         int index = FindImage(previous.Path);
         bool matches = annotationFilter switch

@@ -24,8 +24,7 @@ public partial class DatasetPage
         DatasetManagement.IsEnabled = !string.IsNullOrWhiteSpace(loadedProject);
         ClassManagement.Visibility = datasetTask is "classify" or "detect" or "segment" or "obb"
             ? Visibility.Visible : Visibility.Collapsed;
-        RenameImageButton.IsEnabled = !loading && !WorkspaceBusy() && loadedImage is not null;
-        RelinkMaskButton.IsEnabled = ready && loadedImage is not null;
+        RenameImageButton.IsEnabled = RelinkMaskButton.IsEnabled = ready && SingleFile is not null;
         AddClassButton.IsEnabled = ready;
         RenameClassButton.IsEnabled = ready && Classes.Items.Count > 0;
         DeleteClassButton.IsEnabled = ready && Classes.Items.Count > 0;
@@ -33,7 +32,7 @@ public partial class DatasetPage
 
     private async void RenameImage(object sender, RoutedEventArgs e)
     {
-        if (!RenameImageButton.IsEnabled || loadedImage is not { } image || !CanLeaveImage())
+        if (!RenameImageButton.IsEnabled || SingleFile is not { } image || !CanLeaveImage())
             return;
         string name = ImageName.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
@@ -52,7 +51,7 @@ public partial class DatasetPage
 
     private async Task RelinkMaskAsync()
     {
-        if (!RelinkMaskButton.IsEnabled || loadedImage is not { } image ||
+        if (!RelinkMaskButton.IsEnabled || SingleFile is not { } image ||
             OrphanMasks.SelectedItem is not OrphanMask orphan || !CanLeaveImage())
             return;
         await ApplyManagementAsync("dataset_relink_mask",
@@ -78,7 +77,7 @@ public partial class DatasetPage
 
     private async void RenameClass(object sender, RoutedEventArgs e)
     {
-        if (!RenameClassButton.IsEnabled || Classes.SelectedItem is not Label label || !CanLeaveImage())
+        if (!RenameClassButton.IsEnabled || ExplorerClass.SelectedItem is not Label label || !CanLeaveImage())
             return;
         string name = NewClassName.Text.Trim();
         if (name.Length == 0)
@@ -92,7 +91,7 @@ public partial class DatasetPage
 
     private async void DeleteClass(object sender, RoutedEventArgs e)
     {
-        if (workspace is null || !DeleteClassButton.IsEnabled || Classes.SelectedItem is not Label label || !CanLeaveImage())
+        if (workspace is null || !DeleteClassButton.IsEnabled || ExplorerClass.SelectedItem is not Label label || !CanLeaveImage())
             return;
         SetLoading(true);
         try
@@ -140,13 +139,14 @@ public partial class DatasetPage
     {
         await ActivateAsync();
         await ReadImagesAsync(false); // The smoke fixture was added after project creation.
-        if (ImageSource.Source is null || mask is not null || !RelinkMaskButton.IsEnabled ||
+        if (ImageSource.Source is not null || mask is not null || !RelinkMaskButton.IsEnabled ||
             !IsManaging || OrphanMasks.Items.Count != 1 || ReviewButton.IsEnabled)
             throw new System.IO.InvalidDataException($"이름을 바꾼 원본의 정답 연결을 시작할 수 없습니다. {Note.Text}");
         await RelinkMaskAsync();
+        LabelTab.IsChecked = true;
+        await openingLabel;
         if (mask is null || !mask.Pixels.Span.Contains((byte)1) || OrphanMasks.Items.Count != 0)
             throw new System.IO.InvalidDataException($"연결한 마스크가 열리지 않습니다. {Note.Text}");
-        LabelTab.IsChecked = true;
         annotationFilter = "needs_review";
         AnnotationFilter.SelectedValue = annotationFilter;
         await ReadImagesAsync(false);

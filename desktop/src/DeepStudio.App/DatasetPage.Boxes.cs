@@ -91,48 +91,6 @@ public partial class DatasetPage
         BoxList.IsEnabled = ready;
     }
 
-    private void SetImageClassLabel(DatasetImage image)
-    {
-        if (!IsImageClassTask)
-            return;
-        CurrentImageClass.Text = $"현재 클래스: {image.ClassName ?? "미지정"}";
-        if (Classes.Items.OfType<Label>().FirstOrDefault(label => label.Name == image.ClassName) is { } selected)
-            Classes.SelectedItem = selected;
-    }
-
-    private async void ChangeImageClass(object sender, RoutedEventArgs e)
-    {
-        if (workspace is null || loadedImage is null || !ChangeImageClassButton.IsEnabled || Classes.SelectedItem is not Label label)
-            return;
-        if (label.Name == loadedImage.ClassName)
-        {
-            Note.Text = "이미 선택한 클래스에 속합니다.";
-            return;
-        }
-        await ApplyDatasetEditAsync(new
-        {
-            action = "reclass", split = loadedSplit, target_split = loadedSplit, class_name = label.Name,
-            paths = new[] { loadedImage.Path },
-        }, $"'{label.Name}' 클래스로 이동했습니다.");
-    }
-
-    private async void MoveImage(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { IsEnabled: true, Tag: string target } || loadedImage is null || IsDirty)
-            return;
-        if (target == loadedSplit)
-        {
-            Note.Text = "현재와 다른 분할을 선택하세요.";
-            return;
-        }
-        if (!CanLeaveImage())
-            return;
-        await ApplyDatasetEditAsync(new
-        {
-            action = "move", split = loadedSplit, target_split = target, paths = new[] { loadedImage.Path },
-        }, "원본과 정답을 대상 분할로 이동했습니다.");
-    }
-
     private async Task ApplyDatasetEditAsync(object edit, string? message = null)
     {
         if (workspace is null || loading || WorkspaceBusy())

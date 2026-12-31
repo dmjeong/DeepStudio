@@ -14,7 +14,20 @@ public partial class DatasetPage : UserControl
 {
     private sealed record DatasetImage(string Path, string Name, bool Annotated, string? ClassName, bool Reviewed)
     {
-        public string Status => Reviewed ? "검수 완료" : Annotated ? "정답 있음" : "정답 없음";
+        public string Status => Problem ? "연결 확인" : Reviewed ? "검수 완료" : Annotated ? "정답 있음" : "정답 없음";
+        public bool Problem { get; init; }
+        public string SplitName { get; init; } = "";
+        public string Regions { get; init; } = "";
+        public string ClassDisplay => ClassName ?? (Regions.Length > 0 ? Regions : "—");
+        public string Extension => System.IO.Path.GetExtension(Path).TrimStart('.').ToUpperInvariant();
+        public DateTime? Created { get; init; }
+        public DateTime? Modified { get; init; }
+        public long? Size { get; init; }
+        public string SizeText => Size switch
+        {
+            null => "—", >= 1048576 => $"{Size / 1048576d:N2} MB",
+            >= 1024 => $"{Size / 1024d:N1} KB", _ => $"{Size:N0} B"
+        };
         public string Caption => string.IsNullOrWhiteSpace(ClassName) ? Status : ClassName;
     }
 
@@ -43,6 +56,8 @@ public partial class DatasetPage : UserControl
     {
         InitializeComponent();
         Images.ItemsSource = source;
+        // Sorting the explorer must not change the order of Next/Previous in the editor.
+        Files.ItemsSource = new System.Windows.Data.ListCollectionView(source);
         InitializeBrushPreview();
         Viewport.SizeChanged += (_, _) => RefitIfNeeded();
         Viewport.IsVisibleChanged += (_, _) => RefitIfNeeded();
@@ -88,7 +103,7 @@ public partial class DatasetPage : UserControl
         loadedSplit = "";
         Split.SelectedIndex = 0;
         NewClassName.Clear();
-        Classes.ItemsSource = null;
+        Classes.ItemsSource = ExplorerClass.ItemsSource = FromClass.ItemsSource = null;
         OrphanPanel.Visibility = Visibility.Collapsed;
         ManageTab.IsChecked = true;
         imageSearch = ImageSearch.Text = "";
@@ -272,7 +287,7 @@ public partial class DatasetPage : UserControl
     {
         if (workspace is null || loading || WorkspaceBusy() || Split.SelectedValue is not string split)
             return;
-        var label = Classes.SelectedItem as Label;
+        var label = ExplorerClass.SelectedItem as Label;
         if (IsImageClassTask && label is null)
         {
             Note.Text = "이미지를 가져올 클래스를 선택하세요.";
@@ -389,25 +404,29 @@ public partial class DatasetPage : UserControl
                     return new Label(id, Text(row, "name"), new SolidColorBrush(color));
                 }).ToArray();
                 Classes.SelectedIndex = 0;
+                ExplorerClass.ItemsSource = FromClass.ItemsSource = Classes.ItemsSource;
+                FromClass.SelectedIndex = 0;
+                ExplorerClass.SelectedIndex = SupportsLabels && Classes.Items.Count > 1 ? 1 : 0;
                 loadedProject = project;
                 loadedSplit = split;
             }
             foreach (var row in list.GetProperty("images").EnumerateArray())
-                source.Add(new(Text(row, "path"), Text(row, "name"), row.GetProperty("annotated").GetBoolean(),
-                    row.GetProperty("class_name").GetString(), IsReviewed(row)));
+                source.Add(ExplorerRow(row, split));
             totalImages = list.GetProperty("total").GetInt32();
             More.Visibility = source.Count < totalImages ? Visibility.Visible : Visibility.Collapsed;
             if (!append)
             {
                 open = source.FirstOrDefault();
                 Images.SelectedItem = open;
+                Files.SelectedItem = open;
+                if (open is not null) Files.ScrollIntoView(open);
                 Note.Text = open is null ? "선택한 조건에 맞는 이미지가 없습니다." : "";
             }
             else Note.Text = $"전체 {totalImages:N0}장 중 {source.Count:N0}장을 불러왔습니다.";
         }
         catch (Exception error) { if (session == projectRevision) Note.Text = error.Message; }
         finally { if (session == projectRevision) SetLoading(false); }
-        if (session == projectRevision && open is not null)
+        if (session == projectRevision && open is not null && IsLabeling)
             await ReadAnnotationAsync(open);
     }
 
@@ -446,7 +465,6 @@ public partial class DatasetPage : UserControl
             Canvas.Height = imageHeight;
             SetAnnotationPhoto(photo);
             ImageName.Text = Path.GetFileNameWithoutExtension(image.Path);
-            SetImageClassLabel(image);
             FitToViewport();
             if (datasetTask == "segment" || IsBoxTask)
             {
@@ -690,7 +708,6 @@ public partial class DatasetPage : UserControl
         ClearAnnotations();
         loadedImage = null;
         ImageName.Clear();
-        CurrentImageClass.Text = "";
         imageWidth = imageHeight = 0;
         Canvas.Width = Canvas.Height = 0;
         Viewport.ScrollToHome();
@@ -731,17 +748,10 @@ public partial class DatasetPage : UserControl
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
         ImportFolderButton.IsEnabled = ImportButton.IsEnabled = ready && !string.IsNullOrWhiteSpace(loadedProject);
-        BatchImagesButton.IsEnabled = ready && source.Count > 0 && !IsDirty && workspace?.ProjectPath == loadedProject;
-        bool movable = ready && loadedImage is not null && !IsDirty;
-        MoveTrain.IsEnabled = movable && loadedSplit != "train" && (datasetTask != "anomaly" || loadedImage?.ClassName == "good");
-        MoveValidation.IsEnabled = movable && loadedSplit != "val" && datasetTask != "anomaly";
-        MoveTest.IsEnabled = movable && loadedSplit != "test";
+        UpdateExplorer(ready);
         ModeHint.Text = DatasetHint();
         ManageTab.IsEnabled = !stroking && !boxDragging;
-        ChangeImageClassButton.IsEnabled = ready && loadedImage is not null && (datasetTask == "classify" ||
-            datasetTask == "anomaly" && loadedSplit == "test");
         UpdateBoxControls(ready);
-        UpdateDatasetManagementControls(ready);
         FinishPolygonButton.IsEnabled = !loading && !WorkspaceBusy() && polygonPoints.Count >= 3;
         DraftActions.IsEnabled = ready && !IsDirty;
         QueueDraft(ready);

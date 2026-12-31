@@ -1,18 +1,49 @@
 """Read and update annotations using the shared dataset transaction and mask format."""
 
 import base64
+import os
 from pathlib import Path
 import uuid
 
 import numpy as np
+from PIL import Image
 
 from core.annotation_journal import guarded_dataset
 from core.class_management import IMAGE_EXTENSIONS, _walk_files
-from core.dataset_editor import annotation_revision, edit_dataset, folder_classes, sidecars, split_root
+from core.dataset_editor import annotation_revision, edit_dataset, folder_classes, read_annotations, sidecars, split_root
 from core.dataset_links import orphan_masks
 from core.dataset_regions import class_rgb
 from core.mask_annotations import load_mask_document
 from .annotation_review import is_reviewed, mark_reviewed
+
+
+def _file_details(row, project, names, split):
+    # Only stat files on the requested page. No original image decoding in the browser.
+    path = Path(row["path"])
+    try:
+        info = path.stat()
+        # The bundled Windows Python 3.11 exposes creation time as st_ctime.
+        # On Unix st_ctime is metadata change time and must not stand in for it.
+        created = getattr(info, "st_birthtime", info.st_ctime if os.name == "nt" else None)
+        row.update(size=info.st_size, modified_ms=info.st_mtime_ns // 1_000_000,
+                   created_ms=int(created * 1000) if created is not None else None)
+        if row["class_name"] is not None or not row["annotated"]:
+            return
+        ids = set()
+        for kind, label in sidecars(project, path, split):
+            if kind == "labels":
+                ids.update(item["class_id"] for item in read_annotations(label, project.task, len(names)))
+            else:
+                with Image.open(label) as mask:
+                    colors = mask.getcolors(maxcolors=256)
+                    if colors is None or any(not isinstance(i, int) for _, i in colors):
+                        raise ValueError("정수 클래스 마스크 필요")
+                    ids.update(i for _, i in colors if i not in (0, 255))
+        if project.task == "segment":
+            ids.difference_update((0, 255))
+        row["region_classes"] = [names[i] for i in sorted(ids)]
+    except (OSError, IndexError, ValueError, Image.DecompressionBombError):
+        row["error"] = "원본 또는 정답 파일을 확인하세요."
 
 
 @guarded_dataset
@@ -53,6 +84,8 @@ def list_images(project, split, offset, limit, *, search="", annotation="all"):
         }[annotation]]
         total = len(matches)
         images = matches[offset:offset + limit]
+    for row in images:
+        _file_details(row, project, names, split)
     classes = [{"id": class_id, "name": name, "rgb": class_rgb(class_id)}
                for class_id, name in enumerate(names)
                if class_id != 0 or project.task != "segment"]

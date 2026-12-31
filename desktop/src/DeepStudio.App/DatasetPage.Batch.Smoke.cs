@@ -8,11 +8,20 @@ public partial class DatasetPage
     // Called by VerifyEditorAsync with the synthetic segmentation fixture.
     private void VerifyImageBatch()
     {
-        if (!BatchImagesButton.IsEnabled || !ImportFolderButton.IsEnabled || loadedImage is null)
+        if (!DeleteFiles.IsEnabled || !ImportFolderButton.IsEnabled || SingleFile is not { } file ||
+            file.Created is null || file.Size is not > 0 || ImageSource.Source is not null)
             throw new InvalidDataException("편집 전 폴더 추가나 일괄 편집을 시작할 수 없습니다.");
-        var files = FolderImagePaths(Path.GetDirectoryName(loadedImage.Path)!);
-        if (!files.Contains(loadedImage.Path, StringComparer.OrdinalIgnoreCase) ||
-            files.Any(path => Path.GetDirectoryName(path) != Path.GetDirectoryName(loadedImage.Path)))
+        Files.SelectAll();
+        if (source.Count != 2 || Files.SelectedItems.Count != source.Count || SingleFile is not null ||
+            !MoveTest.IsEnabled || !MoveValidation.IsEnabled || RenameImageButton.IsEnabled || ImageSource.Source is not null)
+            throw new InvalidDataException("탐색기 여러 파일 선택 시 이동·이름 변경 상태가 잘못됐습니다.");
+        Files.UnselectAll();
+        if (MoveTest.IsEnabled || DeleteFiles.IsEnabled)
+            throw new InvalidDataException("선택을 해제했는데 이전 선택에 작업할 수 있습니다.");
+        Files.SelectedItem = file;
+        var files = FolderImagePaths(Path.GetDirectoryName(file.Path)!);
+        if (!files.Contains(file.Path, StringComparer.OrdinalIgnoreCase) ||
+            files.Any(path => Path.GetDirectoryName(path) != Path.GetDirectoryName(file.Path)))
             throw new InvalidDataException("폴더 가져오기가 현재 폴더의 이미지와 다릅니다.");
 
         DatasetImage first = new("good/a.png", "a.png", true, "good", false);
@@ -29,7 +38,7 @@ public partial class DatasetPage
         var paths = classes.GetProperty("paths");
         if (paths.GetArrayLength() != 1 || paths[0].GetString() != second.Path || Text(classes, "class_name") != "good")
             throw new InvalidDataException("이미 대상 클래스인 이미지가 재분류 요청에 포함됐습니다.");
-        foreach (string task in new[] { "detect", "obb" })
+        foreach (string task in new[] { "detect", "obb", "segment" })
         {
             var boxes = JsonSerializer.SerializeToElement(PrepareBatch(task, "train", both, "reclass",
                 fromClass: "scratch", toClass: "crack").Edit);
@@ -42,7 +51,7 @@ public partial class DatasetPage
         Reject(() => PrepareBatch("segment", "val", both, "move", "val"));
         Reject(() => PrepareBatch("anomaly", "test", both, "move", "train"));
         Reject(() => PrepareBatch("anomaly", "train", both, "reclass", toClass: "defect"));
-        Reject(() => PrepareBatch("segment", "train", both, "reclass", fromClass: "scratch", toClass: "crack"));
+        Reject(() => PrepareBatch("segment", "train", both, "reclass", fromClass: "", toClass: "crack"));
         Reject(() => PrepareBatch("detect", "train", both, "reclass", fromClass: "scratch", toClass: "scratch"));
 
         static void Reject(Func<BatchChange> build)

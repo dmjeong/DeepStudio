@@ -112,7 +112,7 @@
                              Content="라벨링" Checked="DatasetModeChanged"
                              AutomationProperties.AutomationId="DatasetLabelMode"
                              ToolTip="선택한 이미지에서 라벨을 그리고 정답을 검수합니다."/>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <StackPanel x:Name="PaneCommands" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                     <ToggleButton x:Name="ImagesToggle" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.PanelLeft24}"
                                   Content="이미지" ToolTip="왼쪽 이미지 목록 표시 또는 숨김"/>
                     <ToggleButton x:Name="ToolsToggle" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.PanelRight24}"
@@ -123,6 +123,7 @@
             </DockPanel>
         </Border>
     <Grid>
+    <Grid x:Name="LabelWorkspace" Visibility="Collapsed">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="196"/>
             <ColumnDefinition Width="8"/>
@@ -186,18 +187,6 @@
                 </StackPanel>
                 <Border DockPanel.Dock="Bottom" Padding="12" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}">
                     <StackPanel>
-                        <StackPanel x:Name="FileActions">
-                        <ui:Button ToolTip="현재 분할에 한 장 또는 여러 장의 이미지를 복사합니다." x:Name="ImportButton" Appearance="Primary" Icon="{ui:SymbolIcon Symbol=ImageAdd24}" Content="이미지 가져오기" Click="ImportImages" IsEnabled="False"
-                                AutomationProperties.AutomationId="ImportDatasetImages" />
-                        <UniformGrid Columns="2" Margin="0,6,0,0">
-                            <Button x:Name="ImportFolderButton" Content="폴더 추가" Click="ImportImages" Padding="2,5" Margin="0,0,3,0"
-                                    IsEnabled="False" ToolTip="선택 폴더 바로 아래의 이미지와 대응하는 정답 가져오기"
-                                    AutomationProperties.AutomationId="ImportDatasetFolder" />
-                            <Button x:Name="BatchImagesButton" Content="일괄 편집" Click="EditImageBatch" Padding="2,5" Margin="3,0,0,0"
-                                    IsEnabled="False" ToolTip="이미지를 여러 장 선택해 이동, 클래스 변경 또는 삭제"
-                                    AutomationProperties.AutomationId="EditDatasetBatch" />
-                        </UniformGrid>
-                        </StackPanel>
                         <Button x:Name="More" Content="다음 이미지 불러오기" ToolTip="현재 분할과 필터를 유지하고 다음 목록을 불러옵니다." Click="MoreImages" Margin="0,6,0,0" Visibility="Collapsed" />
                     </StackPanel>
                 </Border>
@@ -505,39 +494,9 @@
                                         Tag="anchored" AutomationProperties.AutomationId="OpenBoxGridAnchors" />
                             </UniformGrid>
                         </StackPanel>
-                        <StackPanel x:Name="ImageClassTools" Visibility="Collapsed">
-                            <TextBlock x:Name="CurrentImageClass" TextWrapping="Wrap" Margin="0,8,0,4" />
-                            <Button x:Name="ChangeImageClassButton" Content="이미지 클래스 변경" ToolTip="현재 이미지를 선택한 클래스 폴더로 옮깁니다." Click="ChangeImageClass" />
-                        </StackPanel>
                         <Border Height="1" Background="{StaticResource Divider}" Margin="0,12,0,1"/>
                         <CheckBox x:Name="SnapGuides" Content="기존 라벨 경계에 스냅" ToolTip="라벨을 그릴 때 가까운 기존 경계에 맞춥니다." Margin="0,10,0,0"
                                   AutomationProperties.AutomationId="AnnotationSnap" />
-                        <StackPanel x:Name="DatasetManagement">
-                                <TextBlock Text="선택한 이미지를 이동할 곳" Style="{StaticResource FieldLabel}" />
-                                <UniformGrid Rows="1" Margin="-2,0">
-                                    <Button x:Name="MoveTrain" Tag="train" Content="Train" Click="MoveImage" Margin="2,0" Padding="3,4"
-                                            ToolTip="원본과 정답을 학습용 Train으로 이동합니다."/>
-                                    <Button x:Name="MoveValidation" Tag="val" Content="Validation" Click="MoveImage" Margin="2,0" Padding="2,4"
-                                            ToolTip="원본과 정답을 검증용 Validation으로 이동합니다."/>
-                                    <Button x:Name="MoveTest" Tag="test" Content="Test" Click="MoveImage" Margin="2,0" Padding="3,4"
-                                            ToolTip="원본과 정답을 시험용 Test로 이동합니다."/>
-                                </UniformGrid>
-                                <TextBlock Text="원본 이름 (확장자 제외)" Style="{StaticResource FieldLabel}" />
-                                <TextBox x:Name="ImageName" AutomationProperties.Name="새 이미지 파일명" />
-                                <Button ToolTip="선택한 이미지의 파일명과 연결된 정답 파일명을 함께 바꿉니다." x:Name="RenameImageButton" Content="원본과 정답 이름 변경" Click="RenameImage" Margin="0,6,0,0" />
-                                <StackPanel x:Name="OrphanPanel" Visibility="Collapsed">
-                                    <TextBlock Text="연결되지 않은 마스크" Style="{StaticResource FieldLabel}" />
-                                    <ComboBox x:Name="OrphanMasks" DisplayMemberPath="Name" AutomationProperties.Name="연결할 마스크" />
-                                    <Button x:Name="RelinkMaskButton" Content="선택 영상에 연결" ToolTip="이름이 달라진 마스크를 현재 원본 이미지와 연결합니다." Click="RelinkMask" Margin="0,6,0,0" />
-                                </StackPanel>
-                                <StackPanel x:Name="ClassManagement">
-                                    <TextBlock Text="클래스 관리" Style="{StaticResource FieldLabel}" />
-                                    <TextBox x:Name="NewClassName" AutomationProperties.Name="새 클래스 이름" />
-                                    <Button x:Name="AddClassButton" Content="클래스 추가" ToolTip="위에 입력한 이름으로 클래스를 등록합니다." Click="AddClass" Margin="0,6,0,0" />
-                                    <Button x:Name="RenameClassButton" Content="선택 클래스 이름 변경" ToolTip="현재 선택한 클래스 이름을 입력한 이름으로 바꿉니다." Click="RenameClass" Margin="0,6,0,0" />
-                                    <Button x:Name="DeleteClassButton" Content="선택 클래스 삭제" ToolTip="삭제 전에 영향을 받는 원본과 정답의 수를 확인합니다." Click="DeleteClass" Margin="0,6,0,0" />
-                                </StackPanel>
-                        </StackPanel>
                         <Expander x:Name="DisplayOptions" Header="화면 표시" Margin="0,8,0,0">
                             <StackPanel>
                                 <TextBlock x:Name="OpacityLabel" Text="정답 불투명도" Style="{StaticResource FieldLabel}" />
@@ -556,6 +515,154 @@
                 </ScrollViewer>
             </DockPanel>
         </Border>
+    </Grid>
+    <DockPanel x:Name="DatasetExplorer">
+        <Border DockPanel.Dock="Top" Style="{StaticResource Panel}" Padding="8,6" Margin="0,0,0,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="ImportFolderButton" Content="폴더 추가" Click="ImportImages" Margin="6,0" IsEnabled="False"
+                            ToolTip="선택 폴더 바로 아래의 이미지와 대응하는 정답 가져오기" AutomationProperties.AutomationId="ImportDatasetFolder"/>
+                    <ui:Button x:Name="ImportButton" Content="이미지 가져오기" Icon="{ui:SymbolIcon Symbol=ImageAdd24}" Appearance="Primary"
+                               Click="ImportImages" IsEnabled="False" AutomationProperties.AutomationId="ImportDatasetImages"/>
+                </StackPanel>
+                <StackPanel x:Name="SplitBar" Orientation="Horizontal">
+                    <ToggleButton x:Name="BrowseTrain" Content="Train" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.Folder24}" Click="BrowseSplit"/>
+                    <ToggleButton x:Name="BrowseVal" Content="Val" Margin="4,0" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.Folder24}" Click="BrowseSplit"/>
+                    <ToggleButton x:Name="BrowseTest" Content="Test" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.Folder24}" Click="BrowseSplit"/>
+                </StackPanel>
+                <Border Width="1" Background="{StaticResource Divider}" Margin="10,3"/>
+                <ComboBox x:Name="BrowserFilter" Width="115" SelectedValuePath="Tag" SelectedValue="{Binding SelectedValue,ElementName=AnnotationFilter,Mode=TwoWay}"
+                          IsEnabled="{Binding IsEnabled, ElementName=AnnotationFilter}" AutomationProperties.Name="정답 상태">
+                    <ComboBoxItem Content="모든 이미지" Tag="all"/>
+                    <ComboBoxItem Content="정답 있음" Tag="labeled"/>
+                    <ComboBoxItem Content="정답 없음" Tag="unlabeled"/>
+                    <ComboBoxItem Content="검수 대기" Tag="needs_review" Visibility="{Binding Visibility,ElementName=NeedsReviewFilter}"/>
+                    <ComboBoxItem Content="검수 완료" Tag="reviewed" Visibility="{Binding Visibility,ElementName=ReviewedFilter}"/>
+                </ComboBox>
+                <ui:Button DockPanel.Dock="Right" Icon="{ui:SymbolIcon Symbol=ArrowSync24}" Click="RefreshImages" ToolTip="새로 고침"
+                           IsEnabled="{Binding IsEnabled,ElementName=RefreshButton}" Padding="6,2" AutomationProperties.Name="목록 새로 고침"/>
+                <Button DockPanel.Dock="Right" Content="검색" Click="ApplyImageFilter" Margin="4,0,6,0" IsEnabled="{Binding IsEnabled,ElementName=SearchButton}"/>
+                <Grid Margin="8,0,0,0">
+                    <TextBox x:Name="BrowseSearch" KeyDown="SearchKeyDown" MaxLength="512" AutomationProperties.Name="파일명 또는 폴더 검색"
+                             Text="{Binding Text, ElementName=ImageSearch, Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding IsEnabled, ElementName=ImageSearch}"/>
+                    <TextBlock IsHitTestVisible="False" Margin="8,0" VerticalAlignment="Center" Text="파일명 또는 폴더 검색"
+                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="{StaticResource TextSecondary}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=BrowseSearch}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger></Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Right" Width="242" Style="{StaticResource Panel}" Margin="6,0,0,0" Padding="0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Margin="12,10,10,2" x:Name="SelectionSummary" FontSize="16" FontWeight="SemiBold"/>
+                <ScrollViewer x:Name="ExplorerInspector" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12,0,12,12">
+                        <StackPanel x:Name="DatasetManagement">
+                                <TextBlock Text="분할 이동" Style="{StaticResource FieldLabel}" />
+                                <UniformGrid Rows="1" Margin="-2,0">
+                                    <Button x:Name="MoveTrain" Tag="train" Content="Train" Click="MoveImage" Margin="2,0" Padding="3,4"
+                                            ToolTip="원본과 정답을 학습용 Train으로 이동합니다."/>
+                                    <Button x:Name="MoveValidation" Tag="val" Content="Val" Click="MoveImage" Margin="2,0" Padding="2,4"
+                                            ToolTip="원본과 정답을 검증용 Validation으로 이동합니다."/>
+                                    <Button x:Name="MoveTest" Tag="test" Content="Test" Click="MoveImage" Margin="2,0" Padding="3,4"
+                                            ToolTip="원본과 정답을 시험용 Test로 이동합니다."/>
+                                </UniformGrid>
+                                <StackPanel x:Name="RegionSource">
+                                    <TextBlock Text="변경할 영역 클래스" Style="{StaticResource FieldLabel}"/>
+                                    <ComboBox x:Name="FromClass" DisplayMemberPath="Name" AutomationProperties.Name="기존 영역 클래스"/>
+                                </StackPanel>
+                                <TextBlock x:Name="DestinationCaption" Text="대상 클래스" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox x:Name="ExplorerClass" DisplayMemberPath="Name" AutomationProperties.Name="대상 클래스" />
+                                <Button x:Name="ChangeImageClassButton" Click="ChangeImageClass" Margin="0,6,0,0"
+                                        ToolTip="선택한 파일에만 적용합니다. 영역 작업은 지정한 클래스만 바뀝니다."/>
+                                <TextBlock x:Name="RegionHint" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                                <TextBlock Text="원본 이름 (확장자 제외)" Style="{StaticResource FieldLabel}" />
+                                <TextBox x:Name="ImageName" AutomationProperties.Name="새 이미지 파일명" />
+                                <Button ToolTip="선택한 이미지의 파일명과 연결된 정답 파일명을 함께 바꿉니다." x:Name="RenameImageButton" Content="원본과 정답 이름 변경" Click="RenameImage" Margin="0,6,0,0" />
+                                <StackPanel x:Name="OrphanPanel" Visibility="Collapsed">
+                                    <TextBlock Text="연결되지 않은 마스크" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="OrphanMasks" DisplayMemberPath="Name" AutomationProperties.Name="연결할 마스크" />
+                                    <Button x:Name="RelinkMaskButton" Content="선택 영상에 연결" ToolTip="이름이 달라진 마스크를 현재 원본 이미지와 연결합니다." Click="RelinkMask" Margin="0,6,0,0" />
+                                </StackPanel>
+                                <StackPanel x:Name="ClassManagement">
+                                    <TextBlock Text="클래스 관리" Style="{StaticResource FieldLabel}" />
+                                    <TextBox x:Name="NewClassName" AutomationProperties.Name="새 클래스 이름" />
+                                    <Button x:Name="AddClassButton" Content="클래스 추가" ToolTip="위에 입력한 이름으로 클래스를 등록합니다." Click="AddClass" Margin="0,6,0,0" />
+                                    <Button x:Name="RenameClassButton" Content="선택 클래스 이름 변경" ToolTip="현재 선택한 클래스 이름을 입력한 이름으로 바꿉니다." Click="RenameClass" Margin="0,6,0,0" />
+                                    <Button x:Name="DeleteClassButton" Content="선택 클래스 삭제" ToolTip="삭제 전에 영향을 받는 원본과 정답의 수를 확인합니다." Click="DeleteClass" Margin="0,6,0,0" />
+                                </StackPanel>
+                        </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+        <Border Style="{StaticResource Panel}" Padding="0">
+            <DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="9,7">
+                    <Button Content="목록 전체 선택" Click="SelectAllFiles" ToolTip="현재 불러온 파일을 모두 선택합니다. Ctrl+A"/>
+                    <Button Content="선택 해제" Click="ClearFileSelection" Margin="4,0,8,0"/>
+                    <ui:Button x:Name="OpenLabelEditor" Icon="{ui:SymbolIcon Symbol=Edit24}" Click="EditSelectedFile" Content="라벨링 열기" Margin="0,0,4,0"/>
+                    <Button x:Name="ShowInFolder" Content="파일 위치 열기" Click="RevealFile" Margin="0,0,4,0"/>
+                    <Button x:Name="DeleteFiles" Content="선택 삭제" Click="DeleteSelected" Foreground="#B02942" AutomationProperties.AutomationId="DeleteDatasetSelection"/>
+                </WrapPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="10,7">
+                    <Button DockPanel.Dock="Right" Content="다음 200장" Click="MoreImages" Visibility="{Binding Visibility,ElementName=More}" IsEnabled="{Binding IsEnabled,ElementName=More}"/>
+                    <TextBlock x:Name="ExplorerCount" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="ExplorerMessage" Text="{Binding Text,ElementName=Note}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+                <Grid>
+                    <DataGrid x:Name="Files" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                              IsReadOnly="True" HeadersVisibility="Column" SelectionUnit="FullRow" SelectionMode="Extended"
+                              IsSynchronizedWithCurrentItem="False" RowHeight="31" EnableRowVirtualization="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling" BorderThickness="0,1"
+                              SelectionChanged="FilesChanged" PreviewKeyDown="FilesKeyDown" AutomationProperties.AutomationId="DatasetFileExplorer">
+                        <DataGrid.Resources>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Margin" Value="6,0"/>
+                                <Setter Property="TextWrapping" Value="NoWrap"/>
+                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                            </Style>
+                        </DataGrid.Resources>
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <EventSetter Event="MouseDoubleClick" Handler="OpenFileRow"/>
+                                <Setter Property="ToolTip" Value="{Binding Path}"/>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="이름" Width="2*" MinWidth="154" SortMemberPath="Name">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <ui:SymbolIcon Symbol="Image24" Margin="8,0,0,0" FontSize="16" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Name}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="분할" Width="68" Binding="{Binding SplitName}"/>
+                            <DataGridTextColumn Header="클래스" Width="*" MinWidth="96" Binding="{Binding ClassDisplay}"/>
+                            <DataGridTextColumn Header="생성 날짜" Width="158" Binding="{Binding Created, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}, TargetNullValue=—}"/>
+                            <DataGridTextColumn Header="크기" Width="86" SortMemberPath="Size" Binding="{Binding SizeText}"/>
+                            <DataGridTextColumn Header="정답" Width="94" Binding="{Binding Status}"/>
+                            <DataGridTextColumn Header="유형" Width="72" Binding="{Binding Extension}"/>
+                            <DataGridTextColumn Header="수정 날짜" Width="163" Binding="{Binding Modified, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}, TargetNullValue=—}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock x:Name="ExplorerEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}"
+                               IsHitTestVisible="False" TextAlignment="Center"/>
+                </Grid>
+            </DockPanel>
+        </Border>
+    </DockPanel>
     </Grid>
     </DockPanel>
 </UserControl>

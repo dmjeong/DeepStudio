@@ -1,4 +1,5 @@
 """데이터셋 편집에서 이미지-정답 연결과 실패 복구를 실제 파일로 검증."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -132,6 +133,71 @@ class DatasetEditorTests(unittest.TestCase):
         edit_dataset(p, "reclass", [str(path)], source_class="scratch", class_name="dent")
         with Image.open(label) as mask:
             np.testing.assert_array_equal(np.array(mask), [[0, 2, 2, 255]])
+
+    def test_explorer_batch_preserves_mask_objects_and_rolls_back_locked_file(self):
+        from core.mask_annotations import MaskDocument, load_mask_document
+        from studio_bridge.annotations import list_images
+
+        project = self.project("segment")
+        paths = [self.image(project.data.train_dir, name) for name in ("a.png", "b.png")]
+        masks = [Path(project.data.root) / "masks" / "train" / path.name for path in paths]
+        masks[0].parent.mkdir(parents=True, exist_ok=True)
+
+        def write(path, locked):
+            shape = {"kind": "polygon", "class_id": 1, "object_id": "chip",
+                     "points": [.2, .2, .8, .2, .8, .8, .2, .8]}
+            document = MaskDocument(20, 14, 3, shapes=[shape], objects={"chip": {"locked": locked, "hidden": True}})
+            path.write_bytes(document.encode())
+
+        write(masks[0], False)
+        write(masks[1], True)
+        before = [path.read_bytes() for path in masks]
+        with self.assertRaisesRegex(ValueError, "잠긴"):
+            edit_dataset(project, "reclass", list(map(str, paths)), source_class="scratch", class_name="dent")
+        self.assertEqual([path.read_bytes() for path in masks], before)
+        write(masks[1], False)
+        edit_dataset(project, "reclass", list(map(str, paths)), source_class="scratch", class_name="dent")
+        for path in paths:
+            document = load_mask_document(project, str(path), "train")
+            self.assertEqual(document.shapes[0]["object_id"], "chip")
+            self.assertTrue(document.objects["chip"]["hidden"])
+            self.assertEqual(set(np.unique(document.render())), {0, 2})
+        for previous, current in (("train", "val"), ("val", "test"), ("test", "train")):
+            edit_dataset(project, "move", list(map(str, paths)), split=previous, target_split=current)
+            self.assertEqual(list_images(project, previous, 0, 200)["total"], 0)
+            items = list_images(project, current, 0, 200)["images"]
+            self.assertEqual([item["region_classes"] for item in items], [["dent"], ["dent"]])
+            paths = [Path(item["path"]) for item in items]
+            for path, item in zip(paths, items):
+                self.assertEqual(item["size"], path.stat().st_size)
+                self.assertEqual(item["modified_ms"], path.stat().st_mtime_ns // 1_000_000)
+                if os.name == "nt" or hasattr(path.stat(), "st_birthtime"):
+                    self.assertGreater(item["created_ms"], 0)
+
+    def test_explorer_reclass_saved_raster_only(self):
+        from core.mask_annotations import MaskDocument, load_mask_document
+
+        project = self.project("segment")
+        path = self.image(project.data.train_dir)
+        mask = Path(project.data.root) / "masks/train/a.png"
+        mask.parent.mkdir(parents=True, exist_ok=True)
+        source = np.zeros((14, 20), np.uint8)
+        source[0, :3] = [1, 2, 255]
+        mask.write_bytes(MaskDocument(20, 14, 3, base=source).encode())
+        edit_dataset(project, "reclass", [str(path)], source_class="scratch", class_name="dent")
+        saved = load_mask_document(project, str(path), "train")
+        np.testing.assert_array_equal(saved.render()[0, :3], [2, 2, 255])
+
+    def test_explorer_classification_moves_multiple_files_and_reports_new_class(self):
+        from studio_bridge.annotations import list_images
+
+        project = self.project()
+        paths = [self.image(Path(project.data.train_dir) / "scratch", name) for name in ("a.png", "b.png")]
+        edit_dataset(project, "reclass", list(map(str, paths)), class_name="dent")
+        rows = list_images(project, "train", 0, 200)["images"]
+        self.assertEqual([row["class_name"] for row in rows], ["dent", "dent"])
+        self.assertTrue(all(Path(row["path"]).is_file() for row in rows))
+        self.assertTrue(all(not path.exists() for path in paths))
 
     def test_segmentation_reclass_without_matching_region_is_rejected(self):
         p = self.project("segment")

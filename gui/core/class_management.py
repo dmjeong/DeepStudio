@@ -217,7 +217,7 @@ def _remap_drawings(path, lut, classes_before, classes_after, expected):
                 return None
             image.load()
             document = MaskDocument.from_image(image, image.width, image.height, classes_before)
-        if not document.shapes:          # 기록이 무효였거나 없으면 지킬 것도 없다
+        if not document.shapes and not document.objects:
             return None
         def remap(value):
             return int(lut[int(value)])
