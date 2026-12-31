@@ -127,6 +127,14 @@
                     <StackPanel>
                         <Button x:Name="ImportButton" Style="{StaticResource SecondaryButton}" Content="이미지 가져오기" Click="ImportImages" IsEnabled="False"
                                 AutomationProperties.AutomationId="ImportDatasetImages" />
+                        <UniformGrid Columns="2" Margin="0,6,0,0">
+                            <Button x:Name="ImportFolderButton" Content="폴더 추가" Click="ImportImages" Padding="2,5" Margin="0,0,3,0"
+                                    IsEnabled="False" ToolTip="선택 폴더 바로 아래의 이미지와 대응하는 정답 가져오기"
+                                    AutomationProperties.AutomationId="ImportDatasetFolder" />
+                            <Button x:Name="BatchImagesButton" Content="일괄 편집" Click="EditImageBatch" Padding="2,5" Margin="3,0,0,0"
+                                    IsEnabled="False" ToolTip="이미지를 여러 장 선택해 이동, 클래스 변경 또는 삭제"
+                                    AutomationProperties.AutomationId="EditDatasetBatch" />
+                        </UniformGrid>
                         <Button x:Name="More" Content="다음 이미지 불러오기" Click="MoreImages" Margin="0,6,0,0" Visibility="Collapsed" />
                     </StackPanel>
                 </Border>

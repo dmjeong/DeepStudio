@@ -128,12 +128,14 @@ internal sealed partial class Workspace
     {
         options ??= new();
         var weights = GetExportCheckpoint();
+        var source = keyPath is null ? SourceOf(weights, options) : null;
         BeginJob($"{options.Precision.ToUpperInvariant()} ONNX 검증과 내보내기 중");
         ExportPath = "";
         LatestExport = null;
         var result = await Workflow.ExportAsync(ProjectPath, weights, output, keyPath, ReadEvent, options,
             selectedCheckpoint: exportCheckpointOverride is not null);
         LatestExport = ExportArtifacts.Read(result.Output, keyPath is not null);
+        RememberExport(source, LatestExport, options.Precision);
         ExportPath = LatestExport.OutputPath;
         JobProgress = 100;
         Status = "내보내기를 완료했습니다.";

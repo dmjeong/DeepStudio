@@ -23,7 +23,11 @@ public partial class MainWindow
         {
             var dialog = CreateRecipeWindow() ?? throw new InvalidOperationException("학습 상세 설정을 열 수 없습니다.");
             var keys = dialog.EditableKeys.ToHashSet();
+            var choices = dialog.BestKeys;
             dialog.Close();
+            if (TrainingModel.SelectedValue as string == "unet_lite" &&
+                !choices.SequenceEqual(new[] { "engine_default", "mIoU", "dice_score", "val_loss" }))
+                throw new InvalidOperationException("분할 Best 기준이 엔진과 일치하지 않습니다.");
             return keys;
         }
 
@@ -52,7 +56,7 @@ public partial class MainWindow
             modes.Any(mode => mode.Id == "builtin_finetune"))
             throw new InvalidOperationException("U-Net Lite 모델 및 학습 모드가 현재 엔진과 다릅니다.");
         if (!RecipeKeys().IsSupersetOf(["optimizer", "scheduler", "warmup_epochs", "early_stop_patience",
-            "class_weights", "segmentation_loss", "freeze_backbone", "backbone_lr_mult"]))
+            "class_weights", "segmentation_loss", "freeze_backbone", "backbone_lr_mult", "selection_metric"]))
             throw new InvalidOperationException("U-Net Lite 학습 상세 설정 일부가 누락되었습니다.");
         // The worker uses the anomaly method even for legacy projects without a model ID.
         var patchcore = new TrainingRecipeWindow(recipeDefaults, JsonSerializer.SerializeToElement(new
@@ -182,6 +186,12 @@ public partial class MainWindow
         bool patchcore = mode is not null && Enabled(mode.Capabilities, "patchcore");
         EpochsInput.IsEnabled = AmpInput.IsEnabled = !patchcore;
         TrainingHelp.Text = mode?.Help ?? "이 프로젝트에서 사용할 학습 모드를 확인하세요.";
+        if (mode is not null && mode.Capabilities.TryGetProperty("best_choices", out var choices))
+        {
+            if (recipeOverrides.TryGetValue("selection_metric", out var chosen) &&
+                !choices.EnumerateArray().Any(item => Get(item, "id") == chosen?.ToString()))
+                recipeOverrides.Remove("selection_metric");
+        }
         if (patchcore)
             TrainingHelp.Text = "고정된 백본으로 정상 이미지의 특징을 한 번 수집합니다. 학습 상세 설정에서 가중치 소스를 선택하세요.";
         bool localWeights = patchcore && recipeOverrides.TryGetValue("patchcore_weight_source", out var source)
@@ -277,29 +287,104 @@ public partial class MainWindow
             };
             if (!TryAddTrainingCrop(draft))
                 return;
-            foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss" })
-                if (recipeOverrides.TryGetValue(key, out var value))
-                    draft[key] = value;
-                else if (recipeDefaults.TryGetProperty(key, out var fallback))
-                    draft[key] = fallback;
-
-            var job = await workspace.RunWorkspaceJobAsync(new
+            AddAdviceOptions(draft);
+            JsonElement advice = await ReadTrainingAdviceAsync(draft);
+            if (!Enabled(advice, "ok"))
             {
-                kind = "training_advice", project_path = workspace.ProjectPath, draft
-            }, "데이터셋 결함 크기 분석 중");
-            if (!Enabled(job.Output, "ok"))
-            {
-                MessageBox.Show(this, Get(job.Output, "message"), "데이터에 맞게 자동 설정");
+                MessageBox.Show(this, Get(advice, "message"), "데이터에 맞게 자동 설정");
                 return;
             }
-
-            var dialog = new TrainingAdviceWindow(job.Output, TrainingModel.ItemsSource is ModelOption[] models
-                ? models.ToDictionary(item => item.Id, item => item.Name) : new Dictionary<string, string>()) { Owner = this };
-            if (dialog.ShowDialog() != true)
-                return;
-            await ApplyTrainingAdvice(dialog.Selection, model, mode);
+            await ShowTrainingAdviceAsync(advice, model, mode);
         }
         catch (Exception error) { TrainingHelp.Text = error.Message; }
+    }
+
+    private void AddAdviceOptions(Dictionary<string, object?> draft)
+    {
+        foreach (var key in new[] { "patch_scale", "class_weights", "segmentation_loss" })
+            if (recipeOverrides.TryGetValue(key, out var value))
+                draft[key] = value;
+            else if (recipeDefaults.ValueKind == JsonValueKind.Object && recipeDefaults.TryGetProperty(key, out var fallback))
+                draft[key] = fallback;
+    }
+
+    private async Task<JsonElement> ReadTrainingAdviceAsync(Dictionary<string, object?> draft)
+    {
+        var job = await workspace.RunWorkspaceJobAsync(new
+        {
+            kind = "training_advice", project_path = workspace.ProjectPath, project_digest = workspace.DatasetDigest, draft
+        }, "학습용 정답에서 결함 크기 확인 중");
+        return job.Output;
+    }
+
+    private async Task ShowTrainingAdviceAsync(JsonElement advice, ModelOption model, ModeOption mode)
+    {
+        var dialog = new TrainingAdviceWindow(advice, TrainingModel.ItemsSource is ModelOption[] models
+            ? models.ToDictionary(item => item.Id, item => item.Name) : new Dictionary<string, string>()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+            await ApplyTrainingAdvice(dialog.Selection, model, mode);
+    }
+
+    private async Task<bool> ConfirmTrainingResolutionAsync(ModelOption model, ModeOption mode,
+        Dictionary<string, object?> options)
+    {
+        if (workspace.DatasetTask != "segment" || options["original_size_training"] is true)
+            return true;
+        try
+        {
+            var draft = options.Where(pair => pair.Key is "model_id" or "training_mode" or "input_size" or
+                    "patch_training" or "original_size_training" or "patchcore_crop_enabled" or
+                    "patchcore_crop_width" or "patchcore_crop_height")
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            AddAdviceOptions(draft);
+            if (options["patch_training"] is true &&
+                draft.TryGetValue("patch_scale", out var scale) && JsonSerializer.SerializeToElement(scale).GetDouble() >= 1.0)
+                return true;
+
+            var path = workspace.ProjectPath;
+            var revision = trainingRevision;
+            JsonElement advice = await ReadTrainingAdviceAsync(draft);
+            if (workspace.ProjectPath != path || trainingRevision != revision || Dataset.IsDirty ||
+                (!smokeTest && Navigation.SelectedIndex != 2))
+                return false;
+            if (!Enabled(advice, "ok")) // Unlabelled train images are valid background samples.
+                return true;
+            var risk = advice.GetProperty("risk");
+            int lost = risk.GetProperty("lost").GetInt32();
+            if (lost == 0 || smokeTest)
+                return true;
+
+            var body = new StackPanel { Margin = new Thickness(20) };
+            var warning = new Window { Title = "미세 결함 축소 확인", Owner = this, Content = body,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 495,
+                SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize };
+            body.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                Text = $"학습용 결함 {risk.GetProperty("regions").GetInt32():N0}개 중 {lost:N0}개는 " +
+                       "현재 설정으로 줄이면 예상 굵기가 1픽셀 미만입니다. 가는 결함이 배경에 섞일 수 있습니다." });
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 18, 0, 0) };
+            body.Children.Add(buttons);
+            buttons.Children.Add(new Button { Content = "취소", IsCancel = true });
+            var proceed = new Button { Content = "그대로 학습", Margin = new Thickness(8, 0, 8, 0) };
+            var review = new Button { Content = "추천 설정 보기", IsDefault = true };
+            buttons.Children.Add(proceed);
+            buttons.Children.Add(review);
+            bool showAdvice = false;
+            proceed.Click += (_, _) => warning.DialogResult = true;
+            review.Click += (_, _) => { showAdvice = true; warning.DialogResult = false; };
+            if (warning.ShowDialog() == true)
+                return true;
+            if (showAdvice)
+                await ShowTrainingAdviceAsync(advice, model, mode);
+            return false;
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception error)
+        {
+            TrainingHelp.Text = error.Message;
+            if (smokeTest) throw;
+            return false;
+        }
     }
 
     private async Task ApplyTrainingAdvice(IReadOnlyDictionary<string, JsonElement> values, ModelOption model, ModeOption mode)

@@ -191,3 +191,26 @@ def test_anomaly_uses_saved_operating_threshold_not_test_fitted_threshold(tmp_pa
     assert [row["metrics"]["auroc"] for row in output["rows"]] == [1., 0.]
     assert [row["metrics"]["recall"] for row in output["rows"]] == [0., 1.]
     assert [row["metrics"]["false_alarms"] for row in output["rows"]] == [0, 1]
+
+
+def test_review_checked_indices_are_applied_before_paging_with_stable_identity(tmp_path):
+    from studio_bridge.inference import review
+    from webapp.storage import write_json
+
+    for index in range(126):
+        write_json(tmp_path / f"{index}.json", {
+            "index": index, "image_path": f"lot/{index:03}.png", "status": "ok", "task": "classify",
+            "source_class": "bad" if index % 2 else "good", "details": {},
+        })
+    query = {"class_name": "bad", "limit": 60, "offset": 60, "sort": "filename", "descending": True}
+    chosen = review(tmp_path, None, {**query, "matching_indices_only": True})["indices"]
+    assert chosen == list(range(125, 0, -2))
+    selected = dict(query, selected=chosen, selected_only=True, class_name="")
+    page = review(tmp_path, None, selected)
+    assert page["filtered_total"] == 63 and [r["index"] for r in page["results"]] == [5, 3, 1]
+    assert review(tmp_path, None, dict(selected, selected=[]))["filtered_total"] == 0
+    assert review(tmp_path, None, dict(selected, selected_only=False))["filtered_total"] == 126
+    import pytest
+    for bad in ({"selected": [True]}, {"selected": [-1]}, {"selected_only": "true"}, {"selected": "1"}):
+        with pytest.raises(ValueError):
+            review(tmp_path, None, bad)

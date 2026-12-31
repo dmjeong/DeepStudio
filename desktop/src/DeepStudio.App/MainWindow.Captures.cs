@@ -217,5 +217,16 @@ public partial class GenerationPage
         await GenerateAsync();
         if (Samples.Items.Count == 0 || Preview.Source is null || Original.Source is null || Mask.Source is null)
             throw new InvalidDataException($"Missing generated sample or mask. {Note.Text}");
+        // A failed or pending batch switch must not publish the previous selection.
+        var batch = (Batch)Batches.SelectedItem;
+        ((Sample[])Samples.ItemsSource)[0].Approved = true;
+        Batches.SelectedItem = null;
+        if (Samples.Items.Count != 0 || Preview.Source is not null || Mask.Source is not null)
+            throw new InvalidDataException("The previous batch's samples were retained.");
+        loading = true;
+        try { Batches.SelectedItem = batch; }
+        finally { loading = false; }
+        if (!await SelectBatchAsync(batch) || ((Sample[])Samples.ItemsSource).Any(row => row.Approved))
+            throw new InvalidDataException($"The batch could not reload with a clean review state. {Note.Text}");
     }
 }

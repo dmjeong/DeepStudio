@@ -37,7 +37,7 @@ PYTHON_SHA256 = "ae1f5a86e700982f23eefec97fd71622a5719b5b7b952c0a43bad94c63a4782
 SAM2_SOURCE = "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4"
 BAL_EXTENSION = "WixToolset.BootstrapperApplications.wixext/5.0.2"
 MINIMUM_PAYLOAD = (
-    "DeepStudio.App.exe", "wpf_runtime.py", "wpf_acceptance.py", "Verify-Workstation.cmd", "tools/verify_wpf_models.py", "runtime/python/python.exe", "runtime/python/python311.dll",
+    "DeepStudio.App.exe", "wpf_runtime.py", "wpf_acceptance.py", "Prepare-GPU-Pack.cmd", "Verify-Workstation.cmd", "tools/verify_wpf_models.py", "runtime/python/python.exe", "runtime/python/python311.dll",
     "runtime/python/msvcp140.dll", "python/studio_bridge/__main__.py",
     "Examples/cpp/CMakeLists.txt", "Examples/csharp/OnnxExample.csproj", "THIRD_PARTY_NOTICES.md",
     "model-assets.json", "runtime/python/installed-packages.json", "licenses/.NET/LICENSE.txt",
@@ -117,7 +117,7 @@ def stage_source(payload):
     shutil.copy2(INSTALLER / "Runtime.ko.md", payload)
     shutil.copy2(DESKTOP / "scripts" / "wpf_runtime.py", payload)
     shutil.copy2(DESKTOP / "scripts" / "wpf_acceptance.py", payload)
-    for name in ("Verify-Workstation.cmd", "VERIFY-WORKSTATION.ko.md", "Driver.ko.md"):
+    for name in ("Prepare-GPU-Pack.cmd", "Verify-Workstation.cmd", "VERIFY-WORKSTATION.ko.md", "Driver.ko.md"):
         shutil.copy2(INSTALLER / name, payload)
 
 

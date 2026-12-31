@@ -9,6 +9,7 @@ namespace DeepStudio.App;
 
 internal sealed class TrainingRecipeWindow : Window
 {
+    private sealed record BestChoice(string Id, string Label, string Description);
     private sealed record Field(string Key, Control Input, JsonValueKind Kind, string Group);
     private readonly StackPanel form = new();
     private readonly TextBlock validation = new() { Margin = new Thickness(0, 8, 0, 4) };
@@ -18,6 +19,7 @@ internal sealed class TrainingRecipeWindow : Window
     private readonly IReadOnlyDictionary<string, object?> changes;
     internal Dictionary<string, object?> Values { get; private set; } = [];
     internal IEnumerable<string> EditableKeys => fields.Select(entry => entry.Key);
+    internal IReadOnlyList<string> BestKeys { get; private set; } = [];
 
     internal TrainingRecipeWindow(JsonElement defaults, JsonElement capabilities, IReadOnlyDictionary<string, object?> changes,
                                   string task, string model, bool patches)
@@ -66,11 +68,9 @@ internal sealed class TrainingRecipeWindow : Window
         if (!sam2 && !patchcore)
         {
             Add("warmup_epochs", "워밍업 에폭"); Add("early_stop_patience", "조기 종료 대기 에폭");
+            AddBestChoices();
             if (task == "classify")
-            {
-                Choices("selection_metric", "Best 기준", "engine_default", "accuracy", "f1_macro", "val_loss");
                 Add("label_smoothing", "라벨 스무딩");
-            }
             if (task is "classify" or "segment")
                 Choices("class_weights", "클래스 가중치", "none", "balanced", "sqrt");
             if (task == "segment")
@@ -109,6 +109,31 @@ internal sealed class TrainingRecipeWindow : Window
             Add("layer_debug_enabled", "레이어 관찰 사용"); Add("layer_debug_patterns", "관찰 레이어 패턴");
             Add("layer_debug_batches", "처음부터 관찰할 배치 수 (1~10)");
         }
+    }
+
+    private void AddBestChoices()
+    {
+        if (!capabilities.TryGetProperty("best_choices", out var items)) return;
+        var choices = items.EnumerateArray().Select(item => new BestChoice(
+            item.GetProperty("id").GetString()!, item.GetProperty("label").GetString()!,
+            item.GetProperty("description").GetString()!)).ToArray();
+        if (choices.Length == 0) return;
+        BestKeys = choices.Select(item => item.Id).ToArray();
+        var description = new TextBlock { Text = choices[0].Description, TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 8) };
+        if (choices.Length > 1)
+        {
+            string? current = Value("selection_metric", "").GetString();
+            var combo = new ComboBox { DisplayMemberPath = "Label", SelectedValuePath = "Id", ItemsSource = choices };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is BestChoice choice)
+                    description.Text = choice.Description;
+            };
+            combo.SelectedItem = choices.FirstOrDefault(x => x.Id == current) ?? choices[0];
+            AddRow("selection_metric", "Best 기준", combo, JsonValueKind.String, "");
+        }
+        form.Children.Add(description);
     }
 
     private void AddPatchCore()
@@ -207,7 +232,10 @@ internal sealed class TrainingRecipeWindow : Window
             switch (field.Input)
             {
                 case CheckBox check: value = check.IsChecked == true; break;
-                case ComboBox combo: value = combo.SelectedItem; break;
+                case ComboBox combo:
+                    value = field.Key == "selection_metric" ? combo.SelectedValue : combo.SelectedItem;
+                    valid = value is string;
+                    break;
                 case TextBox text when field.Kind == JsonValueKind.Number:
                     var initial = field.Group.Length == 0 ? defaults.GetProperty(field.Key) : defaults.GetProperty(field.Group).GetProperty(field.Key);
                     if (initial.TryGetInt32(out _) && !initial.GetRawText().Contains('.'))

@@ -27,6 +27,31 @@ def _count(payload, key, minimum, maximum, default):
     return value
 
 
+def _temporary_reference(payload):
+    # Keep the worker interface narrow. Never forward arbitrary export kwargs or an output path.
+    supplied = payload.get("checkpoint_path")
+    if not isinstance(supplied, str) or not Path(supplied).is_absolute():
+        raise ValueError("FP32 배포 JSON 또는 비교할 학습 체크포인트 전체 경로를 지정하세요.")
+    path = Path(supplied).resolve()
+    if not path.is_file() or path.suffix.lower() not in (".pt", ".pth"):
+        raise ValueError("비교용 FP32를 만들 학습 체크포인트(.pt 또는 .pth)를 확인하세요.")
+    fallback = payload.get("allow_precision_fallback", False)
+    if type(fallback) is not bool:
+        raise ValueError("FP64 호환 설정을 확인하세요.")
+    options = {"checkpoint_path": str(path), "opset_version": _count(payload, "opset", 13, 23, 17),
+               "allow_precision_fallback": fallback, "verify": True,
+               "validation_dir": _path(payload, "validation_dir", "실제 검증 이미지 폴더")}
+    task = (payload.get("project") or {}).get("task")
+    if task:
+        options["expected_task"] = task
+    region = payload.get("region_size")
+    if region is not None:
+        if not isinstance(region, list) or len(region) != 2 or any(type(n) is not int or n < 1 for n in region):
+            raise ValueError("판정 영역의 가로·세로는 양의 정수여야 합니다.")
+        options["overrides"] = {"region_size": region}
+    return options
+
+
 def _options(payload):
     counts = payload.get("thread_counts", "4")
     if isinstance(counts, (list, tuple)):
@@ -41,7 +66,7 @@ def _options(payload):
         raise ValueError("ONNX Runtime 또는 OpenVINO CPU 실행기를 선택하세요.")
 
     options = {
-        "fp32_path": _path(payload, "fp32_path", "FP32 ONNX 배포 JSON", file=True, required=True),
+        "fp32_path": _path(payload, "fp32_path", "FP32 ONNX 배포 JSON", file=True),
         "image_dir": _path(payload, "image_dir", "시험 이미지 폴더", required=True),
         "mask_dir": _path(payload, "mask_dir", "시험 정답 마스크 폴더"),
         "thread_counts": parse_thread_counts(counts),
@@ -51,6 +76,8 @@ def _options(payload):
         "warmup": _count(payload, "warmup", 0, 20, 2),
         "stage_timeout": _count(payload, "stage_timeout", 5, 600, DEFAULT_STAGE_TIMEOUT),
     }
+    if not options["fp32_path"]:
+        options["checkpoint_export"] = _temporary_reference(payload)
     for precision in ("fp16", "int8", "ramp"):
         flag, model = f"run_{precision}", f"{precision}_path"
         enabled = payload.get(flag, False)
@@ -106,6 +133,17 @@ def precision_benchmark(context, payload):
 
     failure = ""
     try:
+        if reference := options.get("checkpoint_export"):
+            # Use the same restricted metadata reader as the WPF model import page.
+            from studio_bridge.model_import import _checkpoint
+
+            spec = _checkpoint(Path(reference["checkpoint_path"]))
+            if reference.get("expected_task") and spec["task"] != reference["expected_task"]:
+                raise ValueError("프로젝트와 같은 태스크의 체크포인트를 선택하세요.")
+            if reference.get("validation_dir") and spec["backend"] != "efficientnet":
+                # The real-image FP16 option does not apply to the intermediate FP32 graph.
+                reference["validation_dir"] = None
+                log("이 모델은 임시 FP32 변환 시 합성 입력으로 검증합니다. 속도와 판정은 선택한 시험 이미지로 비교합니다.")
         with TemporaryDirectory(prefix="precision-", dir=_workspace_parent(context.directory)) as workspace:
             run_desktop_benchmark(options, workspace, log=log, on_row=record, cancelled=context.cancelled)
     except Exception as error:
@@ -130,7 +168,12 @@ def precision_benchmark(context, payload):
 
     report_path = None
     try:
-        report_path = str(save_report(options["fp32_path"], rows, options, state))
+        source = options["fp32_path"]
+        if not source:
+            checkpoint = Path(options["checkpoint_export"]["checkpoint_path"])
+            project_dir = (payload.get("project") or {}).get("project_dir")
+            source = Path(project_dir) / "exports" / checkpoint.name if project_dir else checkpoint
+        report_path = str(save_report(source, rows, options, state))
         log("비교 보고서 저장 · " + report_path)
         context.emit("precision_report", [report_path])
     except (OSError, ValueError) as error:

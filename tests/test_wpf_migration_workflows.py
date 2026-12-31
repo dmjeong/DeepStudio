@@ -238,3 +238,25 @@ def test_zero_alarm_uses_only_confirmed_normals_and_matched_truth_across_full_ru
             other = ProjectManager.create_new("다른 프로젝트", "segment", str(tmp_path / "other"), ["흠집"])
             with pytest.raises(RemoteError, match="다른 프로젝트"):
                 call("inference_zero_alarm", {**query, "project_path": ProjectManager.save(other)})
+
+
+def test_generation_rejects_stale_class_selection_after_same_path_edit(tmp_path):
+    from tests.test_studio_bridge import RemoteError
+    with connection(tmp_path / "state") as request:
+        opened = request("project_create", {"name": "재열기", "task": "segment",
+                         "path": str(tmp_path / "프로젝트"), "class_names": ["이물"]})
+        original = {"project_path": opened["project"]["filepath"], "project_digest": opened["project_digest"]}
+        assert request("generation_info", original)["classes"] == [[1, "이물"]]
+        edited = request("dataset_class_add", {**original, "class_name": "트레이 파손"})
+        current = {**original, "project_digest": edited["project_digest"]}
+        for action, params in (
+            ("generation_info", {}),
+            ("generation_info", {"batch_id": "a" * 32}),
+            ("start", {"kind": "project_generation", "operation": "generate",
+                       "rules": [{"class_id": 1, "method": "scratch", "count": 1}]}),
+            ("start", {"kind": "project_generation", "operation": "publish", "batch_id": "a" * 32}),
+        ):
+            with pytest.raises(RemoteError) as error:
+                request(action, {**original, **params})
+            assert error.value.code == "project_conflict"
+        assert request("generation_info", current)["classes"] == [[1, "이물"], [2, "트레이 파손"]]

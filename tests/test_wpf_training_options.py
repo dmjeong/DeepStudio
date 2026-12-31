@@ -265,3 +265,76 @@ def test_every_built_in_model_has_a_native_training_profile(tmp_path):
         assert profile["defaults"]["training_mode"] in {mode["id"] for mode in profile["modes"]}
         assert set(profile["input_channels"]) == set(spec.input_channels)
         assert {"infer", "export_onnx", "cpp", "csharp"} <= set(spec.capabilities), spec.model_id
+
+
+@pytest.mark.parametrize(("task", "model", "expected"), [
+    ("classify", "efficientnet_b1", ["accuracy", "f1_macro", "recall_macro", "val_loss"]),
+    ("classify", "libreyolo_classify_mobilenetv4_small", []),
+    ("detect", "", ["mAP_50_95", "mAP_50", "val_loss"]),
+    ("detect", "re_detr_v4_medium", ["mAP_50_95"]),
+    ("segment", "unet_lite", ["mIoU", "dice_score", "val_loss"]),
+    ("segment", "sam2_hiera_tiny", []),
+    ("anomaly", "patchcore_resnet18", []),
+    ("anomaly", "dinomaly_vits14", ["val_loss"]),
+])
+def test_best_choices_by_engine(tmp_path, task, model, expected):
+    form = training_options(project(tmp_path, task), model)
+    for mode in form["modes"]:
+        choices = mode["capabilities"]["best_choices"]
+        assert [item["id"] for item in choices] == ["engine_default", *expected]
+        assert all(item["label"] and item["description"] for item in choices)
+
+
+def test_best_metric_model_switch_and_explicit_invalid_value(tmp_path):
+    current = project(tmp_path, "detect")
+    current.training.selection_metric = "mAP_50"
+    assert training_options(current, "re_detr_v4_medium")["defaults"]["selection_metric"] == "engine_default"
+    assert current.training.selection_metric == "mAP_50"
+    with pytest.raises(ValueError, match="Best"):
+        apply_training_options(current, {"model_id": "re_detr_v4_medium",
+            "training_mode": "upstream_scratch", "selection_metric": "val_loss"})
+
+
+def test_native_dice_selection_reaches_worker(tmp_path):
+    from tests.test_studio_bridge import connection, wait_for_job
+    from tests.test_wpf_experiments import _images
+    current = project(tmp_path, "segment")
+    _images(Path(current.data.root))
+    with connection(tmp_path / "state") as call:
+        job = call("start", {"kind": "train", "project_path": current._active_filepath, "threads": 1,
+            "options": {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+                        "device": "cpu", "epochs": 1, "batch_size": 2, "input_size": 48,
+                        "selection_metric": "dice_score", "use_amp": False}})
+        finished, _ = wait_for_job(call, job["id"])
+        assert finished["job"]["status"] == "completed", finished.get("console", finished["job"])
+        run = finished["job"]["output"]["runs"][0]
+        assert run["best_metric_name"] == "dice_score"
+        assert run["best_metric"] == pytest.approx(run["metrics_history"]["dice_score"][0])
+
+
+def test_resolution_risk_ignores_holdouts_and_measures_active_crop(tmp_path):
+    import numpy as np
+    from tests.test_studio_bridge import connection, wait_for_job
+    current = project(tmp_path, "segment")
+    root = Path(current.data.root)
+    mask = np.zeros((192, 256), np.uint8)
+    mask[40, 40:130] = 1
+    mask[80:96, 116:140] = 1
+    for split in ("train", "val", "test"):
+        Image.new("L", (256, 192), 55).save(root / "images" / split / "chip.png")
+        Image.fromarray(mask).save(root / "masks" / split / "chip.png")
+    with connection(tmp_path / "state") as call:
+        def inspect(**updates):
+            draft = {"model_id": "unet_lite", "training_mode": "builtin_scratch",
+                     "input_size": 64, "patch_training": False, "original_size_training": False, **updates}
+            job = call("start", {"kind": "training_advice", "project_path": current._active_filepath, "draft": draft})
+            finished, _ = wait_for_job(call, job["id"])
+            assert finished["job"]["status"] == "completed", finished["job"].get("error")
+            return finished["job"]["output"]["risk"]
+        resized = inspect()
+        assert resized["regions"] == 2 and resized["lost"] == 1
+        cropped = inspect(patchcore_crop_enabled=True, patchcore_crop_width=64, patchcore_crop_height=64)
+        assert cropped["regions"] == 1 and cropped["lost"] == 0
+        assert inspect(patch_training=True, patch_scale=0.25)["lost"] == 1
+        assert inspect(patch_training=True, patch_scale=1.0)["lost"] == 0
+        assert inspect(original_size_training=True)["lost"] == 0

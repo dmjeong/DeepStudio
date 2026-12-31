@@ -20,7 +20,9 @@
 
 ## IT 배포 절차
 
-빌드 PC에서 Python 3.11 x64로 아래 명령을 실행합니다. CUDA 12.8용 Windows GPU 휠 두 개만 별도 폴더에 준비합니다. 설치기 자체에는 CPU 환경과 앱 로컬 VC++ 런타임을 포함합니다. 사내 라이선스와 재배포 승인은 배포 전 별도로 확인합니다.
+인터넷 접속이 승인된 Windows PC 한 대에 먼저 CPU 설치본을 설치합니다. 설치 폴더의 **Prepare-GPU-Pack.cmd**를 두 번 클릭하고 Y를 선택합니다. 공식 PyTorch 파일 약 3.47GB를 내려받아 두 파일의 SHA-256이 모두 맞을 때만 배포 폴더를 만듭니다. 기본 저장 경로는 설치 버전 폴더의 상위 `RuntimeCache\DeepStudio-GPU`입니다. 화면에 표시되는 폴더를 통째로 Setup 옆에 복사하세요. 관리형 서명 빌드는 아래 서명 단계까지 마칩니다. 배포용 폴더를 직접 지정하려면 설치 폴더에서 `Prepare-GPU-Pack.cmd --source C:\dvs\setup`을 실행합니다. 기존 팩이 손상되었다면 다른 빈 경로에서 다시 준비하세요. 검사 PC의 자동 설정은 외부로 접속하지 않습니다.
+
+위 방법을 사용할 수 없다면 빌드 PC에서 Python 3.11 x64로 아래 명령을 실행합니다. CUDA 12.8용 Windows GPU 휠 두 개만 별도 폴더에 준비합니다. 설치기 자체에는 CPU 환경과 앱 로컬 VC++ 런타임을 포함합니다. 사내 라이선스와 재배포 승인은 배포 전 별도로 확인합니다.
 
 ```bat
 python -m pip download --no-deps --only-binary=:all: --platform win_amd64 --python-version 311 --implementation cp --abi cp311 --dest C:\dvs\setup\DeepStudio-GPU --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0+cu128 torchvision==0.23.0+cu128

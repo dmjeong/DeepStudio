@@ -1,5 +1,6 @@
 """Offline setup contract tests. No graphics card, network or wheel downloads."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -167,6 +168,40 @@ class RuntimeActivation(unittest.TestCase):
         self.assertTrue((target / runtime.SITE / "timm").is_dir())
         self.assertTrue((site / "torch/old.dll").is_file())
         self.assertIn(repr(str(self.root)), (target / runtime.SITE / "sitecustomize.py").read_text(encoding="utf-8"))
+
+    def test_it_pack_preparation_is_atomic_reusable_and_does_not_activate(self):
+        target = self.directory / "공유 배포"
+        response = io.BytesIO(self.pin.read_bytes())
+        response.geturl = lambda: "https://download.pytorch.org/test.whl"
+        with patch("urllib.request.urlopen", return_value=response) as download, \
+                patch("shutil.disk_usage") as disk:
+            disk.return_value.free = 4_000_000_000
+            folder = runtime.prepare_pack(target)
+            self.assertEqual(folder, target / runtime.PACK)
+            self.assertEqual(runtime.prepare_pack(target), folder)
+            download.assert_called_once_with("https://download.pytorch.org/whl/cu128/test.whl", timeout=120)
+            (folder / self.pin.name).write_bytes(b"existing")
+            with self.assertRaisesRegex(runtime.SetupError, "GPU-03"):
+                runtime.prepare_pack(target)
+            self.assertEqual((folder / self.pin.name).read_bytes(), b"existing")
+        self.assertFalse(self.marker.exists())
+
+    def test_it_pack_rejects_partial_or_damaged_download_and_cleans_staging(self):
+        target = self.directory / "미완료"
+        first = io.BytesIO(self.pin.read_bytes())
+        second = io.BytesIO(b"damaged")
+        first.geturl = second.geturl = lambda: "https://download.pytorch.org/test.whl"
+        with patch.dict(runtime.PINS, {"second.whl": "0" * 64}), \
+                patch("urllib.request.urlopen", side_effect=[first, second]) as download, \
+                patch("shutil.disk_usage") as disk:
+            disk.return_value.free = 0
+            with self.assertRaisesRegex(runtime.SetupError, "DISK-06"):
+                runtime.prepare_pack(target)
+            download.assert_not_called()
+            disk.return_value.free = 4_000_000_000
+            with self.assertRaisesRegex(runtime.SetupError, "GPU-03"):
+                runtime.prepare_pack(target)
+            self.assertEqual(list(target.iterdir()), [])
 
     def test_wix_installs_source_and_repair_entry(self):
         msi = ElementTree.parse(DESKTOP / "installer/DeepStudio.Wpf.msi.wxs")

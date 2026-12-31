@@ -248,7 +248,7 @@
                             <Button Style="{StaticResource PrimaryButton}" Content="학습 시작" MinHeight="38" Click="Train" IsEnabled="{Binding CanTrain}"
                                     AutomationProperties.AutomationId="StartTraining" />
                         </DockPanel>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,6,0,0" IsEnabled="{Binding CanTrain}">
                             <StackPanel Margin="0,0,5,0">
                                 <TextBlock x:Name="ProbeStatus" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}" FontSize="12"/>
                                 <TextBlock Text="모델" Style="{StaticResource FieldLabel}" />
@@ -257,7 +257,7 @@
                                 <TextBlock Text="학습 모드" Style="{StaticResource FieldLabel}" />
                                 <ComboBox x:Name="TrainingMode" SelectedValuePath="Id" DisplayMemberPath="Name"
                                           SelectionChanged="TrainingModeChanged" AutomationProperties.Name="학습 모드" />
-                                <TextBlock x:Name="TrainingHelp" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
+                                <TextBlock x:Name="TrainingHelp" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
                                 <DockPanel x:Name="CheckpointPanel" Visibility="Collapsed" Margin="0,8,0,0">
                                     <Button DockPanel.Dock="Right" Content="가중치 선택" Click="ChooseCheckpoint" Margin="6,0,0,0" />
                                     <TextBox x:Name="CheckpointInput" AutomationProperties.Name="초기 가중치 파일" />

@@ -14,7 +14,10 @@ public partial class ReviewPage : UserControl
     private sealed record Region(int Index, string Name);
     private const int DefaultView = -2, RawMask = -1, JudgedView = -3;
     private sealed record Row(int Index, string File, string Source, string Decision, double? Score,
-                              double? Milliseconds, BitmapImage? Thumbnail, string InputPath, string InputHash);
+                              double? Milliseconds, BitmapImage? Thumbnail, string InputPath, string InputHash)
+    {
+        public bool Marked { get; set; }
+    }
 
     private Workspace? workspace;
     private BitmapImage? originalImage, truthImage;
@@ -133,6 +136,7 @@ public partial class ReviewPage : UserControl
 
     private void ClearReview()
     {
+        ResetMarks();
         runId = "";
         archived = openedFromHistory = false;
         overrides = savedRules = null;
@@ -354,6 +358,7 @@ public partial class ReviewPage : UserControl
             if (openedFromHistory)
                 ClearReview();
             archived = false;
+            ResetMarks();
             runId = job.Id;
             await ResetReviewAsync();
         }
@@ -620,14 +625,7 @@ public partial class ReviewPage : UserControl
         int pageOffset = requestedOffset ?? offset;
         try
         {
-            var page = await workspace.RequestAsync("inference_results", new
-            {
-                project_path = attachedProject, run_id = runId, saved = archived, offset = pageOffset, limit = PerPage, search = Search.Text,
-                class_name = Classes.SelectedIndex > 0 ? Classes.SelectedItem : "", decision = Decisions.SelectedIndex > 0 ? Decisions.SelectedItem : "",
-                threshold = anomalyThreshold, sort = Order.SelectedValue, descending = Descending.IsChecked == true,
-                segment_rules = overrides,
-                thumbnails = GridMode.IsChecked == true,
-            });
+            var page = await workspace.RequestAsync("inference_results", PageRequest(pageOffset));
             if (revision != pageRevision)
                 return;
             resultModel = Text(page, "result_model");
@@ -651,6 +649,7 @@ public partial class ReviewPage : UserControl
                     new Row(row.GetProperty("index").GetInt32(), Text(row, "filename"), Text(row, "source_class"),
                             Text(row, "decision"), Number(row, "display_score"), Number(row, "elapsed_sec") * 1000,
                             Decode(Text(row, "thumbnail_png")), Text(row, "input_path"), Text(row, "input_sha256"))).ToArray();
+                foreach (var row in rows) row.Marked = marked.Contains(row.Index);
                 count = page.GetProperty("filtered_total").GetInt32();
                 offset = pageOffset;
                 PrevPageButton.IsEnabled = offset > 0;
@@ -755,13 +754,29 @@ public partial class ReviewPage : UserControl
 
     internal bool HasCleanProject(string checkpoint) =>
         selectedModel == checkpoint && modelPath == "" && keyPath == "" && runId == "" &&
-        VisibleResults == 0 && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
+        VisibleResults == 0 && marked.Count == 0 && SelectedOnly.IsChecked != true && Classes.Items.Count == 0 && Decisions.Items.Count == 0 &&
         Regions.Items.Count == 0 && Original.Source is null && Result.Source is null;
 
     internal async Task VerifyTruthNavigationAsync()
     {
         if (truthImage is null || Rows.Items.Count < 2)
             throw new InvalidDataException("정답 비교에 필요한 검증 이미지와 마스크를 확인하세요.");
+        int initialCount = count;
+        var target = (Row)Rows.Items[1];
+        SetMark(target, true);
+        SelectedOnly.IsChecked = true;
+        await LoadPageAsync(0);
+        if (VisibleResults != 1 || Rows.Items[0] is not Row { Marked: true } kept || kept.Index != target.Index)
+            throw new InvalidDataException("선택한 행만 보기에서 원본 번호가 달라졌습니다.");
+        SelectedOnly.IsChecked = false;
+        await LoadPageAsync(0);
+        await SelectMatchingAsync();
+        if (marked.Count != initialCount)
+            throw new InvalidDataException("필터 통과 행이 모두 선택되지 않았습니다.");
+        ResetMarks();
+        await LoadPageAsync(0);
+        if (count != initialCount || Rows.Items.Cast<Row>().Any(item => item.Marked))
+            throw new InvalidDataException("선택 해제 후 결과가 복구되지 않았습니다.");
         TruthToggle.IsChecked = true;
         RefreshSource();
         var first = Original.Source;

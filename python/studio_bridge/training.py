@@ -4,8 +4,10 @@ from copy import deepcopy
 from dataclasses import asdict
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 from core.model_registry import installed_model_path, registry_with_installed_packs
+from core.model_selection import LABELS, available_metrics, selection_policy
 from core.project import AugmentationConfig, ModelConfig, TrainingConfig
 from core.training_modes import (
     BUILTIN_ADAPTER_IDS, BUILTIN_SCRATCH_ONLY_IDS, MODE_HELP, MODE_LABELS, SAM2_ADAPTER_IDS, UPSTREAM_ADAPTER_IDS,
@@ -182,6 +184,66 @@ def _mode_asset(project, mode):
             "status": "present_unverified" if path else "missing"}
 
 
+def _best_choices(task, mode, capabilities):
+    """Send both the persisted key and the engine's actual selection rule to WPF."""
+    engine = capabilities["engine"]
+    fixed = None
+    if capabilities.get("patchcore"):
+        fixed = "정상 특징을 한 번 수집합니다. 에폭별 Best 비교가 없습니다."
+    elif engine == "sam2":
+        fixed = "검증 Prompt Dice가 가장 높은 에폭을 저장합니다."
+    elif engine == "upstream" and task == "classify":
+        # The native worker consumes event.is_best. It cannot override the
+        # upstream classifier's decision using a metric computed afterwards.
+        fixed = "LibreYOLO가 선택한 Best 체크포인트를 저장합니다."
+    if fixed:
+        return [{"id": "engine_default", "label": LABELS["engine_default"], "description": fixed}]
+    choices = []
+    for metric in available_metrics(engine, task):
+        policy = selection_policy(SimpleNamespace(selection_metric=metric, training_mode=mode), engine, task)
+        label = LABELS[metric]
+        if metric == "engine_default":
+            label += " · " + LABELS[policy.metric]
+        choices.append({"id": metric, "label": label, "description": policy.describe()})
+    return choices
+
+
+def training_region_index(project, cancelled):
+    """Measure only train labels in the active crop. Do not read a holdout mask."""
+    import numpy as np
+    from core.class_management import IMAGE_EXTENSIONS, _walk_files
+    from core.dataset_editor import sidecars, split_root
+    from core.dataset_regions import _components
+    from core.mask_annotations import load_mask_document
+    from dataset.center_crop import center_crop_box, configured_center_crop
+
+    records = []
+    if project.task != "segment":
+        return {"images": records}
+    crop = configured_center_crop(project.training)
+    for path in _walk_files(split_root(project, "train")):
+        if cancelled():
+            raise InterruptedError("학습 결함 크기 분석 취소")
+        if path.suffix.lower() not in IMAGE_EXTENSIONS or not sidecars(project, path, "train"):
+            continue
+        try:
+            document = load_mask_document(project, path, "train")
+            document.ensure_object_ids(str(path.resolve()))
+            pixels = document.render(copy_pixels=False)
+            x, y, right, bottom = center_crop_box((document.width, document.height), crop)
+            pixels = pixels[y:bottom, x:right]
+            owners = document._owners[y:bottom, x:right] if document.shapes else None
+            regions = []
+            for cls in np.unique(pixels):
+                if cls not in (0, 255):
+                    regions.extend({**item, "class": project.data.class_names[int(cls)]}
+                                   for item in _components(pixels, owners, int(cls), document))
+            records.append({"path": str(path), "size": [right-x, bottom-y], "region_items": regions})
+        except (ValueError, OSError) as error:
+            raise ValueError(f"학습 정답을 확인하세요. {path.name} · {error}") from error
+    return {"images": records}
+
+
 def training_options(project, model_id=None):
     """Describe existing native/pack execution choices and selected model form defaults."""
     project = deepcopy(project)
@@ -205,6 +267,7 @@ def training_options(project, model_id=None):
     for key in _native_modes(project.task, model_id) if selected["operation"] == "train" else ():
         capabilities = training_capabilities(project.task, key, cfg.anomaly_method, model_id=model_id)
         capabilities["patchcore"] = patchcore
+        capabilities["best_choices"] = _best_choices(project.task, key, capabilities)
         needs_checkpoint = key.endswith(("_resume", "_transfer"))
         if key.endswith("_resume"):
             extensions = [".pt", ".pth", ".tar"]
@@ -224,6 +287,8 @@ def training_options(project, model_id=None):
     default_mode = next((row for row in modes if row["id"] == cfg.training_mode), None)
     if default_mode:
         caps = default_mode["capabilities"]
+        if cfg.selection_metric not in {row["id"] for row in caps["best_choices"]}:
+            cfg.selection_metric = "engine_default"
         if caps.get("layer_debug") and not cfg.layer_debug_enabled:
             cfg.layer_debug_patterns = caps["default_layer_patterns"]
         if not caps["patch_training"]:
@@ -303,6 +368,11 @@ def apply_training_options(project, options):
         project.model.pretrained_weights = ""
     if _configure_patchcore_fit(project):
         _validate_patchcore(cfg)
+    caps = training_capabilities(project.task, mode, cfg.anomaly_method, model_id=model_id)
+    if cfg.selection_metric not in {row["id"] for row in _best_choices(project.task, mode, caps)}:
+        if "selection_metric" in checked:
+            raise ValueError(f"이 모델에서 지원하지 않는 Best 기준입니다. {cfg.selection_metric}")
+        cfg.selection_metric = "engine_default"
     if model_id in EFFICIENTNET_IDS and cfg.efficientnet_model != model_id:
         raise ValueError("EfficientNet 모델 ID와 백본 선택이 다릅니다.")
     if model_id in FIXED_INPUT_IDS and not cfg.original_size_training and cfg.input_size != spec.input_size[0]:

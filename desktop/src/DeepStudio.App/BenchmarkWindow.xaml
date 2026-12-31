@@ -13,6 +13,7 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <TextBlock Text="실행기와 정밀도 비교" Style="{StaticResource Heading}" />
+                    <TextBlock x:Name="ReferenceNote" Margin="0,0,0,6" TextWrapping="Wrap" Foreground="{StaticResource TextSecondary}"/>
                     <DockPanel Margin="0,0,0,6">
                         <TextBlock DockPanel.Dock="Left" Width="154" Text="기준 FP32 배포 JSON" VerticalAlignment="Center" />
                         <Button DockPanel.Dock="Right" Content="찾기" Tag="Fp32" Click="PickJson" Margin="6,0,0,0" />

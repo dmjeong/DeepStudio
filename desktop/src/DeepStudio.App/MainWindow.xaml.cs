@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         {
             // Reset only after the engine has accepted the new project (including a reopen).
             Dataset.ResetDocument();
+            Generation.ResetProject();
             Review.ResetProject();
             trainingProject = "";
             SetExportOptions(new());
@@ -252,7 +253,8 @@ public partial class MainWindow : Window
             await CheckTrainingAsync(model.Name, options);
             return;
         }
-        await workspace.TrainModelAsync(model.Name, options);
+        if (await ConfirmTrainingResolutionAsync(model, mode, options))
+            await workspace.TrainModelAsync(model.Name, options);
     }
 
     internal async Task VerifyReviewAsync(string[] images)
@@ -324,7 +326,7 @@ public partial class MainWindow : Window
     private void OpenModelAnalysis(object sender, RoutedEventArgs e) => Navigation.SelectedItem = AnalysisLink;
 
     private void OpenBenchmark(object sender, RoutedEventArgs e) =>
-        new BenchmarkWindow(workspace) { Owner = this }.ShowDialog();
+        new BenchmarkWindow(workspace, exportOptions) { Owner = this }.ShowDialog();
 
     private async void Cancel(object sender, RoutedEventArgs e) => await workspace.CancelAsync();
 

@@ -97,6 +97,7 @@ public partial class DatasetPage : UserControl
     internal async Task VerifyEditorAsync()
     {
         await ActivateAsync();
+        VerifyImageBatch();
         var edited = mask ?? throw new InvalidDataException(Note.Text);
         const int row = 8;
         const int column = 4;
@@ -193,13 +194,42 @@ public partial class DatasetPage : UserControl
             Note.Text = "이미지를 가져올 클래스를 선택하세요.";
             return;
         }
-        var choose = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
-        if (choose.ShowDialog(Window.GetWindow(this)) != true || !CanLeaveImage())
+        string project = loadedProject, digest = workspace.DatasetDigest;
+        string[] paths;
+        if (sender == ImportFolderButton)
+        {
+            var folder = new OpenFolderDialog { Title = "이미지 폴더 선택 · 하위 폴더 제외" };
+            if (folder.ShowDialog(Window.GetWindow(this)) != true)
+                return;
+            string directory = folder.FolderName;
+            SetLoading(true);
+            try { paths = await Task.Run(() => FolderImagePaths(directory)); }
+            catch (Exception error) { Note.Text = error.Message; return; }
+            finally { SetLoading(false); }
+            if (paths.Length == 0)
+            {
+                Note.Text = "선택한 폴더에 이미지가 없습니다. 하위 폴더는 포함하지 않습니다.";
+                return;
+            }
+            string target = IsImageClassTask ? $"{split} / {label?.Name}" : split;
+            if (MessageBox.Show(Window.GetWindow(this), $"{folder.FolderName}\n\n바로 아래 이미지 {paths.Length:N0}장을 {target}에 복사할까요?",
+                "폴더 추가", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+        }
+        else
+        {
+            var choose = new OpenFileDialog { Multiselect = true, Filter = "이미지|*.png;*.bmp;*.jpg;*.jpeg;*.tif;*.tiff" };
+            if (choose.ShowDialog(Window.GetWindow(this)) != true)
+                return;
+            paths = choose.FileNames;
+        }
+        if (workspace.ProjectPath != project || loadedProject != project || workspace.DatasetDigest != digest ||
+            loadedSplit != split || !CanLeaveImage())
             return;
         await ApplyDatasetEditAsync(new
         {
-            action = "import", target_split = split, class_name = label?.Name ?? "", paths = choose.FileNames,
-        });
+            action = "import", target_split = split, class_name = label?.Name ?? "", paths,
+        }, $"{split}에 이미지 {paths.Length:N0}장을 가져왔습니다.");
     }
 
     private async void MoreImages(object sender, RoutedEventArgs e) => await ReadImagesAsync(true);
@@ -596,7 +626,8 @@ public partial class DatasetPage : UserControl
         UndoButton.IsEnabled = ready && (mask?.CanUndo == true || boxEditing?.CanUndo == true);
         RedoButton.IsEnabled = ready && (mask?.CanRedo == true || boxEditing?.CanRedo == true);
         SaveButton.IsEnabled = ready && (mask?.IsDirty == true || boxEditing?.IsDirty == true);
-        ImportButton.IsEnabled = !loading && !WorkspaceBusy() && !string.IsNullOrWhiteSpace(loadedProject);
+        ImportFolderButton.IsEnabled = ImportButton.IsEnabled = ready && !string.IsNullOrWhiteSpace(loadedProject);
+        BatchImagesButton.IsEnabled = ready && source.Count > 0 && !IsDirty && workspace?.ProjectPath == loadedProject;
         MoveImageButton.IsEnabled = ready && loadedImage is not null;
         ChangeImageClassButton.IsEnabled = ready && loadedImage is not null && (datasetTask == "classify" ||
             datasetTask == "anomaly" && loadedSplit == "test");

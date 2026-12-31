@@ -299,3 +299,65 @@ def test_deployed_review_matches_native_crop_and_respects_rule_overrides(tmp_pat
     mismatch = engine.infer(str(image))
     assert mismatch.status == "ok" and mismatch.details["segmentation_evaluation"]["status"] == "error"
     assert "ground_truth" not in mismatch.details
+
+
+def test_wpf_checkpoint_only_benchmark_uses_disjoint_defaults_and_discards_reference(tmp_path):
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    import torch
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+
+    state = tmp_path / "state"
+    with connection(state) as call:
+        project = call("project_create", {"name": "비교", "task": "segment", "path": str(tmp_path / "project"),
+                                          "class_names": ["defect"]})["project"]
+        options = {"project_path": project["filepath"]}
+        assert call("precision_defaults", options)["split"] == ""
+        for name in ("train", "val", "test"):
+            folder = Path(project["data"][name + "_dir"]) / "lot"
+            folder.mkdir()
+            Image.new("L", (64, 32), 120).save(folder / "원본.png")
+            defaults = call("precision_defaults", options)
+            assert defaults["split"] == name
+            assert Path(defaults["image_dir"]) == folder.parent.resolve()
+            assert defaults["calibration_dir"] == ("" if name == "train" else str(Path(project["data"]["train_dir"]).resolve()))
+        assert defaults["validation_dir"] == str(Path(project["data"]["val_dir"]).resolve())
+
+    weights = tmp_path / "기준.pt"
+    net = build_builtin_model("unet_lite", 2, 1).eval()
+    torch.save(make_builtin_checkpoint("unet_lite", net, num_classes=2, input_size=(32, 64),
+                                      in_channels=1, class_names=["bg", "defect"]), weights)
+    output = _run_worker(state, {**options, "image_dir": defaults["image_dir"], "checkpoint_path": str(weights),
+                                 "validation_dir": defaults["validation_dir"], "thread_counts": [1], "repeats": 1, "warmup": 0, "image_count": 1, "stage_timeout": 60})
+    assert output["rows"][0]["precision"] == "FP32" and output["rows"][0]["status"] == "완료"
+    assert Path(output["report_path"]).parent == Path(project["project_dir"]) / "exports"
+    assert weights.is_file() and not list(tmp_path.rglob("*.onnx"))
+
+
+def test_wpf_reference_rejects_arbitrary_export_targets_and_uses_explicit_manifest_first(tmp_path):
+    request = _request(tmp_path)
+    checkpoint = tmp_path / "weights.pth"
+    checkpoint.touch()
+    assert "checkpoint_export" not in precision_job._options(dict(request, checkpoint_path=str(checkpoint)))
+    request.pop("fp32_path")
+    for invalid in ({"checkpoint_path": "a.pt"}, {"checkpoint_path": str(tmp_path / "unknown.pt")},
+                    {"opset": 25}, {"region_size": [True, 2]}, {"allow_precision_fallback": "yes"}):
+        with pytest.raises(ValueError):
+            precision_job._options({**request, "checkpoint_path": str(checkpoint), **invalid})
+    resolved = precision_job._options({**request, "checkpoint_path": str(checkpoint), "region_size": [640, 640],
+                                        "checkpoint_export": {"verify": False, "output_path": "bad.onnx"}})
+    assert resolved["checkpoint_export"]["verify"] is True
+    assert "output_path" not in resolved["checkpoint_export"]
+    assert resolved["checkpoint_export"]["overrides"] == {"region_size": [640, 640]}
+
+
+
+def test_checkpoint_only_benchmark_refuses_unreadable_checkpoint_and_retains_error_report(tmp_path):
+    options = _request(tmp_path)
+    options.pop("fp32_path")
+    bad = tmp_path / "broken.pt"
+    bad.write_bytes(b"not a checkpoint")
+    job = precision_job.precision_benchmark(Context(tmp_path), {**options, "checkpoint_path": str(bad)})
+    assert job["status"] == "failed" and "안전 모드" in job["error"]
+    assert Path(job["output"]["report_path"]).is_file()
+    assert not list(tmp_path.rglob("*.onnx"))

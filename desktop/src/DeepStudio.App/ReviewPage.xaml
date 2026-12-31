@@ -152,6 +152,17 @@
                         <Button Content="중지" Click="Stop" Margin="0,6,0,0" Foreground="#AE1E3C" IsEnabled="{Binding CanCancel}"
                                 Visibility="{Binding CanCancel, Converter={StaticResource VisibleWhen}}"/>
                         <Border Height="1" Background="{StaticResource Divider}" Margin="0,16,0,12"/>
+                        <StackPanel Margin="0,0,0,12" Visibility="{Binding HasItems, ElementName=Classes, Converter={StaticResource VisibleWhen}}">
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock x:Name="MarkCount" Text="선택 0장" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="SelectedOnly" Content="선택한 행만 보기" Click="FilterMarks"/>
+                            </DockPanel>
+                            <UniformGrid Columns="2">
+                                <Button x:Name="MarkAll" Click="SelectMatching" Content="표시 행 선택" Padding="4,4" Margin="0,0,3,0"
+                                        ToolTip="현재 필터를 통과한 모든 페이지의 행을 추가로 선택합니다."/>
+                                <Button Click="ClearMarks" Content="선택 해제" Padding="4,4" Margin="3,0,0,0"/>
+                            </UniformGrid>
+                        </StackPanel>
                         <TextBlock Text="기록 및 비교" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
                         <StackPanel IsEnabled="{Binding CanEdit}">
                             <Button Style="{StaticResource ReviewLink}" Click="OpenRuns" AutomationProperties.Name="보관 열기">
@@ -379,6 +390,15 @@
                                   SelectionChanged="ShowRow" CanUserSortColumns="True" GridLinesVisibility="Horizontal"
                                   AutomationProperties.AutomationId="InferenceRows">
                             <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="선택" Width="52" CanUserSort="False">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding Marked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      Click="ToggleMark" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                      AutomationProperties.Name="{Binding File, StringFormat='결과 선택 {0}'}"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="파일" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding File}" Width="2*"/>
                                 <DataGridTextColumn Header="정답 클래스" ElementStyle="{StaticResource ReviewCell}" Binding="{Binding Source, TargetNullValue=—}" Width="*"/>
                                 <DataGridTemplateColumn Header="판정" SortMemberPath="Decision" CellTemplate="{StaticResource DecisionLabel}" Width="*"/>

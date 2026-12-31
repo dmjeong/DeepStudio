@@ -1,0 +1,33 @@
+name: WPF Windows CUDA package verification
+on:
+  push:
+    branches: [wpf]
+    paths:
+      - desktop/scripts/wpf_runtime.py
+      - desktop/installer/Prepare-GPU-Pack.cmd
+      - desktop/scripts/verify_windows_gpu_pack.py
+      - .github/workflows/wpf-gpu-pack.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-windows-wheels:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QT_QPA_PLATFORM: offscreen
+      MLFLOW_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Prepare builder
+        run: python -m pip install numpy pillow onnxruntime==1.29.0 cryptography truststore==0.10.4 certifi
+      - name: Verify the IT command, isolated CUDA packages and CPU fallback on Windows without a GPU
+        run: python desktop/scripts/verify_windows_gpu_pack.py

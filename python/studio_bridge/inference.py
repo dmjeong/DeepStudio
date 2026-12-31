@@ -141,9 +141,46 @@ def zero_alarm(root, project, data):
     return {"rules": {"per_class": {}, **result["rules"]}, "class_names": names, "summary": "\n".join(lines)}
 
 
+def precision_defaults(project):
+    """Prefer independent test inputs; never prefill the same split for calibration."""
+    from core.class_management import IMAGE_EXTENSIONS
+
+    def available(key):
+        folder = getattr(project.data, key + "_dir", "")
+        if not folder:
+            return ""
+        path = Path(folder)
+        try:
+            if path.is_dir() and any(p.suffix.lower() in IMAGE_EXTENSIONS and p.is_file() for p in path.rglob("*")):
+                return str(path.resolve())
+        except OSError:
+            pass
+        return ""
+
+    splits = {key: available(key) for key in ("test", "val", "train")}
+    split = next((name for name, path in splits.items() if path), "")
+    images = splits.get(split, "")
+    train = splits["train"]
+    if train and images and (Path(train).is_relative_to(images) or Path(images).is_relative_to(train)):
+        train = ""
+    return {"split": split, "image_dir": images, "calibration_dir": train,
+            "validation_dir": splits["val"] or splits["test"] or splits["train"]}
+
+
 def review(root, project, data):
     records = list(_records(root))
     options = {key: data[key] for key in ("class_name", "decision", "search", "sort", "descending", "threshold", "segment_rules") if key in data}
+    selected = data.get("selected", [])
+    selected_only = data.get("selected_only", False)
+    matching_only = data.get("matching_indices_only", False)
+    if (not isinstance(selected, list) or any(type(index) is not int or index < 0 for index in selected)
+            or not isinstance(selected_only, bool) or not isinstance(matching_only, bool)):
+        raise ValueError("선택한 결과 번호와 필터 조건을 확인하세요.")
+    options.update(selected=selected, selected_only=selected_only)
+    if matching_only:
+        # Select every match across pages without serializing images or input paths.
+        matched = review_page(records, project=project, offset=0, limit=len(records), **options)
+        return {"indices": [row["index"] for row in matched["results"]]}
     # The table needs only display fields. Load the defect/IoU arrays on row selection.
     page = review_page(records, project=project, offset=data.get("offset", 0), limit=data.get("limit", 100), **options)
     segment = next((row["details"] for row in records if row.get("task") == "segment"

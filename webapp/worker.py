@@ -1043,9 +1043,8 @@ def gen_studio_manage(context, payload):
 
 
 def training_advice(context, payload):
-    from core.dataset_editor import scan_dataset
     from core.training_advisor import advise
-    from studio_bridge.training import OPTION_DEFAULTS, _validated
+    from studio_bridge.training import OPTION_DEFAULTS, _validated, training_region_index
 
     project = restore_project(payload["project"])
     draft = payload.get("draft", {})
@@ -1055,14 +1054,14 @@ def training_advice(context, payload):
     if not isinstance(draft, dict) or set(draft) - fields:
         raise ValueError("자동 설정에 사용할 학습 조건이 올바르지 않습니다.")
     draft = {key: _validated(value, OPTION_DEFAULTS[key], key) for key, value in draft.items()}
+    for key, value in draft.items():
+        setattr(project.model if key == "model_id" else project.training, key, value)
     try:
-        index = scan_dataset(project, context.cancelled)
+        index = training_region_index(project, context.cancelled)
     except InterruptedError:
         return {"status": "cancelled", "output": {}}
     if context.cancelled():
         return {"status": "cancelled", "output": {}}
-    for key, value in draft.items():
-        setattr(project.model if key == "model_id" else project.training, key, value)
     return {"status": "completed", "output": advise(project, index)}
 
 

@@ -92,6 +92,7 @@ class StudioBridge:
             "training_options": self.training_options,
             "inference_runs": self.inference_runs,
             "inference_validation_images": self.inference_validation_images,
+            "precision_defaults": self.precision_defaults,
             "inference_results": self.inference_results,
             "inference_zero_alarm": self.inference_zero_alarm,
             "inference_image": self.inference_image,
@@ -400,6 +401,11 @@ class StudioBridge:
         project, source = self._inference_source(data)
         return zero_alarm(source, project, data)
 
+    def precision_defaults(self, data):
+        from .inference import precision_defaults
+
+        return precision_defaults(self._load_project(data.get("project_path")))
+
     def inference_validation_images(self, data):
         from core.inference_review import validation_images
 
@@ -424,7 +430,7 @@ class StudioBridge:
         from gen.project_generation import ProjectGenerationStore, class_options
         from gen.defect_generator import DEFECT_INFO
 
-        project = self._load_project(data.get("project_path"))
+        project = self._load_project(data.get("project_path"), data.get("project_digest"))
         store = ProjectGenerationStore(project)
         key = data.get("batch_id")
         if not key:

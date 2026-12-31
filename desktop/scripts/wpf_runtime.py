@@ -105,6 +105,53 @@ def verify_wheels(folder):
             raise SetupError(f"GPU-03 · 누락 또는 SHA-256 불일치 — {name}")
 
 
+def prepare_pack(parent: Path):
+    """Explicit IT command only. The application itself always installs offline."""
+    from urllib.parse import quote
+    from urllib.request import urlopen
+
+    if not parent.is_absolute():
+        raise SetupError("NET-04 · 설치 파일을 모을 폴더의 전체 경로를 입력하세요.")
+    folder = parent / PACK
+    try:
+        if folder.is_symlink():
+            raise SetupError("GPU-03 · 링크가 아닌 배포 폴더를 선택하세요.")
+        if folder.exists():
+            verify_wheels(folder)
+            progress("기존 GPU 팩의 SHA-256 확인 완료")
+            return folder
+        parent.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(parent).free < 3_600_000_000:
+            raise SetupError("DISK-06 · GPU 파일 준비에 3.6GB 이상의 여유 공간이 필요합니다.")
+        with tempfile.TemporaryDirectory(dir=parent, prefix=".gpu-prepare-") as scratch:
+            staging = Path(scratch) / PACK
+            staging.mkdir()
+            for name, expected in PINS.items():
+                url = "https://download.pytorch.org/whl/cu128/" + quote(name)
+                progress(f"PyTorch 공식 파일 수신 중 · {name}")
+                digest, total = hashlib.sha256(), 0
+                with urlopen(url, timeout=120) as response, (staging / name).open("xb") as stream:
+                    if not response.geturl().startswith("https://"):
+                        raise SetupError("NET-04 · HTTPS 주소만 사용할 수 있습니다.")
+                    while chunk := response.read(2**20):
+                        total += len(chunk)
+                        if total > 3_600_000_000:
+                            raise SetupError("GPU-03 · 승인 파일의 크기 범위를 초과했습니다.")
+                        stream.write(chunk)
+                        digest.update(chunk)
+                        if total // (256 * 2**20) != (total - len(chunk)) // (256 * 2**20):
+                            progress(f"{total // 2**20} MiB")
+                if digest.hexdigest() != expected:
+                    raise SetupError(f"GPU-03 · 내려받은 파일의 SHA-256이 일치하지 않습니다. {name}")
+            # Windows rename refuses to replace an existing directory. Concurrent
+            # readers see either no GPU pack or both verified files at once.
+            staging.rename(folder)
+        return folder
+    except OSError as error:
+        raise SetupError("NET-04 · GPU 파일 준비 실패. 네트워크·인증서·저장 공간·폴더 권한을 확인하거나 "
+                         "IT가 준비한 팩을 사용하세요. " + str(error)) from error
+
+
 def installed_key(root):
     # Removing the IT key from a managed installation must not downgrade policy.
     path = root / "runtime" / "gpu-public.pem"
@@ -419,7 +466,7 @@ def setup_lock(cache):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("auto", "retry", "install", "cpu", "rollback", "test", "probe-cpu", "probe-gpu", "sign"))
+    parser.add_argument("action", choices=("auto", "retry", "install", "cpu", "rollback", "test", "probe-cpu", "probe-gpu", "sign", "prepare"))
     parser.add_argument("--source", type=Path)
     parser.add_argument("--signing-key", type=Path)
     args = parser.parse_args()
@@ -436,6 +483,11 @@ def main():
         print(probe_training(args.action == "probe-gpu"))
         return
     root = Path(__file__).resolve().parent
+    if args.action == "prepare":
+        pack = prepare_pack(args.source or root.parent / "RuntimeCache")
+        print(f"GPU 파일 검증 완료 · {pack}")
+        print("사내 서명 빌드는 IT 서명이 추가로 필요합니다. 설치 PC에서 DeepStudio Repair의 자동 설정을 다시 실행하세요.")
+        return
     cache = root.parent / "Accelerators" / root.name
     cache.mkdir(parents=True, exist_ok=True)
     folders = [args.source]

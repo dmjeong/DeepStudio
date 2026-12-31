@@ -19,12 +19,24 @@ public partial class BenchmarkWindow : Window
     private string? reportPath;
     private bool running;
 
-    internal BenchmarkWindow(Workspace workspace)
+    private readonly ExportOptions settings;
+    private readonly string? checkpoint;
+    private string? validationFolder;
+
+    internal BenchmarkWindow(Workspace workspace, ExportOptions? options = null)
     {
         this.workspace = workspace;
         InitializeComponent();
         Results.ItemsSource = rows;
-        if (workspace.LatestExport is { } export)
+        settings = options ?? new();
+        bool encrypted = workspace.LatestExport?.OutputPath.EndsWith(".dvsenc", StringComparison.OrdinalIgnoreCase) == true;
+        if (!encrypted && settings.Merge is null && Workspace.IsExportCheckpoint(workspace.ExportCheckpointPath))
+            checkpoint = workspace.ExportCheckpointPath;
+        ReferenceNote.Text = checkpoint is null
+            ? "기준 FP32 배포 JSON을 선택하세요. 암호화 모델은 비교에 사용하지 않습니다."
+            : $"FP32 칸이 비면 {Path.GetFileName(checkpoint)}에서 임시 생성합니다. 보고서는 프로젝트 exports 폴더에 남깁니다.";
+        ReferenceNote.ToolTip = checkpoint;
+        if (workspace.BenchmarkInputs(settings) is { } export)
         {
             Fp32.Text = export.Fp32;
             ExistingFp16.Text = export.Fp16;
@@ -32,21 +44,54 @@ public partial class BenchmarkWindow : Window
             ExistingInt8.Text = export.Int8;
             Int8.IsChecked = export.Int8.Length > 0;
         }
+        if (Directory.Exists(settings.Calibration)) Calibration.Text = settings.Calibration;
+        if (workspace.ProjectPath.Length != 0) Loaded += ApplyFolders;
+    }
+
+    private async void ApplyFolders(object sender, RoutedEventArgs e)
+    {
+        Loaded -= ApplyFolders;
+        var project = workspace.ProjectPath;
+        Start.IsEnabled = false;
+        try
+        {
+            var paths = await workspace.RequestAsync("precision_defaults", new { project_path = project });
+            if (!IsVisible || running || project != workspace.ProjectPath) return;
+            if (Images.Text.Length == 0 && !Images.IsKeyboardFocusWithin)
+            {
+                Images.Text = paths.GetProperty("image_dir").GetString() ?? "";
+                var split = paths.GetProperty("split").GetString();
+                if (split is "train" or "val")
+                    ReferenceNote.Text += $"  ·  test 폴더에 이미지가 없어 {split} 이미지를 사용합니다. 독립 시험용 폴더를 권장합니다.";
+            }
+            if (Calibration.Text.Length == 0 && !Calibration.IsKeyboardFocusWithin)
+                Calibration.Text = paths.GetProperty("calibration_dir").GetString() ?? "";
+            validationFolder = paths.GetProperty("validation_dir").GetString();
+        }
+        catch (Exception error) { Status.Text = "기본 폴더 확인 실패 · " + error.Message; }
+        finally { if (!running) Start.IsEnabled = true; }
     }
 
     private async void Compare(object sender, RoutedEventArgs e)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(Fp32.Text))
-                throw new ArgumentException("비교 기준으로 사용할 FP32 배포 JSON을 선택하세요.");
+            bool temporary = string.IsNullOrWhiteSpace(Fp32.Text);
+            if (temporary && !Workspace.IsExportCheckpoint(checkpoint))
+                throw new ArgumentException("비교 기준으로 사용할 FP32 배포 JSON 또는 학습 체크포인트를 선택하세요.");
+            string? validation = settings.ValidateImages ? settings.Validation ?? validationFolder : null;
+            if (temporary && settings.ValidateImages && !Directory.Exists(validation))
+                throw new ArgumentException("내보내기 설정에서 실제 검증 이미지 폴더를 확인하세요.");
             if (!int.TryParse(ImageCount.Text, CultureInfo.InvariantCulture, out int images) ||
                 !int.TryParse(Repeats.Text, CultureInfo.InvariantCulture, out int repeats) ||
                 !int.TryParse(Timeout.Text, CultureInfo.InvariantCulture, out int timeout))
                 throw new ArgumentException("이미지 수·반복 횟수·단계 시간은 정수로 입력하세요.");
             await CompareAsync(new
             {
-                kind = "precision_benchmark",
+                kind = "precision_benchmark", project_path = temporary ? workspace.ProjectPath : null,
+                checkpoint_path = temporary ? checkpoint : null, opset = settings.Opset,
+                region_size = settings.Region, allow_precision_fallback = settings.Fallback,
+                validation_dir = validation,
                 fp32_path = Fp32.Text.Trim(), image_dir = Images.Text.Trim(),
                 mask_dir = OptionalPath(Masks), calibration_dir = OptionalPath(Calibration), ramp_path = OptionalPath(Ramp),
                 fp16_path = OptionalPath(ExistingFp16), int8_path = OptionalPath(ExistingInt8),
