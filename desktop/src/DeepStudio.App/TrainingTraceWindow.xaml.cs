@@ -18,6 +18,7 @@ public partial class TrainingTraceWindow : Window
     private readonly ObservableCollection<Feature> features = [];
     private readonly string root;
     private long offset;
+    private DateTime lastWrite;
     private bool reading, finished;
     private string? selected;
     private int revision;
@@ -29,8 +30,20 @@ public partial class TrainingTraceWindow : Window
         Logs.ItemsSource = messages;
         Layers.ItemsSource = features;
         Pages.SelectedIndex = layers ? 1 : 0;
-        timer.Tick += async (_, _) => { if (Follow.IsChecked == true) await LoadAsync(); };
-        Loaded += async (_, _) => { await SelectLatestAsync(); timer.Start(); };
+        timer.Tick += async (_, _) =>
+        {
+            if (Follow.IsChecked != true) return;
+            if (Runs.Items.Count == 0 || (Runs.SelectedIndex == 0 && finished))
+            {
+                await SelectLatestAsync(onlyIfChanged: true);
+            }
+            else await LoadAsync();
+        };
+        Loaded += async (_, _) =>
+        {
+            await SelectLatestAsync();
+            if (IsLoaded) timer.Start();
+        };
         Closed += (_, _) => { timer.Stop(); ++revision; };
     }
 
@@ -46,10 +59,12 @@ public partial class TrainingTraceWindow : Window
         return JsonSerializer.Deserialize<JsonElement>(file);
     }
 
-    private async Task SelectLatestAsync()
+    private async Task SelectLatestAsync(bool onlyIfChanged = false)
     {
         try
         {
+            var stamp = Directory.GetLastWriteTimeUtc(root);
+            if (onlyIfChanged && lastWrite == stamp) return;
             var runs = await Task.Run(() =>
             {
                 List<Run> items = [];
@@ -66,8 +81,10 @@ public partial class TrainingTraceWindow : Window
                         catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
                         { items.Add(new(folder, $"기록 확인 필요 · {Path.GetFileName(folder)}")); }
                     }
-                return items.OrderByDescending(x => x.Label, StringComparer.Ordinal).ToList();
+                return items.OrderByDescending(x => char.IsAsciiDigit(x.Label[0]))
+                    .ThenByDescending(x => x.Label, StringComparer.Ordinal).ToList();
             });
+            lastWrite = stamp;
             Runs.ItemsSource = runs;
             if (runs.Count == 0) Info.Text = "아직 이 프로젝트에 학습 기록이 없습니다.";
             else Runs.SelectedIndex = 0;
@@ -163,7 +180,12 @@ public partial class TrainingTraceWindow : Window
             foreach (var row in delta.Rows) features.Add(row);
             if (Follow.IsChecked == true && delta.Logs.Count > 0 && Logs.Items.Count > 0)
                 Logs.ScrollIntoView(Logs.Items[Logs.Items.Count - 1]);
-            Info.Text = $"{delta.Status}    ·    로그 {messages.Count:N0}    ·    레이어 기록 {features.Count:N0}    ·    {folder}";
+            var status = delta.Status switch
+            {
+                "unclosed" => "기록 중 또는 종료 기록 없음", "completed" => "완료", "failed" => "실패",
+                "cancelled" => "중지", _ => delta.Status
+            };
+            Info.Text = $"{status}    ·    로그 {messages.Count:N0}    ·    레이어 기록 {features.Count:N0}    ·    {folder}";
         }
         catch (Exception e) { if (revision == stamp) Info.Text = e.Message; }
         finally { if (revision == stamp) reading = false; }

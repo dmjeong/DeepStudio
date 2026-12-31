@@ -735,7 +735,9 @@ public partial class DatasetPage : UserControl
         FinishPolygonButton.IsEnabled = !loading && !WorkspaceBusy() && polygonPoints.Count >= 3;
         DraftActions.IsEnabled = ready && !IsDirty;
         QueueDraft(ready);
-        UpdateGridControls(ready);
+        if (gridPickMask is not null && !IsLabeling)
+            Note.Text = "";
+        UpdateGridControls(ready && IsLabeling);
         UpdateAssistControls(ready);
         UpdateReviewControls(ready);
         UpdateMaskSelectionControls(ready);

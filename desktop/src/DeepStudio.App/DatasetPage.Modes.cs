@@ -152,7 +152,13 @@ public partial class DatasetPage
         var wasDirty = IsDirty;
         var editor = mask;
         var boxes = boxEditing;
+        if (editor is not null)
+        {
+            OpenAnnotationGrid(MaskGridButton, new RoutedEventArgs());
+            if (gridPickMask is null) throw new InvalidDataException("격자 기준 선택이 시작되지 않았습니다.");
+        }
         ManageTab.IsChecked = true;
+        if (gridPickMask is not null) throw new InvalidDataException("데이터 관리 탭에 격자 선택이 남았습니다.");
         if (!IsManaging || MaskTools.IsVisible || BoxTools.IsVisible || MoveTest.IsEnabled)
             throw new InvalidDataException("편집한 원본을 저장 전에 이동할 수 있습니다.");
         LabelTab.IsChecked = true;

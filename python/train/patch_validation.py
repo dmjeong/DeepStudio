@@ -15,14 +15,15 @@ from torch.nn import functional as F
 from dataset.opencv_preprocess import read_image
 from dataset.spatial_data import load_semantic_mask
 from runtime.dense_deployment import PreparedWindows, origins, region_pixels
-from train.checkpoint import tiling_contract
+from train.checkpoint import padded_region_size, tiling_contract
 from train.segmentation_loss import IGNORE_INDEX, SegmentationLoss
 
 
-def validation_metadata(model):
-    return {"validation_basis": "stitched_original_v1",
-            "validation_loss_basis": "stitched_mean_per_image_v1",
-            "validation_inference": "tiles" if getattr(model, "global_attention", False) else "whole_preferred"}
+def validation_metadata(model, *, force_tiles=False):
+    tiles = force_tiles or getattr(model, "global_attention", False)
+    return {"validation_basis": "stitched_original_v1" if tiles else "whole_original_v1",
+            "validation_loss_basis": "stitched_mean_per_image_v1" if tiles else "whole_mean_per_image_v1",
+            "validation_inference": "tiles" if tiles else "whole_preferred"}
 
 
 def check_resume_basis(checkpoint, current):
@@ -88,6 +89,22 @@ def _strips(model, config, pixels, batch_size, device, check_stop, on_batch):
             sums[:, tile - advance:] = 0
 
 
+def _whole(model, pixels, classes, device):
+    # Match the dense ONNX whole_image contract, including normalized right/bottom padding.
+    _, height, width = pixels.shape
+    h, w = padded_region_size((width, height))
+    inputs = torch.from_numpy(pixels).unsqueeze(0)
+    if (height, width) != (h, w):
+        inputs = F.pad(inputs, (0, w - width, 0, h - height))
+    logits = model(inputs.to(device))
+    if logits.shape != (1, classes, h, w):
+        raise ValueError("분할 전체 검증 출력이 클래스 수 또는 판정 영역 크기와 다릅니다.")
+    probabilities = logits[0, :, :height, :width].float().softmax(0).cpu().numpy()
+    if not np.isfinite(probabilities).all():
+        raise ValueError("분할 전체 검증 결과에 유한하지 않은 값이 있습니다.")
+    return [(0, height, probabilities)]
+
+
 def _score_image(strips, shape, mask, criterion, confusion, check_stop):
     """Reduce CE (+ soft Dice) per image without a full-resolution one-hot tensor.
 
@@ -148,6 +165,7 @@ def validate_patches(model, loader, criterion, device, check_stop, progress):
                   preprocessing={"tiling": contract})
     confusion = np.zeros((classes, classes), np.int64)
     total_loss, images, batches = 0., 0, 0
+    tiles = getattr(model, "global_attention", False) or getattr(dataset, "validation_force_tiles", False)
 
     def on_batch():
         nonlocal batches
@@ -162,9 +180,13 @@ def validate_patches(model, loader, criterion, device, check_stop, progress):
         image = read_image(image_path, dataset.in_channels)
         pixels = region_pixels(config, image[:, :, ::-1] if image.ndim == 3 else image)
         del image
-        strips = _strips(model, config, pixels, _batch_size(loader), device, check_stop, on_batch)
+        if tiles:
+            strips = _strips(model, config, pixels, _batch_size(loader), device, check_stop, on_batch)
+        else:
+            strips = _whole(model, pixels, classes, device)
+            on_batch()
         loss = _score_image(strips, pixels.shape[1:], mask, criterion, confusion, check_stop)
-        del pixels, mask
+        del strips, pixels, mask
         if loss is not None:
             total_loss += loss
             images += 1

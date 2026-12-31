@@ -61,7 +61,7 @@ class SegmentationDistiller:
             self.config["focus_class"] = teacher_names[1]
             self.config["loss"] = "binary_pixel_kl_ignore255"
 
-    def __call__(self, images, logits, masks, supervised_loss):
+    def __call__(self, images, logits, masks, supervised_loss, patch_extents=None):
         with torch.no_grad():
             if self.input_scale is not None:
                 images = images * self.input_scale + self.input_shift
@@ -69,6 +69,12 @@ class SegmentationDistiller:
                     width, height = self.original_size_region
                     images[..., height:, :] = 0
                     images[..., width:] = 0
+                elif patch_extents is not None:
+                    # Extents stay on the CPU in shuffled batch order. Never infer
+                    # padding from label 255, which also occurs inside real images.
+                    for item, (height, width) in enumerate(patch_extents.tolist()):
+                        images[item, :, height:, :] = 0
+                        images[item, :, :, width:] = 0
             teacher = self.teacher(images)
         logits = logits.float()
         teacher = teacher.float()

@@ -263,7 +263,8 @@ internal sealed class TrainingDashboardState : INotifyPropertyChanged
         var layers = At(snapshot, "layers");
         if (layers.ValueKind != JsonValueKind.Object)
             return;
-        LayerTitle = $"Epoch {Text(At(snapshot, "epoch"))} · Batch {Text(At(snapshot, "batch"))}";
+        string phase = Text(At(snapshot, "phase")) == "validation" ? "Val" : "Train";
+        LayerTitle = $"{phase} · Epoch {Text(At(snapshot, "epoch"))} · Batch {Text(At(snapshot, "batch"))}";
         Layers = layers.EnumerateObject().Select(pair =>
         {
             var record = pair.Value;

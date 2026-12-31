@@ -92,7 +92,8 @@ def test_best_follows_stitched_prediction_despite_reversed_tile_ranking(tmp_path
 
 
 @pytest.mark.parametrize("height,width,channels,scale", [(131,189,3,.77), (31,65,1,.45), (65,65,3,1.)])
-def test_restore_to_original_before_scoring_and_weighted_loss(tmp_path, height, width, channels, scale):
+@pytest.mark.parametrize("attention", [True, False])
+def test_restore_to_original_before_scoring_and_weighted_loss(tmp_path, height, width, channels, scale, attention):
     from core.segment_defects import upsample_labels
 
     rng = np.random.default_rng(904)
@@ -105,7 +106,7 @@ def test_restore_to_original_before_scoring_and_weighted_loss(tmp_path, height, 
     ds = loader.dataset
     ds.mean, ds.std = [.3] * channels, [.2] * channels
     model = torch.nn.Conv2d(channels, 3, kernel_size=3, padding=1)
-    model.global_attention = True
+    model.global_attention = attention
     with torch.no_grad():
         model.weight.copy_(torch.from_numpy(rng.normal(0, .12, model.weight.shape)))
         model.bias.zero_()
@@ -119,7 +120,7 @@ def test_restore_to_original_before_scoring_and_weighted_loss(tmp_path, height, 
     progress, metrics, report = [], {}, {}
     loss, miou = trainer._segmentation_epoch(model, loader, criterion, metrics_out=metrics,
                                              progress=progress.append, class_report_out=report)
-    assert progress == list(range(1, batch_count(loader) + 1))
+    assert progress == list(range(1, (batch_count(loader) if attention else 1) + 1))
     assert loss == metrics["val_loss"] == pytest.approx(float(expected), abs=2e-6)
     keep = target != 255
     truth, pred = target[keep], restored.argmax(0)[keep]
@@ -193,3 +194,32 @@ def test_epoch_layer_debug_observes_first_stitched_forward(tmp_path):
     for sample in calls[1::2]:
         assert sample["batch"] == 1 and sample["layers"]
         assert all("eval_output" in layer and "gradient" not in layer for layer in sample["layers"].values())
+
+
+def test_cnn_oom_restarts_all_originals_and_resumes_same_basis(tmp_path, monkeypatch):
+    from train import patch_validation
+    shape = (49, 77)
+    for i in (1, 2):
+        image = np.full(shape, 80 + i, np.uint8)
+        image[23:25, :] = 200
+        _save(tmp_path, image, (image > 100).astype(np.uint8), str(i))
+    whole, calls = patch_validation._whole, []
+    def exhaust(*args):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("out of memory")
+        return whole(*args)
+    monkeypatch.setattr(patch_validation, "_whole", exhaust)
+    args = dict(input_size=32, in_channels=1, num_classes=2, batch_size=2,
+                num_workers=0, patch_training=True, patches_per_image=2, class_report=True,
+                class_names=["background", "crack"], log=lambda _: None)
+    first = tmp_path / "initial"
+    trainer.train_builtin("unet_lite", tmp_path, epochs=2, output_dir=first, **args)
+    trainer.train_builtin("unet_lite", tmp_path, epochs=3, resume=first / "last.pt",
+                          output_dir=tmp_path / "resumed", **args)
+    assert len(calls) == 2
+    ckpt = torch.load(tmp_path / "resumed/last.pt", weights_only=True, map_location="cpu")
+    assert ckpt["training_config"]["validation_tiles_after_oom"]
+    assert ckpt["training_config"]["validation_basis"] == "stitched_original_v1"
+    for row in ckpt["metrics_history"]:
+        assert sum(c["support"] for c in row["per_class"]) == np.prod(shape) * 2

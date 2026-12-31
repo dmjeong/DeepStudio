@@ -638,7 +638,7 @@ class PatchSegmentationDataset(SegmentationDataset):
               └─ 나머지: 이미지 안 아무 위치 (배경 · 결함 없는 이미지 → 오검출 억제)
         검증: 이미지 전체를 겹치지 않게 덮는 고정 타일 (매 epoch 같은 점수)
 
-    패치가 이미지보다 크면 남는 부분은 이미지 0 / 마스크 255(학습 제외)로 채운다.
+    패치가 이미지보다 크면 증강·정규화 후 남는 부분을 이미지 0 / 마스크 255(학습 제외)로 채운다.
     디코딩한 이미지·마스크는 작업자 프로세스마다 메모리 한도(기본 1.5GB) 안에서 재사용한다.
     """
 
@@ -653,6 +653,9 @@ class PatchSegmentationDataset(SegmentationDataset):
         if not 0 <= defect_ratio <= 1:
             raise ValueError("결함 중심 패치 비율은 0~1이어야 합니다")
         self.patch_size = int(patch_size)
+        # The standard loader returns (image, mask). Only a teacher converting input
+        # statistics needs the real image extent to distinguish padding from ignore labels.
+        self.return_patch_extent = False
         self.defect_ratio = float(defect_ratio)
         # 배율 < 1: 이미지를 먼저 그만큼 줄인 뒤 패치를 자른다 (추론 계산량 ∝ 배율²).
         # 이미지는 모든 픽셀을 평균하는 축소(scale_image), 마스크는 작은 결함을 보존하는 축소(resize_label_mask).
@@ -686,6 +689,10 @@ class PatchSegmentationDataset(SegmentationDataset):
 
     def __len__(self) -> int:
         return len(self.pairs) * self.patches_per_image if self.is_train else len(self.tiles)
+
+    def enable_patch_extents(self) -> None:
+        """Include true sizes for every batch item only if some tiles require padding."""
+        self.return_patch_extent = any(min(size) < self.patch_size for size in self._sizes)
 
     def _load_native(self, index: int):
         """원본 해상도 이미지·마스크(없으면 전부 배경)와 결함 픽셀 위치 표본(최대 2만 개)."""
@@ -738,19 +745,13 @@ class PatchSegmentationDataset(SegmentationDataset):
         return (min(max(0, left), max(0, width - patch)), min(max(0, top), max(0, height - patch)))
 
     def _crop(self, image, mask, left, top):
-        """패치 하나. 이미지보다 크면 이미지 0, 마스크 255(학습 제외)로 채운다."""
+        """실제 영상만 잘라 증강한다. 오른쪽·아래 채움은 정규화한 뒤에 한다."""
         patch = self.patch_size
         piece_image = image[top:top + patch, left:left + patch]
         piece_mask = mask[top:top + patch, left:left + patch]
-        if piece_mask.shape != (patch, patch):
-            padded_image = np.zeros((patch, patch) + image.shape[2:], image.dtype)
-            padded_mask = np.full((patch, patch), 255, mask.dtype)
-            padded_image[:piece_image.shape[0], :piece_image.shape[1]] = piece_image
-            padded_mask[:piece_mask.shape[0], :piece_mask.shape[1]] = piece_mask
-            piece_image, piece_mask = padded_image, padded_mask
         return np.ascontiguousarray(piece_image), np.ascontiguousarray(piece_mask)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, ...]:
         if self.is_train:
             index = idx // self.patches_per_image
             image, mask, foreground = self._load_native(index)
@@ -759,8 +760,16 @@ class PatchSegmentationDataset(SegmentationDataset):
             index, left, top = self.tiles[idx]
             image, mask, _foreground = self._load_native(index)
         piece_image, piece_mask = self._crop(image, mask, left, top)
-        return self._augment_to_tensors(Image.fromarray(piece_image), Image.fromarray(piece_mask),
-                                        self.pairs[index][1])
+        tensor, labels = self._augment_to_tensors(Image.fromarray(piece_image), Image.fromarray(piece_mask),
+                                                  self.pairs[index][1])
+        height, width = labels.shape
+        if height < self.patch_size or width < self.patch_size:
+            padding = (0, self.patch_size - width, 0, self.patch_size - height)
+            tensor = torch.nn.functional.pad(tensor, padding, value=0)
+            labels = torch.nn.functional.pad(labels, padding, value=255)
+        if self.return_patch_extent:
+            return tensor, labels, torch.tensor((height, width))
+        return tensor, labels
 
     def class_pixel_counts(self, num_classes: int) -> List[int]:
         """원본 해상도 마스크의 클래스별 픽셀 수 (패치 학습은 줄이지 않으므로 원본 기준)."""

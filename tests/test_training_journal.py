@@ -195,7 +195,7 @@ def test_train_normalization_stitched_validation_and_trace_after_job_cleanup(tmp
     record = result["output"]["runs"][0]
     applied = record["config_snapshot"]["training"]
     assert applied["normalization_mode"] == "train"
-    assert applied["validation_basis"] == "stitched_original_v1"
+    assert applied["validation_basis"] == "whole_original_v1"
     assert 0.19 < applied["normalization_mean"][0] < 0.22
     assert applied["normalization_std"][0] > 0
     folder, = [p.parent for p in journal_root(ProjectManager.get_active_filepath(project)).glob("*/run.json")]

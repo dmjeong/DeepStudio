@@ -23,6 +23,10 @@ public partial class ModelAnalysisPage
         ["data.class_names"] = "클래스", ["data.val_dir"] = "검증 폴더",
         ["data.val_split"] = "검증 비율", ["data.input_size"] = "입력 크기",
         ["model.input_size"] = "모델 입력 크기", ["training.patch_training"] = "패치 학습",
+        ["training.normalization_mode"] = "정규화 선택", ["applied.normalization_mode"] = "실제 정규화",
+        ["training.normalization_mean"] = "채널별 평균", ["training.normalization_std"] = "채널별 표준편차",
+        ["training.validation_basis"] = "Best 평가 단위", ["training.validation_inference"] = "검증 추론 방식",
+        ["training.validation_loss_basis"] = "검증 손실 기준",
         ["training.patch_ratio"] = "패치 비율"
     };
 

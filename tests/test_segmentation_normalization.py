@@ -156,3 +156,84 @@ def test_gray_adapters_replicate_train_standardized_pixels():
                            net=lambda **kw: SimpleNamespace(logits=kw["pixel_values"]))
     logits, _ = TransformerSegmenter._outputs(head, x)
     torch.testing.assert_close(logits, x.repeat(1, 3, 1, 1))
+
+
+@pytest.mark.parametrize("channels", [1, 3])
+def test_scaled_patch_zero_padding_after_normalization_and_augmentation(tmp_path, channels):
+    import random
+    from dataset.loaders import create_segmentation_loaders
+    from runtime.dense_deployment import PreparedWindows, region_pixels
+    from train.checkpoint import tiling_contract
+
+    pixels = _images(tmp_path, channels)
+    train, val = create_segmentation_loaders(str(tmp_path), in_channels=channels, patch_size=32,
+                                             patches_per_image=1, patch_scale=.5, batch_size=2,
+                                             num_classes=2, num_workers=0, flip_prob=0)
+    mean, std = pixels.mean(axis=0).tolist(), pixels.std(axis=0).tolist()
+    config = dict(task="segment", input_height=32, input_width=32, input_channels=channels, num_classes=2,
+                  normalize_mean=mean, normalize_std=std, preprocessing={"tiling": tiling_contract(32, .5)})
+    for loader in (train, val):
+        ds = loader.dataset
+        ds.mean, ds.std = mean, std
+        image, labels = ds[0]
+        with Image.open(ds.pairs[0][0]) as handle:
+            raw = np.array(handle)
+        bgr = np.ascontiguousarray(raw[..., ::-1]) if channels == 3 else raw
+        deployed = PreparedWindows(config, region_pixels(config, bgr))[0][2]
+        torch.testing.assert_close(image, torch.from_numpy(deployed[0]))
+        assert not image[:, 24:, :].count_nonzero() and (labels[24:] == 255).all()
+
+    # Rotation, jitter and flipping must not transform the padding into actual pixels.
+    train.dataset.flip_prob, train.dataset.rotation, train.dataset.color_jitter = 1, 20, .3
+    seen = []
+    for _ in range(2):
+        random.seed(42)
+        torch.manual_seed(42)
+        seen.append(train.dataset[0])
+    assert torch.equal(seen[0][0], seen[1][0]) and torch.equal(seen[0][1], seen[1][1])
+    assert not seen[0][0][:, 24:, :].count_nonzero() and (seen[0][1][24:] == 255).all()
+
+
+def test_padded_distillation_distinguishes_real_ignored_pixels_from_padding(tmp_path, monkeypatch):
+    from models.builtin_models import build_builtin_model, make_builtin_checkpoint
+    from train.segmentation_distillation import SegmentationDistiller
+    from train.train_builtin import train_builtin
+
+    sizes = [(19, 27), (26, 21), (32, 32)]
+    expected = []
+    for split in ("train", "val"):
+        for folder in ("images", "masks"):
+            (tmp_path / folder / split).mkdir(parents=True)
+        for index, (height, width) in enumerate(sizes):
+            raw = np.full((height, width), 150, dtype=np.uint8)
+            raw[4:7, 6:9], raw[8:11, 6:9] = 149, 151
+            mask = np.zeros_like(raw)
+            mask[:, 0], mask[4:7, 6:9] = 255, 1
+            Image.fromarray(raw).save(tmp_path / "images" / split / f"{index}.png")
+            Image.fromarray(mask).save(tmp_path / "masks" / split / f"{index}.png")
+            if split == "train":
+                # The real, ignored border flips to the right edge of the unpadded image.
+                # Its student input is zero (the train mean) but the teacher must see gray.
+                want = np.zeros((32, 32), np.float32)
+                want[:height, :width] = (raw[:, ::-1].astype(np.float32) / 255 - .449) / .226
+                expected.append(want)
+    names = ["background", "crack"]
+    teacher = build_builtin_model("unet_lite", 2, 1).eval()
+    path = tmp_path / "teacher.pt"
+    torch.save(make_builtin_checkpoint("unet_lite", teacher, num_classes=2, in_channels=1,
+                                       class_names=names, input_size=32), path)
+    seen = []
+    initialize = SegmentationDistiller.__init__
+
+    def watch(self, *args, **kwargs):
+        initialize(self, *args, **kwargs)
+        self.teacher.register_forward_pre_hook(lambda module, inputs: seen.append(inputs[0].detach().clone()))
+
+    monkeypatch.setattr(SegmentationDistiller, "__init__", watch)
+    train_builtin("unet_lite", tmp_path, num_classes=2, input_size=32, in_channels=1, teacher_checkpoint=path,
+                  normalization_mode="train", class_names=names, output_dir=tmp_path / "train", epochs=1,
+                  batch_size=3, num_workers=0, patch_training=True, patches_per_image=1,
+                  rotation=0, horizontal_flip=1, color_jitter=0, log=lambda _: None)
+    assert len(seen) == 1
+    actual = sorted(seen[0][:, 0].numpy(), key=np.count_nonzero)
+    np.testing.assert_allclose(actual, sorted(expected, key=np.count_nonzero), atol=1e-6)

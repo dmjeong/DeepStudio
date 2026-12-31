@@ -179,7 +179,7 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
     non_blocking = device_type == "cuda"
     context = torch.enable_grad() if training else torch.inference_mode()
     with context:
-        for index, (images, masks) in enumerate(loader):
+        for index, (images, masks, *patch_extents) in enumerate(loader):
             if should_stop is not None and should_stop():
                 raise _Stopped()
             images = images.to(device, non_blocking=non_blocking)
@@ -204,7 +204,7 @@ def _segmentation_epoch(model, loader, criterion, optimizer=None, device="cpu", 
                     logits = model(images)
                     loss = criterion(logits, masks)
                 if training and distiller is not None:
-                    loss = distiller(images, logits, masks, loss)
+                    loss = distiller(images, logits, masks, loss, *patch_extents)
             if training:
                 _optimizer_step(optimizer, loss, scaler)
                 if observer is not None:
@@ -668,6 +668,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                                "original_size_region": original_size_region}
         distiller = Distiller(teacher_checkpoint, class_names, in_channels, target,
                               alpha=distillation_alpha, temperature=distillation_temperature, **teacher_options)
+        if spec.task == "segment" and patch_training and distiller.input_scale is not None:
+            train_loader.dataset.enable_patch_extents()
         log(f"동일 증강 입력 교사 증류: {distiller.config}")
     training_config = {
         "distillation": distiller.config if distiller else None,
@@ -709,13 +711,18 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                 f"준비 에폭 {warmup_epochs} · 클래스 가중치 {class_weights} · Best 기준 {policy.metric}")
     if tiling:
         from train.patch_validation import batch_count, validation_metadata
-        training_config.update(validation_metadata(model))
-        validation_batches = batch_count(val_loader)
-        log(f"패치 검증 · Best: 원본 {len(val_loader.dataset.pairs)}장 · {validation_batches}배치 · "
-            f"{tiling['tile']}px 타일, {tiling['overlap']}px 겹침 · 확률을 합친 뒤 원본 픽셀당 1회 평가 · "
+        previous = (resume_checkpoint or {}).get("training_config") or {}
+        val_loader.dataset.validation_force_tiles = bool(previous.get("validation_tiles_after_oom"))
+        training_config.update(validation_metadata(model, force_tiles=val_loader.dataset.validation_force_tiles))
+        if val_loader.dataset.validation_force_tiles:
+            training_config["validation_tiles_after_oom"] = True
+        originals = len(val_loader.dataset.pairs)
+        tiles = training_config["validation_inference"] == "tiles"
+        validation_batches = batch_count(val_loader) if tiles else originals
+        method = (f"{tiling['tile']}px 타일, {tiling['overlap']}px 겹침 · 확률을 합친 뒤"
+                  if tiles else "전체 판정 영역 1회 추론 후")
+        log(f"패치 검증 · Best: 원본 {originals}장 · {validation_batches}배치 · {method} 원본 픽셀당 1회 평가 · "
             "val_loss는 제외 픽셀을 뺀 원본별 손실 평균")
-        if training_config["validation_inference"] == "whole_preferred":
-            log("이 모델은 추론에서 전체 영역 1회 처리를 우선하므로 타일 검증 점수와 다를 수 있습니다.")
     start_epoch = 0
     history: list[dict] = []
     best_metric = float("inf") if policy.direction == "min" else float("-inf")
@@ -836,8 +843,30 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                     observer.watch_validation(model, epoch + 1)
                 report = {} if class_report else None
                 extra = {"class_report_out": report} if report is not None else {}  # 기본 호출 모양은 그대로
-                val_loss, val_metric = _segmentation_epoch(model, val_loader, criterion, None, target,
-                                                           validation_metrics, **extra, **watch("검증", val_loader))
+                retry_validation = False
+                try:
+                    val_loss, val_metric = _segmentation_epoch(model, val_loader, criterion, None, target,
+                                                               validation_metrics, **extra, **watch("검증", val_loader))
+                except (RuntimeError, MemoryError) as error:
+                    from core.inference_engine import _out_of_memory
+                    if not tiling or tiles or not _out_of_memory(error):
+                        raise
+                    if epoch or resume_checkpoint is not None:
+                        raise RuntimeError("전체 검증 메모리 부족 · 이전 Best와 평가 기준이 달라져 중단했습니다.") from error
+                    # Retry outside the handler so the traceback no longer retains activation tensors.
+                    tiles = True
+                    val_loader.dataset.validation_force_tiles = True
+                    training_config.update(validation_metadata(model, force_tiles=True), validation_tiles_after_oom=True)
+                    validation_batches = batch_count(val_loader)
+                    log("전체 검증 메모리 부족 · 첫 검증을 처음부터 타일로 다시 시작합니다. 이후 Best도 타일 기준입니다.")
+                    if observer is not None:
+                        observer.close()
+                    retry_validation = True
+                if retry_validation:
+                    if target.type == "cuda":
+                        torch.cuda.empty_cache()
+                    val_loss, val_metric = _segmentation_epoch(model, val_loader, criterion, None, target,
+                                                               validation_metrics, **extra, **watch("검증", val_loader))
         except _Stopped:
             log(f"중지 요청: 에폭 {epoch + 1} 도중에 멈춥니다 (이 에폭은 저장하지 않음, 이전 best는 그대로).")
             break

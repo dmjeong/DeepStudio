@@ -91,7 +91,7 @@ public partial class DatasetPage
     private void PickGridMask(object sender, MouseButtonEventArgs e)
     {
         var editor = gridPickMask;
-        if (editor is null || !ReferenceEquals(editor, mask) || loading || WorkspaceBusy())
+        if (!IsLabeling || editor is null || !ReferenceEquals(editor, mask) || loading || WorkspaceBusy())
         {
             EndGridPick();
             return;
