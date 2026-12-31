@@ -30,6 +30,7 @@ public partial class DatasetPage
                 new((double)(bounds.X + bounds.Width) / imageWidth, (double)(bounds.Y + bounds.Height) / imageHeight));
             BoxOverlay.Show([outline], 0, null, -1, [], MaskSelectionColors);
         }
+        SyncRegionRow();
         UpdateControls();
     }
 
@@ -38,6 +39,7 @@ public partial class DatasetPage
         if (selectedComponent is null)
             return;
         selectedComponent = null;
+        SyncRegionRow();
         ShowBoxes();
     }
 

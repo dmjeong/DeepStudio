@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace DeepStudio.App;
 
@@ -117,30 +116,11 @@ public partial class ReviewPage
         try
         {
             if (revision != previewRevision) return;
-            var result = await Task.Run(() =>
-            {
-                // Close the file before returning so switching models never locks the image.
-                using var stream = File.OpenRead(file.Path);
-                var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                int width = frame.PixelWidth, height = frame.PixelHeight;
-                stream.Position = 0;
-                var image = new BitmapImage();
-                image.BeginInit();
-                image.CacheOption = BitmapCacheOption.OnLoad;
-                if (Math.Max(width, height) > 2048)
-                {
-                    if (width >= height) image.DecodePixelWidth = 2048;
-                    else image.DecodePixelHeight = 2048;
-                }
-                image.StreamSource = stream;
-                image.EndInit();
-                image.Freeze();
-                return (image, width, height);
-            });
+            var result = await Task.Run(() => ImageThumbnail.Read(file.Path, 2048));
             if (revision != previewRevision) return;
-            PreviewPixels.Text = $"{result.width} × {result.height} px";
-            InputPreview.Source = result.image;
-            RenderOptions.SetBitmapScalingMode(InputPreview, Math.Max(result.width, result.height) < 256
+            PreviewPixels.Text = $"{result.Width} × {result.Height} px";
+            InputPreview.Source = result.Image;
+            RenderOptions.SetBitmapScalingMode(InputPreview, Math.Max(result.Width, result.Height) < 256
                 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
             PreviewNote.Text = "추론 전 원본입니다. 전체 추론 또는 현재 1장을 누르세요.";
         }

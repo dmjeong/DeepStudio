@@ -291,6 +291,8 @@ public partial class DatasetPage
         if (Images.SelectedItem is not DatasetImage { Annotated: true } image || image.Path != loadedImage?.Path)
             throw new InvalidDataException("The reopened smoke annotation is not selected.");
         MainWindow.CheckVisible(Images, this);
+        MainWindow.CheckVisible(ImageLabels, this);
+        MainWindow.CheckVisible(IsBoxTask ? BoxList : RegionList, this);
         MainWindow.CheckVisible(Classes, this);
         MainWindow.CheckVisible(IsBoxTask ? DrawBoxTool : BrushTool, this);
         MainWindow.CheckVisible(UndoButton, this);

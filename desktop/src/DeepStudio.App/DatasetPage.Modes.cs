@@ -66,7 +66,7 @@ public partial class DatasetPage
         else if (loadedImage is not null)
         {
             int index = FindImage(loadedImage.Path);
-            if (index >= 0 && !Files.SelectedItems.Contains(source[index]))
+            if (index >= 0 && LastSelectedFile != source[index])
             {
                 Files.SelectedItem = source[index];
                 Files.ScrollIntoView(source[index]);
@@ -127,7 +127,7 @@ public partial class DatasetPage
     internal void CheckManagementLayout()
     {
         foreach (FrameworkElement item in new FrameworkElement[]
-            { ManageTab, LabelTab, Files, BrowseTrain, BrowseVal, BrowseTest, ImportButton, ImportFolderButton, MoveTrain, MoveValidation, MoveTest })
+            { ManageTab, LabelTab, Files, PreviewPanel, ExplorerPreview, BrowseTrain, BrowseVal, BrowseTest, ImportButton, ImportFolderButton, MoveTrain, MoveValidation, MoveTest })
             MainWindow.CheckVisible(item, this);
         if (!IsManaging || LabelWorkspace.IsVisible || Viewport.IsVisible || Images.IsVisible || MaskTools.IsVisible || BoxTools.IsVisible || ReviewTools.IsVisible ||
             MoveTrain.IsEnabled || !MoveValidation.IsEnabled || !MoveTest.IsEnabled)

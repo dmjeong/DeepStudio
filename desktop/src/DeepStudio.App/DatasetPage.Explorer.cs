@@ -57,6 +57,7 @@ public partial class DatasetPage
 
     private void UpdateExplorer(bool ready)
     {
+        RefreshFilePreview();
         LabelTab.IsEnabled = !loading;
         if (!IsManaging) return;
         int count = Files.SelectedItems.Count;
@@ -129,7 +130,7 @@ public partial class DatasetPage
     private async Task OpenSelectedLabelAsync()
     {
         if (loading) return;
-        var target = Files.SelectedItem as DatasetImage ?? Images.SelectedItem as DatasetImage ?? source.FirstOrDefault();
+        var target = LastSelectedFile ?? Images.SelectedItem as DatasetImage ?? source.FirstOrDefault();
         if (target is not null && (target.Path != loadedImage?.Path || (mask is null && boxEditing is null)))
         {
             if (!CanLeaveImage())

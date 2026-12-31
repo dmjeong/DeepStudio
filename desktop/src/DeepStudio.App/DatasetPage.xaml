@@ -4,6 +4,35 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:local="clr-namespace:DeepStudio.App">
     <UserControl.Resources>
+        <Style x:Key="FileRow" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" Background="Transparent" BorderThickness="3,0,0,0" Padding="11,7,8,7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#F4F5FC"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{StaticResource Tint}"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="LabelRow">
+            <DockPanel ToolTip="{Binding Description}">
+                <Border Background="{Binding Swatch}" Width="9" Height="9" CornerRadius="2" Margin="0,0,7,0"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="5,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+            </DockPanel>
+        </DataTemplate>
         <Style x:Key="DatasetTab" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource TextSecondary}"/>
             <Setter Property="Template">
@@ -112,6 +141,10 @@
                              Content="라벨링" Checked="DatasetModeChanged"
                              AutomationProperties.AutomationId="DatasetLabelMode"
                              ToolTip="선택한 이미지에서 라벨을 그리고 정답을 검수합니다."/>
+                <ToggleButton x:Name="PreviewToggle" DockPanel.Dock="Right" Style="{StaticResource PaneToggle}"
+                              Tag="{x:Static ui:SymbolRegular.PanelLeft24}" Content="미리보기"
+                              ToolTip="선택한 파일의 원본 미리보기 표시 또는 숨김"
+                              Visibility="{Binding Visibility,ElementName=DatasetExplorer}"/>
                 <StackPanel x:Name="PaneCommands" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                     <ToggleButton x:Name="ImagesToggle" Style="{StaticResource PaneToggle}" Tag="{x:Static ui:SymbolRegular.PanelLeft24}"
                                   Content="이미지" ToolTip="왼쪽 이미지 목록 표시 또는 숨김"/>
@@ -190,34 +223,16 @@
                         <Button x:Name="More" Content="다음 이미지 불러오기" ToolTip="현재 분할과 필터를 유지하고 다음 목록을 불러옵니다." Click="MoreImages" Margin="0,6,0,0" Visibility="Collapsed" />
                     </StackPanel>
                 </Border>
-                <ListBox x:Name="Images" SelectionChanged="LoadMask" BorderThickness="0,1,0,0"
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="3*" MinHeight="68"/>
+                        <RowDefinition Height="6"/>
+                        <RowDefinition Height="2*" MinHeight="100"/>
+                    </Grid.RowDefinitions>
+                <ListBox x:Name="Images" ItemContainerStyle="{StaticResource FileRow}" SelectionChanged="LoadMask" BorderThickness="0,1,0,0"
                          BorderBrush="{StaticResource Divider}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                          VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.AutomationId="DatasetImages">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row" Background="Transparent" BorderThickness="3,0,0,0" Padding="11,7,8,7">
-                                            <ContentPresenter/>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="#F4F5FC"/>
-                                            </Trigger>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Row" Property="Background" Value="{StaticResource Tint}"/>
-                                                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel ToolTip="{Binding Path}">
@@ -239,6 +254,28 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                    <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#EBEDF6"
+                                  ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" KeyboardIncrement="10"
+                                  AutomationProperties.Name="파일과 라벨 목록 높이" ToolTip="위아래로 끌어 목록 높이 조절"/>
+                    <DockPanel Grid.Row="2" x:Name="ImageLabels">
+                        <DockPanel DockPanel.Dock="Top" Margin="11,8,10,7">
+                            <TextBlock Text="이미지 라벨" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock x:Name="ImageLabelCount" Margin="6,0,0,0" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+                        </DockPanel>
+                        <Grid>
+                            <ListBox x:Name="RegionList" BorderThickness="0" SelectionChanged="SelectRegionRow"
+                                     AutomationProperties.AutomationId="DatasetRegions" AutomationProperties.Name="현재 이미지의 연결 영역"
+                                     ItemContainerStyle="{StaticResource FileRow}" ItemTemplate="{StaticResource LabelRow}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"/>
+                            <ListBox x:Name="BoxList" BorderThickness="0" SelectionChanged="SelectObject"
+                                     AutomationProperties.AutomationId="DatasetBoxes" AutomationProperties.Name="현재 이미지의 박스"
+                                     ItemContainerStyle="{StaticResource FileRow}" ItemTemplate="{StaticResource LabelRow}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"/>
+                            <TextBlock x:Name="NoImageLabels" Text="라벨 없음" Foreground="{StaticResource TextSecondary}"
+                                       TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="6" IsHitTestVisible="False"/>
+                        </Grid>
+                    </DockPanel>
+                </Grid>
             </DockPanel>
         </Border>
 
@@ -442,15 +479,13 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
-                            <Button x:Name="MaskAssistButton" ToolTip="마스크에 포함할 점과 제외할 점을 지정하고 SAM2의 후보를 검토합니다." Content="SAM2 라벨 보조" Margin="0,6,0,0"
-                                    Click="OpenAnnotationAssist" AutomationProperties.AutomationId="OpenMaskAssist" />
                             <UniformGrid Columns="2">
                                 <Button x:Name="MaskGridButton" Content="격자 복제" Margin="0,6,3,0" Click="OpenAnnotationGrid"
                                         AutomationProperties.AutomationId="OpenMaskGrid" />
                                 <Button x:Name="MaskGridAnchorsButton" ToolTip="3개 또는 4개 기준점으로 기울어진 배열의 정답을 복제합니다." Content="기준점 격자" Margin="3,6,0,0" Click="OpenAnnotationGrid"
                                         Tag="anchored" AutomationProperties.AutomationId="OpenMaskGridAnchors" />
                             </UniformGrid>
-                            <Expander Header="마스크 객체" Margin="0,6,0,0">
+                            <Expander Header="저장 객체 · 잠금과 표시" Margin="0,6,0,0">
                                 <StackPanel>
                                     <ListBox x:Name="MaskObjectsList" DisplayMemberPath="Caption" SelectionMode="Extended"
                                              SelectionChanged="ChangeMaskObjectSelection" MinHeight="44" MaxHeight="144"
@@ -481,8 +516,6 @@
                                              Tag="M11,1 V21 M1,11 H21 M7,5 L11,1 15,5 M7,17 L11,21 15,17 M5,7 L1,11 5,15 M17,7 L21,11 17,15"/>
                             </UniformGrid>
                             <TextBlock x:Name="BoxInstructions" Margin="0,7,0,4" TextWrapping="Wrap" />
-                            <ListBox x:Name="BoxList" DisplayMemberPath="Title" SelectionChanged="SelectObject" MinHeight="44" MaxHeight="144"
-                                     AutomationProperties.AutomationId="DatasetBoxes" />
                             <Button x:Name="ChangeBoxClassButton" Content="선택 클래스 변경" ToolTip="선택한 박스에 위에서 고른 클래스를 적용합니다." Click="ChangeBoxClass" Margin="0,5,0,0" />
                             <Button x:Name="DuplicateBoxButton" Content="선택 박스 복제" Click="DuplicateSelected" Margin="0,5,0,0"
                                     AutomationProperties.AutomationId="DuplicateBox" ToolTip="인접한 빈 공간에 복제 · Ctrl+D"/>
@@ -602,7 +635,34 @@
                 </ScrollViewer>
             </DockPanel>
         </Border>
-        <Border Style="{StaticResource Panel}" Padding="0">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="316"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="PreviewPanel" Style="{StaticResource Panel}" Padding="0">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="11,10">
+                        <ui:SymbolIcon Symbol="Image24" Foreground="{StaticResource Accent}" FontSize="17" Margin="0,0,6,0"/>
+                        <TextBlock Text="미리보기" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PreviewDimensions" TextAlignment="Right" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontSize="12" Foreground="{StaticResource TextSecondary}"/>
+                    </DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="12,9,12,12">
+                        <TextBlock x:Name="PreviewFileName" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="PreviewDetails" Margin="0,4,0,0" Foreground="{StaticResource TextSecondary}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                    </StackPanel>
+                    <Grid Background="#1A1F35" ClipToBounds="True">
+                        <Image x:Name="ExplorerPreview" Stretch="Uniform" AutomationProperties.Name="선택한 파일의 원본 미리보기"/>
+                        <TextBlock x:Name="PreviewPlaceholder" Margin="12" Foreground="#D6DCF1" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+            <GridSplitter Grid.Column="1" x:Name="PreviewGrip" Style="{StaticResource PaneDivider}" AutomationProperties.Name="미리보기 너비"/>
+        <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="0">
             <DockPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="9,7">
                     <Button Content="목록 전체 선택" Click="SelectAllFiles" ToolTip="현재 불러온 파일을 모두 선택합니다. Ctrl+A"/>
@@ -662,6 +722,7 @@
                 </Grid>
             </DockPanel>
         </Border>
+        </Grid>
     </DockPanel>
     </Grid>
     </DockPanel>

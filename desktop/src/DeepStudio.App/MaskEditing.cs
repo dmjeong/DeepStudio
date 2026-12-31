@@ -1,5 +1,6 @@
 namespace DeepStudio.App;
 
+internal readonly record struct MaskRegion(byte ClassId, int First, int VisiblePoint, int Area, MaskRect Bounds, bool Locked);
 internal readonly record struct MaskSpan(int Row, int Left, int Right);
 internal sealed record MaskGridSeed(byte ClassId, MaskRect Bounds, IReadOnlyList<MaskSpan> Spans);
 internal sealed record MaskGridPlacement(AnchoredGridCell Cell, IReadOnlyList<MaskSpan> Spans);
@@ -475,6 +476,43 @@ internal sealed class MaskEditing
             }
         }
         return CommitAreaEdit();
+    }
+
+    // Work on an owned snapshot. Clearing each visited span avoids allocating a
+    // full-size visited map per object and uses the same connectivity as the editor.
+    internal List<MaskRegion> ListRegions(byte[] snapshot, byte[] hiddenBits, byte[]? baseline, CancellationToken token)
+    {
+        if (snapshot.Length != pixels.Length || ReferenceEquals(snapshot, pixels) ||
+            (baseline is not null && (baseline.Length != pixels.Length || hiddenBits.Length != (pixels.Length + 7) / 8)))
+            throw new ArgumentException("Invalid label snapshot.");
+        var result = new List<MaskRegion>();
+        for (int index = 0; index < snapshot.Length; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            int next = snapshot.AsSpan(index).IndexOfAnyExcept((byte)0, Ignore);
+            if (next < 0) break;
+            index += next;
+            byte id = snapshot[index];
+            int area = 0, visible = -1;
+            bool locked = false;
+            var bounds = new MaskRect(index % Width, index / Width, 1, 1);
+            WalkConnected(bounds.X, bounds.Y, i => snapshot[i] == id, (y, left, right) =>
+            {
+                token.ThrowIfCancellationRequested();
+                int start = y * Width + left, length = right - left + 1;
+                bounds = bounds.Union(new(left, y, length, 1));
+                area += length;
+                for (int i = start; i < start + length; i++)
+                {
+                    if (visible < 0 && (baseline is null || baseline[i] != id || (hiddenBits[i >> 3] & (1 << (i & 7))) == 0))
+                        visible = i;
+                    if (!locked && lockedBits.Length > 0 && (lockedBits[i >> 3] & (1 << (i & 7))) != 0) locked = true;
+                    snapshot[i] = 0;
+                }
+            });
+            result.Add(new(id, index, visible, area, bounds, locked));
+        }
+        return result;
     }
 
     private void WalkConnected(int x, int y, Func<int, bool> eligible, Action<int, int, int> visit)

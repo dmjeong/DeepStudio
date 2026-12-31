@@ -18,6 +18,7 @@ public partial class DatasetPage
         var selected = MaskObjectsList.SelectedItems.OfType<MaskObject>().Select(item => item.Id).ToHashSet();
         bool refreshOverlay = replaceEditor || hiddenMaskBits.Length > 0;
         hiddenMaskBits = ReadBits(record, "hidden_bits_b64");
+        listedMask = null;
         byte[]? pixels = replaceEditor || hiddenMaskBits.Length > 0
             ? Convert.FromBase64String(Text(record, "indices_b64")) : null;
         maskDisplayBaseline = hiddenMaskBits.Length == 0 ? null : pixels;

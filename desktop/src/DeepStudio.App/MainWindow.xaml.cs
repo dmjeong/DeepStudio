@@ -116,6 +116,7 @@ public partial class MainWindow : Window
         await Dataset.ActivateAsync();
         if (Navigation.SelectedIndex != 1 || !Dataset.IsVisible || !Dataset.IsManaging)
             throw new InvalidDataException("프로젝트를 다시 연 뒤 데이터 관리 화면이 열리지 않았습니다.");
+        await Dataset.VerifyFilePreviewAsync();
         await CaptureSmokePageAsync(SmokePage.Dataset, "20-dataset-management.png");
         await Dataset.VerifyEditorAsync();
     }

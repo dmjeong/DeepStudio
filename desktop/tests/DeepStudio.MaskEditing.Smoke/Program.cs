@@ -9,6 +9,7 @@ CheckConnectedFill();
 CheckSquareBrush();
 CheckBrushScope();
 CheckComponentEditing();
+CheckImageLabelList();
 CheckDraftRecovery();
 CheckMaskGrid();
 CheckAnchoredMaskGrid();
@@ -206,6 +207,33 @@ static void CheckComponentEditing()
     Require(editor.SnapToBoundary(new(2.2, .5), .4) == new MaskPoint(2, .5) &&
         editor.SnapToBoundary(new(2.7, 1.35), .2) == new MaskPoint(2.7, 1.35),
         "guide lock snaps to the nearest original-pixel foreground edge within its radius");
+}
+
+static void CheckImageLabelList()
+{
+    // Diagonal ties, touching classes, holes and a disconnected region of the same class.
+    byte[] pixels = [1,1,0,1,2,0, 1,0,1,0,2,0, 0,255,0,2,2,0];
+    var edit = new MaskEditing(6, 3, pixels, [1,0,0]);
+    var rows = edit.ListRegions(edit.Pixels.ToArray(), [1,1,0], pixels, default);
+    Require(rows.Count == 4 && rows[0].Locked && rows[0].VisiblePoint == 1 &&
+        rows[0].Bounds == new MaskRect(0,0,2,2) && rows[3].VisiblePoint == -1,
+        "one row per connected label with lock and hidden state");
+    foreach (var row in rows)
+    {
+        var seed = edit.GridSeed(row.First % 6, row.First / 6);
+        Require(seed is not null && seed.Bounds == row.Bounds && seed.ClassId == row.ClassId &&
+            seed.Spans.Sum(span => span.Right - span.Left + 1) == row.Area,
+            "label list matches the editable connected component");
+    }
+    Require(!edit.IsDirty && edit.Pixels.Span.SequenceEqual(pixels), "listing labels does not change the mask");
+    Require(edit.FillConnected(3, 0, 0) && edit.ListRegions(edit.Pixels.ToArray(), [], null, default).Count == 3 &&
+        edit.Undo() && edit.ListRegions(edit.Pixels.ToArray(), [], null, default).Count == 4, "list reflects erase and undo");
+    var empty = new MaskEditing(3, 2, [255,0,0,0,255,0]);
+    Require(empty.ListRegions(empty.Pixels.ToArray(), [], null, default).Count == 0, "ignore and background are not labels");
+    using var cancelled = new CancellationTokenSource();
+    cancelled.Cancel();
+    try { edit.ListRegions(edit.Pixels.ToArray(), [], null, cancelled.Token); throw new Exception("cancelled scan ran"); }
+    catch (OperationCanceledException) { }
 }
 
 static void CheckMaskGrid()

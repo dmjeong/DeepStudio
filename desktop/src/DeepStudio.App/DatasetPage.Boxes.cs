@@ -10,7 +10,6 @@ namespace DeepStudio.App;
 
 public partial class DatasetPage
 {
-    private sealed record ObjectRow(int Number, string Title);
 
     private BoxEditing? boxEditing;
     private int selectedBox = -1;
@@ -70,9 +69,9 @@ public partial class DatasetPage
         if (selectedBox >= labels.Length)
             selectedBox = -1;
         updatingBoxList = true;
-        BoxList.ItemsSource = labels.Select((label, index) => new ObjectRow(
-            index, $"{index + 1}. {boxNames.GetValueOrDefault(label.ClassId, $"클래스 {label.ClassId}")}")).ToArray();
+        BoxList.ItemsSource = labels.Select(BoxRow).ToArray();
         BoxList.SelectedIndex = selectedBox;
+        if (BoxList.SelectedItem is not null) BoxList.ScrollIntoView(BoxList.SelectedItem);
         updatingBoxList = false;
         ShowBoxes();
         UpdateControls();
@@ -306,6 +305,11 @@ public partial class DatasetPage
         if (updatingBoxList || BoxList.SelectedItem is not ObjectRow row)
             return;
         selectedBox = row.Number;
+        if (!fitMode && boxEditing is not null)
+        {
+            var corners = boxEditing.Rows[selectedBox].Corners;
+            CenterOn(new(corners.Average(p => p.X) * imageWidth, corners.Average(p => p.Y) * imageHeight));
+        }
         SelectBoxTool.IsChecked = true;
         if (boxEditing is not null &&
             Classes.Items.OfType<Label>().FirstOrDefault(label => label.Id == boxEditing.Rows[selectedBox].ClassId) is { } selected)
@@ -384,5 +388,8 @@ public partial class DatasetPage
             boxEditing.Rows[^1].ClassId != label.ClassId ||
             boxEditing.Rows[^1].Coordinates.Zip(label.Coordinates).Any(pair => Math.Abs(pair.First - pair.Second) > 1e-7))
             throw new InvalidDataException("정답을 다시 열었을 때 박스 좌표가 일치하지 않습니다.");
+        BoxList.SelectedIndex = 0;
+        if (BoxList.Items.Count != boxEditing.Rows.Length || selectedBox != 0 || IsDirty)
+            throw new InvalidDataException("다시 연 박스와 라벨 목록이 다릅니다.");
     }
 }

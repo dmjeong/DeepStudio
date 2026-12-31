@@ -80,6 +80,8 @@ public partial class DatasetPage : UserControl
     internal void Attach(Workspace value, bool persistLayout)
     {
         workspace = value;
+        _ = new WorkspacePane("dataset-preview", PreviewToggle, PreviewPanel, PreviewGrip, 174, 550, persistLayout);
+        PreviewPanel.IsVisibleChanged += (_, _) => RefreshFilePreview();
         imagesPane = new("dataset-images", ImagesToggle, ImagePanel, ImagesGrip, 184, 380, persistLayout);
         toolsPane = new("dataset-tools", ToolsToggle, ToolPanel, ToolsGrip, 248, 390, persistLayout);
         ImagesToggle.Checked += RestoreCanvasFocus;
@@ -219,6 +221,14 @@ public partial class DatasetPage : UserControl
         if (mask is null || !mask.Pixels.Span.SequenceEqual(expected))
             throw new InvalidDataException("초안이 정답 파일을 변경했습니다.");
         ShowDraftActions();
+        await imageLabelsReady;
+        if (RegionList.Items.Count < 2 || RegionList.Items[0] is not ObjectRow { Region: { } region })
+            throw new InvalidDataException("다시 연 정답의 라벨 목록이 없습니다.");
+        RegionList.SelectedIndex = 0;
+        if (selectedComponent?.Bounds != region.Bounds || selectedComponent.ClassId != region.ClassId || IsDirty)
+            throw new InvalidDataException("목록과 캔버스의 선택 영역이 다릅니다.");
+        BrushTool.IsChecked = true;
+        ToolScroll.ScrollToTop();
     }
 
     // Run on the attached, visible editor in the Windows screenshot smoke test.
@@ -758,7 +768,7 @@ public partial class DatasetPage : UserControl
         if (gridPickMask is not null && !IsLabeling)
             Note.Text = "";
         UpdateGridControls(ready && IsLabeling);
-        UpdateAssistControls(ready);
+        UpdateImageLabels(ready);
         UpdateReviewControls(ready);
         UpdateMaskSelectionControls(ready);
         UpdateMaskObjectControls(ready);
