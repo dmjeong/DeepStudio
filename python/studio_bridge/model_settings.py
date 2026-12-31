@@ -34,6 +34,8 @@ def _read_asset(asset_id, *, verify=False):
 
 
 def model_settings(bridge, data):
+    from .weights import weight_folder
+
     root = default_installed_model_root()
     registry, warnings = registry_with_installed_packs(root)
     builtin = {spec.model_id for spec in builtin_model_specs()}
@@ -62,7 +64,8 @@ def model_settings(bridge, data):
                 continue
         models.append(row)
     return {"models": models, "assets": [_read_asset(asset_id) for asset_id in ASSET_FILES],
-            "model_root": str(root), "weights_root": str(user_asset_root()), "warnings": warnings}
+            "model_root": str(root), "weights_root": str(user_asset_root()),
+            "weights_folder": str(weight_folder() or ""), "warnings": warnings}
 
 
 def _source_path(data, suffix=None):
@@ -238,6 +241,48 @@ def _run_pack(context, data):
     return result
 
 
+def _folder_job(context, data):
+    from .weights import folder_candidates, import_match, set_weight_folder, weight_folder
+
+    action = data["action"]
+    if action in ("weights_folder_set", "weights_folder_clear"):
+        folder = set_weight_folder(data.get("path", "") if action == "weights_folder_set" else None)
+        return {"status": "completed", "output": {"weights_folder": folder}}
+
+    key = data.get("asset_id")
+    if key is not None and (not isinstance(key, str) or key not in ASSET_FILES):
+        raise ValueError("카탈로그의 가중치를 선택하세요.")
+    folder = weight_folder()
+    # A previously verified copy must work when the source drive is offline.
+    cached = _read_asset(key, verify=True) if key else None
+    if cached and cached["status"] == "ready":
+        return {"status": "completed", "output": {"weights_folder": str(folder or ""),
+                                                 "assets": [dict(cached, folder_result="existing")]}}
+    matches = folder_candidates(folder, [key] if key else ASSET_FILES, context=context)
+    rows = []
+    for asset_id, paths in matches.items():
+        if context.cancelled():
+            return {"status": "cancelled"}
+        # Do not hash unrelated multi-GB backbones during a folder import.
+        row = cached or _read_asset(asset_id, verify=bool(paths))
+        outcome, detail = "missing", ""
+        if row["status"] == "ready":
+            outcome = "existing"
+        elif paths or key:
+            try:
+                if import_match(context, asset_id, paths) is None:
+                    return {"status": "cancelled"}
+                row = _read_asset(asset_id, verify=True)
+                if row["status"] != "ready":
+                    raise RuntimeError(row["detail"] or "가중치 등록 후 검증 실패")
+                outcome = "imported"
+            except (ValueError, OSError, RuntimeError) as exc:
+                outcome, detail = "rejected", str(exc)
+                context.emit("log_message", [f"{asset_id} · {detail}"])
+        rows.append(dict(row, folder_result=outcome, folder_detail=detail))
+    return {"status": "completed", "output": {"weights_folder": str(folder), "assets": rows}}
+
+
 def model_settings_job(context, data):
     try:
         return _settings_job(context, data)
@@ -251,6 +296,8 @@ def _settings_job(context, data):
     action = data.get("action")
     if context.cancelled():
         return {"status": "cancelled"}
+    if action in ("weights_folder_set", "weights_folder_clear", "weights_folder_import"):
+        return _folder_job(context, data)
     if action == "verify":
         asset_id = data.get("asset_id")
         assets = [_read_asset(asset_id, verify=True)]
@@ -259,7 +306,7 @@ def _settings_job(context, data):
         from .weights import prepare_weight
 
         asset_id = data.get("asset_id")
-        if prepare_weight(context, asset_id) is None:
+        if prepare_weight(context, asset_id, use_folder=not data.get("skip_folder")) is None:
             return {"status": "cancelled"}
         return {"status": "completed", "output": {"assets": [_read_asset(asset_id, verify=True)]}}
     if action == "model_preview":

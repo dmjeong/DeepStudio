@@ -308,6 +308,8 @@
                                           SelectionChanged="TrainingModeChanged" AutomationProperties.Name="학습 모드" />
                                 <TextBlock x:Name="TrainingHelp" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
                                 <DockPanel x:Name="CheckpointPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Content="폴더 지정" Click="ChooseTransferFolder" Margin="6,0,0,0"
+                                            ToolTip="폴더를 기억하고 이 모델의 전이학습 또는 재개 파일을 직접 선택합니다." />
                                     <Button DockPanel.Dock="Right" Content="가중치 선택" Click="ChooseCheckpoint" Margin="6,0,0,0" />
                                     <TextBox x:Name="CheckpointInput" AutomationProperties.Name="초기 가중치 파일" />
                                 </DockPanel>

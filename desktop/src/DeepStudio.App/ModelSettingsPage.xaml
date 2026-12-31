@@ -50,17 +50,38 @@
             </TabItem>
             <TabItem Header="사전학습 가중치" AutomationProperties.AutomationId="ModelWeightsTab">
                 <DockPanel Margin="8">
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="폴더 지정" Click="ChooseFolder" Margin="6,0,0,0"
+                                        AutomationProperties.AutomationId="ChooseWeightsFolder" />
+                                <Button x:Name="LoadFolderButton" Content="일괄 가져오기" Click="ImportFolder" Margin="6,0,0,0"
+                                        Style="{StaticResource PrimaryButton}" IsEnabled="False"
+                                        AutomationProperties.AutomationId="ImportWeightsFolder"
+                                        ToolTip="폴더와 하위 한 단계의 파일을 검증합니다. 사용 가능한 가중치는 유지합니다." />
+                                <Button x:Name="ClearFolderButton" Content="해제" Click="ClearFolder" Margin="6,0,0,0"
+                                        IsEnabled="False" ToolTip="폴더 지정만 해제합니다. 가져온 파일은 유지됩니다." />
+                            </StackPanel>
+                            <TextBlock Text="가중치 원본 폴더" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock x:Name="SourceFolderLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <TextBlock Text="학습 시 필요한 파일을 하위 한 단계까지 찾습니다. 승인된 파일만 사용자 보관함에 복사합니다."
+                                   TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-                        <TextBlock x:Name="WeightRootLabel" TextWrapping="Wrap" />
-                        <TextBlock x:Name="SelectedWeightLabel" TextWrapping="Wrap" />
+                        <TextBlock x:Name="WeightRootLabel" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <ScrollViewer MaxHeight="53" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="SelectedWeightLabel" TextWrapping="Wrap" />
+                        </ScrollViewer>
                         <WrapPanel Margin="0,6,0,0">
                             <Button Content="선택 파일 확인" Click="VerifyWeight" Margin="0,0,8,0" />
                             <Button Content="승인 가중치 준비" Click="PrepareWeight" Margin="0,0,8,0"
-                                    ToolTip="설치 버전은 사내 승인 경로, 개발용 소스 실행은 공식 배포처에서 준비합니다." AutomationProperties.AutomationId="PrepareModelWeights" />
-                            <Button Content="가중치 가져오기" Click="ImportWeight" Margin="0,0,8,0"
+                                    ToolTip="지정 폴더를 먼저 찾고, 파일이 없으면 설치 버전은 사내 경로, 소스 실행은 공식 배포처에서 준비합니다." AutomationProperties.AutomationId="PrepareModelWeights" />
+                            <Button Content="파일 가져오기" Click="ImportWeight" Margin="0,0,8,0"
                                     AutomationProperties.AutomationId="ImportModelWeights" />
                             <Button Content="공식 주소 복사" Click="CopySource" Margin="0,0,8,0" />
-                            <Button Content="가중치 폴더 열기" Click="OpenWeights" Margin="0,0,8,0" />
+                            <Button Content="보관함 열기" Click="OpenWeights" Margin="0,0,8,0" />
                             <Button Content="목록 새로 고침" Click="Refresh" />
                         </WrapPanel>
                     </StackPanel>
@@ -71,7 +92,8 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="가중치" Binding="{Binding Id}" Width="*" />
                             <DataGridTextColumn Header="예상 파일명" Binding="{Binding Name}" Width="2*" />
-                            <DataGridTextColumn Header="파일 상태" Binding="{Binding Status}" Width="*" />
+                            <DataGridTextColumn Header="보관함" Binding="{Binding Status}" Width="100" />
+                            <DataGridTextColumn Header="폴더 검색 결과" Binding="{Binding FolderResult}" Width="126" />
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>

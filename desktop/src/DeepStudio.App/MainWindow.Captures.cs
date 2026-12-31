@@ -93,6 +93,22 @@ public partial class MainWindow
 
             // Save first so a layout regression still leaves a diagnostic artifact.
             CheckLayout();
+            if (page == SmokePage.Models && fileName is null)
+            {
+                int oldTab = ModelSettings.CatalogTabs.SelectedIndex;
+                try
+                {
+                    ModelSettings.CatalogTabs.SelectedIndex = 1;
+                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    ArrangeClient(size);
+                    Save("24-weights-folder.png");
+                    CheckLayout();
+                    CheckVisible(ModelSettings.SourceFolderLabel, ModelSettings);
+                    CheckVisible(ModelSettings.LoadFolderButton, ModelSettings);
+                    CheckVisible(ModelSettings.WeightRows, ModelSettings);
+                }
+                finally { ModelSettings.CatalogTabs.SelectedIndex = oldTab; }
+            }
             if (page == SmokePage.Dataset && fileName is null)
             {
                 var width = Dataset.Viewport.ActualWidth;

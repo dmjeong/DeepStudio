@@ -61,7 +61,19 @@ def test_real_settings_bridge_checks_imported_weights_and_signed_pack(tmp_path, 
     monkeypatch.setenv("DEEPSTUDIO_NATIVE_TEST_KEYS", str(trust.resolve()))
 
     with connection(tmp_path / "settings jobs") as call:
+        folder = tmp_path / "사전 학습 폴더"
+        folder.mkdir()
+        job = {"kind": "model_settings_job", "action": "weights_folder_set", "path": str(folder)}
+        saved, _ = wait_for_job(call, call("start", job)["id"])
+        assert saved["job"]["status"] == "completed"
+        assert call("model_settings")["weights_folder"] == str(folder)
+        scan, _ = wait_for_job(call, call("start", {"kind": "model_settings_job", "action": "weights_folder_import"})["id"])
+        assert scan["job"]["status"] == "completed"
+        assert all(row["folder_result"] == "missing" for row in scan["job"]["output"]["assets"])
+        cleared, _ = wait_for_job(call, call("start", {"kind": "model_settings_job", "action": "weights_folder_clear"})["id"])
+        assert cleared["job"]["status"] == "completed"
         initial = call("model_settings")
+        assert initial["weights_folder"] == ""
         assert len(initial["models"]) >= 44
         assert bool(initial["assets"])
         output = {"kind": "model_settings_job", "action": "pack_install"}

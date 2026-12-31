@@ -108,6 +108,7 @@ public partial class MainWindow
                 return;
             updatingTraining = true;
             trainingProject = path;
+            ModelSettings.DisplayFolder(Get(data, "weights_folder"));
             ProbeStatus.Text = "";
             TrainingAdvice.Visibility = workspace.DatasetTask == "segment" ? Visibility.Visible : Visibility.Collapsed;
             if (modelId is null)
@@ -465,6 +466,8 @@ public partial class MainWindow
     private void ChooseWeight(TextBox target)
     {
         var picker = new OpenFileDialog { Filter = "가중치|*.pt;*.pth;*.safetensors;*.tar|모든 파일|*.*" };
+        if (ModelSettings.WeightFolder.Length > 0)
+            picker.InitialDirectory = ModelSettings.WeightFolder;
         if (picker.ShowDialog(this) == true)
             target.Text = picker.FileName;
     }

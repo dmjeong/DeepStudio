@@ -225,3 +225,104 @@ def test_preprovision_report_includes_missing_and_local_cache(installed, monkeyp
     assert rows[1]["status"] == "unavailable" and "ASSET-05" in rows[1]["reason"]
     with pytest.raises(FileExistsError):
         weights.provision_report([key], report)
+
+
+def folder_job(action, **kwargs):
+    result = model_settings_job(Context(), {"action": f"weights_folder_{action}", **kwargs})
+    assert result["status"] == "completed"
+    return result["output"]
+
+
+def test_folder_persists_imports_flat_and_nested_and_reports_rejections(installed, monkeypatch):
+    from studio_bridge.model_settings import model_settings
+
+    root, setup = installed
+    source = setup / "공유 가중치"
+    source.mkdir(parents=True)
+    expected = {}
+    for i, key in enumerate(("dinov2_vits14", "dinov2_vitb14", "dinov2_vitl14")):
+        relative = Path(builtin_assets.ASSET_FILES[key])
+        path = source / (relative.name if not i else relative)
+        path.parent.mkdir(exist_ok=True)
+        data = f"approved-{key}".encode()
+        monkeypatch.setitem(builtin_assets.PINNED_SHA256, path.name, hashlib.sha256(data).hexdigest())
+        expected[key] = data
+        path.write_bytes(data if i < 2 else b"wrong weights")
+    (source / "unrelated.pt").write_bytes(b"ignore me")
+    (source / "manifest.json").write_text("not a trusted manifest", encoding="utf-8")
+    assert folder_job("set", path=str(source))["weights_folder"] == str(source)
+    assert model_settings(None, {})["weights_folder"] == str(source)
+    assert not (root / "manifest.json").exists()
+    rows = {row["id"]: row for row in folder_job("import")["assets"]}
+    for key in ("dinov2_vits14", "dinov2_vitb14"):
+        assert rows[key]["folder_result"] == "imported"
+        assert builtin_assets.builtin_asset_path(key).read_bytes() == expected[key]
+    assert rows["dinov2_vitl14"]["folder_result"] == "rejected"
+    assert "해시" in rows["dinov2_vitl14"]["folder_detail"]
+    assert not (root / builtin_assets.ASSET_FILES["dinov2_vitl14"]).exists()
+    assert rows["resnet18"]["folder_result"] == "missing"
+    assert not (root / "unrelated.pt").exists()
+    source.rename(setup / "unplugged")
+    cached = folder_job("import", asset_id="dinov2_vits14")["assets"][0]
+    assert cached["folder_result"] == "existing"
+    assert folder_job("clear")["weights_folder"] == ""
+    assert weights.weight_folder() is None
+    assert weights.prepare_weight(Context(), "dinov2_vitb14").read_bytes() == expected["dinov2_vitb14"]
+
+
+def test_folder_prepare_checks_duplicates_and_uses_only_matching_checkpoint(asset_env, monkeypatch):
+    root, script = asset_env
+    key = "dinov2_vits14"
+    relative = Path(builtin_assets.ASSET_FILES[key])
+    source = script.parent / "PC"
+    first, second = source / "A" / relative.name, source / "B" / relative.name
+    data = b"approved"
+    monkeypatch.setitem(builtin_assets.PINNED_SHA256, relative.name, hashlib.sha256(data).hexdigest())
+    for path in (first, second):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+    folder_job("set", path=str(source))
+    row = folder_job("import", asset_id=key)["assets"][0]
+    assert row["folder_result"] == "rejected" and "2개" in row["folder_detail"]
+    assert not (root / relative).exists()
+    second.unlink()
+    with pytest.raises(ValueError):
+        folder_job("set", path="relative")
+    assert weights.weight_folder() == source
+    (source / "dinov2_vitb14_pretrain.pth").write_bytes(b"unused")
+    assert weights.prepare_weight(Context(), key) == root / relative
+    assert first.read_bytes() == data and not (root / builtin_assets.ASSET_FILES["dinov2_vitb14"]).exists()
+    first.write_bytes(b"changed")
+    assert weights.prepare_weight(Context(), key).read_bytes() == data
+
+
+def test_folder_scan_cancels_without_publishing_or_downloading(installed):
+    root, setup = installed
+    source = setup / "drop"
+    source.mkdir(parents=True)
+    key = "dinov2_vits14"
+    path = source / Path(builtin_assets.ASSET_FILES[key]).name
+    path.write_bytes(b"cancel during staging")
+    folder_job("set", path=str(source))
+    result = model_settings_job(Context(cancel_on_download=True), {"action": "weights_folder_import", "asset_id": key})
+    assert result["status"] == "cancelled"
+    assert not (root / "manifest.json").exists() and not list(root.glob(".prepare-*"))
+    assert path.exists()
+
+
+def test_folder_ignores_links_and_unrelated_transfer_files(asset_env):
+    root, script = asset_env
+    source = script.parent / "folder"
+    source.mkdir()
+    key = "dinov2_vits14"
+    relative = Path(builtin_assets.ASSET_FILES[key])
+    target = script.parent / "custom.pth"
+    target.write_bytes(b"outside")
+    try:
+        (source / relative.name).symlink_to(target)
+    except OSError:
+        pytest.skip("This Windows account cannot create symbolic links")
+    folder_job("set", path=str(source))
+    assert weights.folder_candidates(source, [key]) == {key: []}
+    assert folder_job("import", asset_id=key)["assets"][0]["folder_result"] == "rejected"
+    assert not (root / relative).exists()

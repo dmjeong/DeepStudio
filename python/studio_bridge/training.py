@@ -301,7 +301,9 @@ def training_options(project, model_id=None):
             cfg.original_size_training = False
         if not caps["distillation"]:
             cfg.teacher_checkpoint = ""
+    from .weights import weight_folder
     return {"task": project.task, "models": models, "model_id": model_id, "runnable": selected["runnable"],
+            "weights_folder": str(weight_folder() or ""),
             "reason": selected["reason"], "modes": modes, "warnings": warnings,
             "defaults": {**asdict(cfg), **{key: getattr(model, key) for key in MODEL_OPTIONS}},
             "input_channels": spec.input_channels if spec else [1, 3],

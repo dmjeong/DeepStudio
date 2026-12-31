@@ -12,7 +12,7 @@ public partial class ModelSettingsPage : UserControl
 {
     private sealed record ModelRow(string Id, string Task, string Name, string Runtime, string Operations,
         string Version, string[] Versions, string[] Capabilities, string AssetId, JsonElement Options);
-    private sealed record WeightRow(string Id, string Name, string Status, string Source, string Path, string Detail);
+    private sealed record WeightRow(string Id, string Name, string Status, string Source, string Path, string Detail, string FolderResult);
 
     private Workspace? workspace;
     private bool loading;
@@ -55,7 +55,8 @@ public partial class ModelSettingsPage : UserControl
             modelRoot = Field(result, "model_root");
             weightRoot = Field(result, "weights_root");
             ModelRootLabel.Text = modelRoot;
-            WeightRootLabel.Text = weightRoot;
+            WeightRootLabel.Text = $"보관함 · {weightRoot}";
+            DisplayFolder(Field(result, "weights_folder"));
             var assets = result.GetProperty("assets").EnumerateArray().Select(ReadWeight).ToArray();
             weights.Clear();
             foreach (var asset in assets)
@@ -132,7 +133,7 @@ public partial class ModelSettingsPage : UserControl
     {
         if (SelectedWeightLabel is not null)
             SelectedWeightLabel.Text = WeightRows.SelectedItem is WeightRow row
-                ? string.Join(" · ", new[] { row.Path, row.Source }.Where(value => value.Length > 0)) : "";
+                ? string.Join(" · ", new[] { row.Detail, row.Path, row.Source }.Where(value => value.Length > 0)) : "";
     }
 
     private void CopySource(object sender, RoutedEventArgs e)
@@ -173,7 +174,12 @@ public partial class ModelSettingsPage : UserControl
         Field(row, "status") switch
         {
             "ready" => "사용 가능", "present" => "파일 있음", "invalid" => "파일 오류", _ => "파일 없음",
-        }, Field(row, "source"), Field(row, "path"), Field(row, "detail"));
+        }, Field(row, "source"), Field(row, "path"),
+        Field(row, "folder_detail") is { Length: > 0 } issue ? issue : Field(row, "detail"),
+        Field(row, "folder_result") switch
+        {
+            "existing" => "기존 사용", "imported" => "가져옴", "missing" => "해당 파일 없음", "rejected" => "확인 필요", _ => ""
+        });
 
     private static string Field(JsonElement row, string key) =>
         row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
