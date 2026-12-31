@@ -25,6 +25,8 @@ public partial class MainWindow : Window
         Generation.Attach(workspace);
         ModelSettings.Attach(workspace);
         ModelSettings.InferenceRequested += path => { Navigation.SelectedIndex = 3; Review.SelectImportedModel(path); };
+        // DataGrid handles Enter before the window's bubbling KeyDown handler.
+        Review.PreviewKeyDown += PreviewInferenceKey;
         KeyDown += ShellKey;
         VlmReview.Attach(workspace);
         Analysis.Attach(workspace);

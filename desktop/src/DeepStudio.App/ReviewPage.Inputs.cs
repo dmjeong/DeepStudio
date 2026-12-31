@@ -195,7 +195,7 @@ public partial class ReviewPage
 
     private async Task RunInputsAsync(int[] positions)
     {
-        if (workspace is null || !workspace.CanEdit) return;
+        if (workspace is null || !workspace.CanEdit || !Viewport.IsEnabled) return;
         Activate();
         if (positions.Length == 0 || positions.Any(i => (uint)i >= inputs.Length))
         {

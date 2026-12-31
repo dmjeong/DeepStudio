@@ -467,7 +467,12 @@ public partial class ReviewPage : UserControl
         Activate();
         // Reopen the PT result as history. No files are selected again below.
         string previousId = runId;
-        await RestoreRunAsync(previousId, true);
+        var restoring = RestoreRunAsync(previousId, true);
+        if (inputs.Length == 0 && !restoring.IsCompleted && GridMode.IsEnabled)
+            throw new InvalidDataException("목록 복원 중에 보기 전환이 허용됩니다.");
+        await restoring;
+        if (!GridMode.IsEnabled)
+            throw new InvalidDataException("목록을 복원한 후 보기 전환이 비활성화되어 있습니다.");
         if (!inputs.Select(input => input.Path).SequenceEqual(images, StringComparer.OrdinalIgnoreCase) ||
             inputs.Any(input => input.Hash?.Length != 64) || Rows.Items.Count != 2)
             throw new InvalidDataException($"보관한 입력 목록을 복원하지 못했습니다. {Note.Text}");
@@ -667,7 +672,12 @@ public partial class ReviewPage : UserControl
         {
             var request = PageRequest(pageOffset, includeInputs: newRun);
             ClearVisibleRows();
-            var page = await workspace.RequestAsync("inference_results", request);
+            // Only the first page carries the input manifest. A view change or filter
+            // here would invalidate this request and leave no originals for a rerun.
+            JsonElement page;
+            if (newRun) Viewport.IsEnabled = false;
+            try { page = await workspace.RequestAsync("inference_results", request); }
+            finally { if (newRun) Viewport.IsEnabled = true; }
             if (revision != pageRevision)
                 return;
             resultModel = Text(page, "result_model");

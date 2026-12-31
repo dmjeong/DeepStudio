@@ -62,6 +62,12 @@ public partial class MainWindow
         catch (Exception error) { MessageBox.Show(this, error.Message, "환경 진단"); }
     }
 
+    private void PreviewInferenceKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+            ShellKey(sender, e);
+    }
+
     private void ShellKey(object sender, KeyEventArgs e)
     {
         // Bubbling keeps custom canvas bindings, Korean IME and input controls first.
