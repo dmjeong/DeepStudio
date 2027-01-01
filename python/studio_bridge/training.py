@@ -104,6 +104,7 @@ def _configure_selection(project, model_id, spec):
         model.pack_path = ""
         cfg.teacher_checkpoint = ""
         cfg.layer_debug_enabled = False
+        cfg.unet_c2psa = False
         if project.task != "segment" or model_id not in BUILTIN_ADAPTER_IDS:
             cfg.normalization_mode = "imagenet"
         cfg.patch_training = False

@@ -128,6 +128,7 @@ def training_capabilities(task, mode, anomaly_method="patchcore", *, model_id=""
     return {
         "engine": engine,
         "domain_normalization": task == "segment" and engine == "builtin",
+        "unet_c2psa": task == "segment" and engine == "builtin" and model_id in {"unet_lite", "unet_resnet18"},
         "distillation": ((task == "classify" and engine in {"builtin", "efficientnet"})
                          or (task == "segment" and engine == "builtin")),
         "patch_training": engine == "dinomaly" or (task == "segment" and engine != "sam2") or (engine == "upstream" and task in {"classify", "detect"}),
@@ -258,6 +259,9 @@ def validate_training_options(project, *, require_runnable=True):
         raise ValueError("EfficientNet weight decay 제외 옵션은 boolean 필요")
     if capabilities["engine"] == "efficientnet" and cfg.efficientnet_model not in capabilities["models"]:
         raise ValueError("EfficientNet B0 또는 B1 선택 필요")
+    c2psa = getattr(cfg, "unet_c2psa", False)
+    if type(c2psa) is not bool or (c2psa and not capabilities.get("unet_c2psa")):
+        raise ValueError("C2PSA는 U-Net Lite와 U-Net ResNet18에서만 지원합니다.")
     if cfg.normalization_mode not in ("imagenet", "train"):
         raise ValueError("입력 정규화는 imagenet 또는 train을 선택하세요.")
     if cfg.normalization_mode == "train" and not capabilities.get("domain_normalization"):

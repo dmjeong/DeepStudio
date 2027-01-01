@@ -63,6 +63,7 @@ for _model_id in sorted(VMAMBA_IDS):
     _task = VMAMBA_MODELS[_model_id][1]
     _size = TASKS[_task][1]
     BUILTIN_MODEL_SPECS[_model_id] = BuiltinModelSpec(_model_id, _task, (_size, _size), (3, 1))
+UNET_C2PSA_IDS = frozenset({"unet_lite", "unet_resnet18"})
 SCRATCH_ONLY_MODELS = frozenset({"unet_lite", "cracksegnet"}) | (HYBRID_IDS & VMAMBA_IDS)
 
 # 새로 학습하는 머리 부분(나머지는 사전학습 백본: 백본 학습률 배수·동결 대상)과,
@@ -72,7 +73,7 @@ HEAD_PREFIXES = {
     "resnet18": ("fc.",), "resnet50": ("fc.",),
     "convnext_v1_tiny": ("classifier.",),
     "deeplabv3plus_resnet34": ("aspp.", "low_projection.", "decoder."),
-    "unet_resnet18": ("dec", "head."),
+    "unet_resnet18": ("dec", "head.", "c2psa."),
     "dinov2_vits14_cls": ("head.",), "dinov2_vitb14_cls": ("head.",),
     "dinov2_vitl14_cls": ("head.",), "siglip2_so400m_cls": ("head.",),
     "dinov2_vits14_seg": ("neck.", "detail", "fuse", "head."),
@@ -346,10 +347,31 @@ class DeepLabV3PlusResNet34(nn.Module):
         return F.interpolate(x, size=original_size, mode="bilinear", align_corners=False)
 
 
+def _unet_context(channels, enabled):
+    if type(enabled) is not bool:
+        raise ValueError("C2PSA 설정은 켜기 또는 끄기로 지정하세요.")
+    if not enabled:
+        return nn.Identity()
+    from models.unet_attention import UNetC2PSA
+    return UNetC2PSA(channels)
+
+
+def checkpoint_c2psa(checkpoint):
+    config = checkpoint.get("model_config") or {}
+    flag = config.get("unet_c2psa", False)
+    model_id = checkpoint.get("model_id") or config.get("model_id")
+    if type(flag) is not bool or (flag and model_id not in UNET_C2PSA_IDS):
+        raise ValueError("체크포인트의 U-Net C2PSA 설정을 확인하세요.")
+    state = checkpoint.get("model_state_dict")
+    if model_id in UNET_C2PSA_IDS and state is not None and flag != any(k.startswith("c2psa.") for k in state):
+        raise ValueError("체크포인트의 C2PSA 설정과 가중치가 일치하지 않습니다.")
+    return flag
+
+
 class UNetResNet18(nn.Module):
     """U-Net decoder using the four spatial stages of a ResNet-18 encoder."""
 
-    def __init__(self, num_classes: int, in_channels: int = 3, **weights):
+    def __init__(self, num_classes: int, in_channels: int = 3, *, unet_c2psa=False, **weights):
         super().__init__()
         base = _torchvision_base("resnet18", **weights)
         self.weight_provenance = base.weight_provenance
@@ -362,6 +384,8 @@ class UNetResNet18(nn.Module):
         self.dec2 = _ConvBlock(128 + 64, 64)
         self.dec1 = _ConvBlock(64 + 64, 64)
         self.head = nn.Conv2d(64, num_classes, 1)
+        self.c2psa = _unet_context(512, unet_c2psa)
+        self.global_attention = unet_c2psa
 
     @staticmethod
     def _merge(x: torch.Tensor, skip: torch.Tensor, block: nn.Module) -> torch.Tensor:
@@ -374,7 +398,7 @@ class UNetResNet18(nn.Module):
         e1 = self.enc1(self.pool(stem))
         e2 = self.enc2(e1)
         e3 = self.enc3(e2)
-        e4 = self.enc4(e3)
+        e4 = self.c2psa(self.enc4(e3))
         y = self._merge(e4, e3, self.dec4)
         y = self._merge(y, e2, self.dec3)
         y = self._merge(y, e1, self.dec2)
@@ -520,7 +544,7 @@ class UNetLite(nn.Module):
 
     WIDTH = 16
 
-    def __init__(self, num_classes: int, in_channels: int = 3, width: int = WIDTH):
+    def __init__(self, num_classes: int, in_channels: int = 3, width: int = WIDTH, *, unet_c2psa=False):
         super().__init__()
         c = width
 
@@ -536,6 +560,8 @@ class UNetLite(nn.Module):
         self.d2 = nn.Sequential(block(6 * c, 2 * c, 1), block(2 * c, 2 * c))
         self.d1 = nn.Sequential(block(3 * c, c, 1), block(c, c))
         self.head = nn.Conv2d(c, num_classes, 1)
+        self.c2psa = _unet_context(8 * c, unet_c2psa)
+        self.global_attention = unet_c2psa
         self.weight_provenance = {"source": "random_init"}
 
     @staticmethod
@@ -547,7 +573,7 @@ class UNetLite(nn.Module):
         e1 = self.e1(x)
         e2 = self.e2(e1)
         e3 = self.e3(e2)
-        e4 = self.e4(e3)
+        e4 = self.c2psa(self.e4(e3))
         y = self.d3(torch.cat((self._up(e4, e3), e3), 1))
         y = self.d2(torch.cat((self._up(y, e2), e2), 1))
         y = self.d1(torch.cat((self._up(y, e1), e1), 1))
@@ -556,9 +582,12 @@ class UNetLite(nn.Module):
 
 def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *,
                         pretrained: bool = False, backbone_weights=None,
-                        mask2former_num_queries: int = MASK2FORMER_DEFAULT_QUERIES) -> nn.Module:
+                        mask2former_num_queries: int = MASK2FORMER_DEFAULT_QUERIES,
+                        unet_c2psa: bool = False) -> nn.Module:
     """Construct the adapter; pretrained/local loading must be requested explicitly."""
     spec = get_builtin_spec(model_id)
+    if type(unet_c2psa) is not bool or (unet_c2psa and model_id not in UNET_C2PSA_IDS):
+        raise ValueError("C2PSA는 U-Net Lite와 U-Net ResNet18에서만 지원합니다.")
     if isinstance(num_classes, bool) or int(num_classes) != num_classes or num_classes < 1:
         raise ValueError("num_classes must be a positive integer")
     if in_channels not in spec.input_channels:
@@ -576,7 +605,7 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
         model = DeepLabV3PlusResNet34(int(num_classes), in_channels,
                                     pretrained=pretrained, weights_path=backbone_weights)
     elif model_id == "unet_resnet18":
-        model = UNetResNet18(int(num_classes), in_channels,
+        model = UNetResNet18(int(num_classes), in_channels, unet_c2psa=unet_c2psa,
                             pretrained=pretrained, weights_path=backbone_weights)
     elif model_id == "dinov2_vits14":
         from models.dinov2_segmentation import DinoV2Segmentation
@@ -616,7 +645,7 @@ def build_builtin_model(model_id: str, num_classes: int, in_channels: int = 3, *
     elif model_id == "unet_lite":
         if pretrained or backbone_weights is not None:
             raise ValueError("초경량 U-Net은 사전학습 가중치가 없습니다. '처음부터 학습'을 선택하세요.")
-        model = UNetLite(int(num_classes), in_channels)
+        model = UNetLite(int(num_classes), in_channels, unet_c2psa=unet_c2psa)
     elif model_id == "dinov3_vitb16_seg":
         from models.dinov3_segmentation import DinoV3Backbone
         backbone = DinoV3Backbone(in_channels, pretrained=pretrained, weights_path=backbone_weights)
@@ -680,6 +709,8 @@ def make_builtin_checkpoint(model_id: str, model: nn.Module, *, num_classes: int
     if spec.task == "segment" and hasattr(model, "input_mean"):
         payload["preprocessing"].update(normalization_mode=model.normalization_mode,
                                         mean=list(model.input_mean), std=list(model.input_std))
+    if model_id in UNET_C2PSA_IDS and getattr(model, "global_attention", False):
+        payload["model_config"]["unet_c2psa"] = True
     if model_id == "mask2former_swin_small":
         payload["model_config"]["num_queries"] = checkpoint_query_count(payload)
     if tiling:
@@ -696,6 +727,8 @@ def load_builtin_checkpoint(checkpoint: dict) -> nn.Module:
         raise ValueError("builtin checkpoint model_id is required")
     options = ({"mask2former_num_queries": checkpoint_query_count(checkpoint)}
                if model_id == "mask2former_swin_small" else {})
+    if checkpoint_c2psa(checkpoint):
+        options["unet_c2psa"] = True
     model = build_builtin_model(model_id, int(checkpoint["num_classes"]), int(checkpoint["in_channels"]), **options)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     if model.task == "segment":

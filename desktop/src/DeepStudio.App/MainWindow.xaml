@@ -307,6 +307,8 @@
                                 <ComboBox x:Name="TrainingMode" SelectedValuePath="Id" DisplayMemberPath="Name"
                                           SelectionChanged="TrainingModeChanged" AutomationProperties.Name="학습 모드" />
                                 <TextBlock x:Name="TrainingHelp" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,6,0,0" />
+                                <CheckBox x:Name="UnetC2Psa" Content="C2PSA · 위치 간 특징 연결" Visibility="Collapsed" Margin="0,5,0,0"
+                                          ToolTip="가장 작은 특징 맵에서 멀리 떨어진 위치를 연결합니다. 큰 입력은 메모리와 시간이 더 필요합니다. 패치 학습 시 검증과 추론도 패치 단위입니다." />
                                 <DockPanel x:Name="CheckpointPanel" Visibility="Collapsed" Margin="0,8,0,0">
                                     <Button DockPanel.Dock="Right" Content="폴더 지정" Click="ChooseTransferFolder" Margin="6,0,0,0"
                                             ToolTip="폴더를 기억하고 이 모델의 전이학습 또는 재개 파일을 직접 선택합니다." />

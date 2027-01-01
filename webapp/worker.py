@@ -190,6 +190,7 @@ def _train_builtin_project(context, project, device, *, class_report=False):
                          val_split=data.val_split,
                          freeze_backbone=project.model.freeze_backbone,
                          backbone_lr_mult=project.model.backbone_lr_mult,
+                         unet_c2psa=cfg.unet_c2psa,
                          mask2former_num_queries=(cfg.mask2former_num_queries
                                                   if model_id == "mask2former_swin_small" else None),
                          output_dir=run_dir,
@@ -228,6 +229,8 @@ def _train_builtin_project(context, project, device, *, class_report=False):
     training_state = (json.loads(training_state_path.read_text(encoding="utf-8"))
                       if training_state_path.is_file() else {})
     applied_training = training_state.get("training_config", {})
+    if "unet_c2psa" in applied_training:
+        cfg.unet_c2psa = applied_training["unet_c2psa"]
     metric = float(checkpoint.get("metric") or 0.0)
     best_epoch = int(training_state.get("best_epoch") or (int(checkpoint.get("epoch", 0)) + 1))
     completed_epochs = int(training_state.get("completed_epochs") or best_epoch)

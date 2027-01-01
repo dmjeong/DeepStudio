@@ -491,6 +491,8 @@ def _export_checkpoint(checkpoint_path, output_path, opset_version=17, dynamic_b
             if backend == "builtin":
                 metadata["architecture"] = spec["model_config"]["model_id"]
                 metadata["model_config"] = {"model_id": spec["model_config"]["model_id"]}
+                if spec["model_config"].get("unet_c2psa"):
+                    metadata["model_config"]["unet_c2psa"] = True
                 if metadata["architecture"] == "mask2former_swin_small":
                     metadata["model_config"]["num_queries"] = spec["model_config"]["num_queries"]
             if backend == "redetr_v4":

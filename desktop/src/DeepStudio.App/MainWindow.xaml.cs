@@ -245,6 +245,9 @@ public partial class MainWindow : Window
         SizeInput.Text = "48";
         ChannelInput.SelectedItem = 3;
         OriginalSize.IsChecked = PatchTraining.IsChecked = false;
+        if (UnetC2Psa.Visibility != Visibility.Visible)
+            throw new InvalidDataException("U-Net Lite에서 C2PSA를 선택할 수 없습니다.");
+        UnetC2Psa.IsChecked = true;
         if (NormalizationPanel.Visibility != Visibility.Visible || !NormalizeInput.IsEnabled)
             throw new InvalidDataException("내장 분할에서 입력 정규화 설정을 사용할 수 없습니다.");
         NormalizeInput.SelectedValue = "train";
@@ -308,6 +311,7 @@ public partial class MainWindow : Window
             ["teacher_checkpoint"] = TeacherPanel.Visibility == Visibility.Visible ? TeacherInput.Text.Trim() : "",
             ["original_size_training"] = OriginalSize.IsEnabled && OriginalSize.IsChecked == true,
             ["patch_training"] = patches,
+            ["unet_c2psa"] = UnetC2Psa.Visibility == Visibility.Visible && UnetC2Psa.IsChecked == true,
             ["normalization_mode"] = NormalizationPanel.Visibility == Visibility.Visible && NormalizeInput.SelectedValue is "train"
                 ? "train" : "imagenet",
             ["layer_debug_per_epoch"] = Enabled(mode.Capabilities, "layer_debug"),

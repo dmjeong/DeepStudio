@@ -58,7 +58,7 @@ jobs:
       - name: Verify the Python bridge and unchanged segmentation engine
         run: >
           python -m pytest -q --timeout=420 --junitxml=wpf-engine.xml
-          tests/test_studio_bridge.py tests/test_debug_wpf_inference.py tests/test_wpf_training_options.py tests/test_wpf_precision.py tests/test_worker_runtime.py
+          tests/test_studio_bridge.py tests/test_debug_wpf_inference.py tests/test_wpf_training_options.py tests/test_wpf_unet_c2psa.py tests/test_wpf_precision.py tests/test_worker_runtime.py
           tests/test_wpf_model_fixtures.py tests/test_vmamba.py
           tests/test_wpf_experiments.py tests/test_wpf_probe.py tests/test_wpf_heatmap_controls.py desktop/tests/test_wpf_acceptance.py tests/test_wpf_windows_model_packs.py
           tests/test_layer_debug_contracts.py tests/test_segmentation_normalization.py tests/test_stitched_patch_validation.py

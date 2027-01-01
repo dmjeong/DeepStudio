@@ -54,7 +54,15 @@ public partial class MainWindow
         ApplyMode();
         if (TrainingCrop.IsEnabled || !TryAddTrainingCrop(options) || options["patchcore_crop_enabled"] is not false)
             throw new InvalidOperationException("SAM2 학습 요청에 중앙 판정 영역 해제가 반영되지 않았습니다.");
+        if (UnetC2Psa.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("SAM2에 U-Net 전용 설정이 노출됩니다.");
+        await SelectTrainingModelAsync("unet_resnet18");
+        if (UnetC2Psa.Visibility != Visibility.Visible || UnetC2Psa.IsChecked != false)
+            throw new InvalidOperationException("U-Net ResNet18의 C2PSA 기본값을 확인하세요.");
+        UnetC2Psa.IsChecked = true;
         await SelectTrainingModelAsync("unet_lite");
+        if (UnetC2Psa.Visibility != Visibility.Visible || UnetC2Psa.IsChecked != false)
+            throw new InvalidOperationException("모델 변경 후 C2PSA 설정이 이전 모델에서 남았습니다.");
         if (TrainingModel.SelectedValue as string != "unet_lite" || !SizeInput.IsEnabled ||
             TrainingMode.ItemsSource is not ModeOption[] modes ||
             !modes.Any(mode => mode.Id == "builtin_scratch") ||
@@ -153,6 +161,7 @@ public partial class MainWindow
             if (DeviceInput.SelectedIndex < 0)
                 DeviceInput.SelectedIndex = 0;
             AmpInput.IsChecked = Enabled(defaults, "use_amp");
+            UnetC2Psa.IsChecked = Enabled(defaults, "unet_c2psa");
             OriginalSize.IsChecked = Enabled(defaults, "original_size_training");
             PatchTraining.IsChecked = Enabled(defaults, "patch_training");
             CheckpointInput.Text = Get(defaults, "pretrained_weights");
@@ -205,6 +214,11 @@ public partial class MainWindow
             && source is "backbone" or "patchcore";
         if (!localWeights && mode is not null && mode.MissingAsset.Length != 0)
             TrainingHelp.Text += $" 가중치 준비 필요 · {mode.MissingAsset} (점검 또는 학습 시작 시 선택)";
+        bool c2psa = mode is not null && Enabled(mode.Capabilities, "unet_c2psa");
+        bool resume = mode is not null && Enabled(mode.Capabilities, "resume");
+        UnetC2Psa.Visibility = c2psa && !resume ? Visibility.Visible : Visibility.Collapsed;
+        if (c2psa && resume)
+            TrainingHelp.Text += " C2PSA 설정은 체크포인트에서 복원합니다.";
         NormalizationPanel.Visibility = mode is not null && Enabled(mode.Capabilities, "domain_normalization")
             ? Visibility.Visible : Visibility.Collapsed;
         NormalizeInput.IsEnabled = mode is not null && !Enabled(mode.Capabilities, "resume");

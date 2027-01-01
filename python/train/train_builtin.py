@@ -28,7 +28,7 @@ import torch
 from torch import nn
 
 from models.builtin_models import (CLASS_HEAD_PREFIX, HEAD_PREFIXES, build_builtin_model, get_builtin_spec,
-                            make_builtin_checkpoint)
+                            make_builtin_checkpoint, checkpoint_c2psa, UNET_C2PSA_IDS)
 from dataset.loaders import PatchSegmentationDataset, create_classification_loaders, create_segmentation_loaders
 
 
@@ -377,8 +377,10 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
                   distillation_alpha=.3, distillation_temperature=2.,
                   original_size_training: bool = False, use_amp: bool = False,
                   mask2former_num_queries: int | None = None, observer=None,
-                  normalization_mode: str = "imagenet") -> Path:
+                  normalization_mode: str = "imagenet", unet_c2psa: bool = False) -> Path:
     spec = get_builtin_spec(model_id)
+    if type(unet_c2psa) is not bool or (unet_c2psa and model_id not in UNET_C2PSA_IDS):
+        raise ValueError("C2PSA는 U-Net Lite와 U-Net ResNet18에서만 지원합니다.")
     if normalization_mode not in ("imagenet", "train"):
         raise ValueError("normalization_mode must be imagenet or train")
     if normalization_mode == "train" and spec.task != "segment":
@@ -546,6 +548,12 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         origin = "체크포인트 복원" if resume_checkpoint is not None else "새 학습"
         log(f"입력 정규화 · {normalization_mode} ({origin}) · mean={input_mean} · std={input_std}")
     model_options = {}
+    if model_id in UNET_C2PSA_IDS:
+        if resume_checkpoint is not None:
+            unet_c2psa = checkpoint_c2psa(resume_checkpoint)
+        model_options["unet_c2psa"] = unet_c2psa
+        restored = " (재개 체크포인트에서 복원)" if resume_checkpoint is not None else ""
+        log(f"U-Net C2PSA · {'사용' if unet_c2psa else '해제'}{restored}")
     if model_id == "mask2former_swin_small":
         from models.transformer_segmenters import MASK2FORMER_DEFAULT_QUERIES, checkpoint_query_count, transfer_query_weights
         if resume_checkpoint is not None:
@@ -575,10 +583,16 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
         head = CLASS_HEAD_PREFIX[model_id]
         # Older segmentation checkpoints stored placeholder names "0".."N-1". They
         # differ from real project names, so only their backbone is transferred.
+        reset = []
         if list(initial_checkpoint.get("class_names", [])) != class_names:
-            source = {key: value for key, value in source.items() if not key.startswith(head)}
+            reset.extend((head,) if isinstance(head, str) else head)
+        if model_id in UNET_C2PSA_IDS and checkpoint_c2psa(initial_checkpoint) != unet_c2psa:
+            reset.append("c2psa.")
+            log("전이학습 · C2PSA를 새로 초기화합니다." if unet_c2psa else "전이학습 · C2PSA 가중치를 제외합니다.")
+        if reset:
+            source = {key: value for key, value in source.items() if not key.startswith(tuple(reset))}
             missing, unexpected = model.load_state_dict(source, strict=False)
-            if unexpected or any(not key.startswith(head) for key in missing):
+            if unexpected or any(not key.startswith(tuple(reset)) for key in missing):
                 raise ValueError("initial checkpoint backbone does not match the requested adapter")
         else:
             model.load_state_dict(source, strict=True)
@@ -693,6 +707,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
     }
     if class_report and resume_checkpoint is None:
         training_config["initial_state_sha256"] = initial_hash
+    if model_id in UNET_C2PSA_IDS:
+        training_config["unet_c2psa"] = unet_c2psa
     if model_id == "mask2former_swin_small":
         training_config["mask2former_num_queries"] = mask2former_num_queries
     if spec.task == "segment":
@@ -764,6 +780,8 @@ def train_builtin(model_id: str, data_root: str | Path, *, num_classes: int = 0,
             )
             if resume_best_checkpoint.get("model_id") != model_id:
                 raise ValueError("best checkpoint model_id does not match the resume adapter")
+            if model_id in UNET_C2PSA_IDS and checkpoint_c2psa(resume_best_checkpoint) != unet_c2psa:
+                raise ValueError("재개할 last와 best의 U-Net C2PSA 구성이 다릅니다.")
             if spec.task == "segment" and checkpoint_normalization(resume_best_checkpoint, in_channels) != (
                     normalization_mode, input_mean, input_std):
                 raise ValueError("Best 체크포인트와 재개할 모델의 입력 정규화 설정이 다릅니다.")
@@ -999,6 +1017,7 @@ def main() -> None:
                         help="segment: class weights from training pixel counts")
     parser.add_argument("--normalization_mode", choices=("imagenet", "train"), default="imagenet",
                         help="segment: use fixed defaults or original training ROI channel mean/std")
+    parser.add_argument("--unet_c2psa", action="store_true", help="U-Net Lite/ResNet18 bottleneck attention")
     parser.add_argument("--mask2former_num_queries", type=int,
                         help="Mask2Former mask candidates, 1–100 (new model: 100; resume uses the checkpoint)")
     args = parser.parse_args()
@@ -1012,7 +1031,7 @@ def main() -> None:
                   initial_weights=args.initial_weights, selection_metric=args.selection_metric,
                   segmentation_loss=args.segmentation_loss, class_weights=args.class_weights,
                   normalization_mode=args.normalization_mode,
-                  mask2former_num_queries=args.mask2former_num_queries)
+                  mask2former_num_queries=args.mask2former_num_queries, unet_c2psa=args.unet_c2psa)
 
 
 if __name__ == "__main__":
