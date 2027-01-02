@@ -1,0 +1,4 @@
+# Native RF-DETR model and criterion only. No Lightning, remote trainer or hosted API.
+rfdetr==1.14.3 ; python_version >= "3.11"
+supervision==0.34.4 ; python_version >= "3.11"
+einops>=0.8,<1 ; python_version >= "3.11"

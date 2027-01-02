@@ -1,5 +1,15 @@
 # Third-party notices
 
+## RF-DETR Keypoint Preview
+
+The alignment workspace uses [RF-DETR 1.14.3](https://github.com/roboflow/rf-detr)
+from Roboflow, distributed under the Apache License 2.0. The package includes
+the license in its Python distribution metadata. We use the model, matching
+criterion and export path with a custom ordered landmark schema for one ROI.
+The optional [official preview weights](https://rfdetr.roboflow.com/latest/learn/pretrained/)
+are a separate Apache-2.0 download on the first requested pretrained run.
+No weights from RF-DETR Plus or a hosted inference service are used.
+
 ## VMamba
 
 The PyTorch implementation in `python/models/vmamba.py` follows the

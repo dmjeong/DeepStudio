@@ -118,6 +118,8 @@
             <ListBoxItem x:Name="AnalysisLink" Content="모델 분석" AutomationProperties.AutomationId="NavAnalysis"
                          ToolTip="학습 실행별 Best 지표, 학습 곡선, 클래스별 결과와 설정을 비교합니다."
                          Tag="{x:Static ui:SymbolRegular.ChartMultiple24}"/>
+            <ListBoxItem Content="위치 정렬" ToolTip="기준점 학습, 이동량과 각도 측정, 정렬본과 ONNX 저장" AutomationProperties.AutomationId="NavAlignment"
+                         Tag="{x:Static ui:SymbolRegular.Scan24}"/>
         </ListBox>
         <Grid x:Name="WorkspaceHost" Grid.Row="1" Margin="8,7,8,6">
             <Grid x:Name="ProjectPage">
@@ -486,6 +488,7 @@
                 <local:VlmPage x:Name="VlmReview" />
             </Border>
             <local:ModelAnalysisPage x:Name="Analysis" Visibility="Collapsed"/>
+            <local:AlignmentPage x:Name="Align" Visibility="Collapsed"/>
         </Grid>
         <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Divider}" BorderThickness="0,1,0,0" Padding="14,7"
                 Visibility="{Binding IsChecked, ElementName=LogToggle, Converter={StaticResource VisibleWhen}}">

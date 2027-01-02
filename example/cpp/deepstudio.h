@@ -1,4 +1,7 @@
 #pragma once
+#if __has_include("aligner.h")
+#include "aligner.h"
+#endif
 // The source tree also has an OpenCV classifier.h. Prefer the explicit BW8 path there.
 #if __has_include("with_evision/classifier.h")
 #include "with_evision/classifier.h"

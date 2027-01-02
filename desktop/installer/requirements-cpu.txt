@@ -19,3 +19,4 @@ certifi>=2024.2.2
 libreyolo==1.5.0
 pycocotools==2.0.11
 -r ../../gui/requirements-mlflow.txt
+-r ../../gui/requirements-alignment.txt

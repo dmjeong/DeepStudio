@@ -7,7 +7,7 @@ using System.Windows.Threading;
 
 namespace DeepStudio.App;
 
-internal enum SmokePage { Project, Dataset, Training, Inference, Export, Generation, Models, Vlm, Analysis }
+internal enum SmokePage { Project, Dataset, Training, Inference, Export, Generation, Models, Vlm, Analysis, Alignment }
 
 public partial class MainWindow
 {

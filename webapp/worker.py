@@ -1037,6 +1037,11 @@ def model_settings_job(context, payload):
     return run_settings(context, payload)
 
 
+def alignment_job(context, payload):
+    from studio_bridge.alignment import job
+    return job(context, payload)
+
+
 def vlm_job(context, payload):
     from studio_bridge.vlm_settings import vlm_job as run_vlm
     return run_vlm(context, payload)
@@ -1103,7 +1108,7 @@ def experiment_evaluate(context, payload):
     return evaluate(context, payload)
 
 
-OPERATIONS = {"layer_view": layer_view, "experiment_evaluate": experiment_evaluate, "training_probe": training_probe, "training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
+OPERATIONS = {"alignment_job": alignment_job, "layer_view": layer_view, "experiment_evaluate": experiment_evaluate, "training_probe": training_probe, "training_advice": training_advice, "gen_studio_train": gen_studio_train, "gen_studio_generate": gen_studio_generate,
               "gen_studio_manage": gen_studio_manage, "project_generation": project_generation, "seg_synthesis": seg_synthesis, "datagen_train": datagen_train, "datagen_generate": datagen_generate, "datagen_manage": datagen_manage,
               "train": train, "infer": infer, "export": export,
               "pack_train": pack_train, "pack_infer": pack_infer, "pack_export": pack_export,

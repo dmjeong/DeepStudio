@@ -1,0 +1,185 @@
+<UserControl x:Class="DeepStudio.App.AlignmentPage"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{StaticResource TextPrimary}" PreviewKeyDown="Shortcut">
+ <UserControl.Resources>
+  <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource FieldLabel}">
+   <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,5,0,5"/>
+  </Style>
+ </UserControl.Resources>
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <Border Style="{StaticResource Panel}" Padding="12,7" Margin="0,0,0,7">
+   <DockPanel>
+    <TextBlock Text="위치 정렬" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+    <Border Background="{StaticResource Tint}" CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
+     <TextBlock Text="RF-DETR Keypoint · Preview" Foreground="{StaticResource Accent}" FontWeight="SemiBold"/>
+    </Border>
+    <Button Content="결과 폴더" DockPanel.Dock="Right" Click="OpenOutput"/>
+    <Button Content="작업 폴더 열기" DockPanel.Dock="Right" Margin="0,0,6,0" Click="OpenFolder" IsEnabled="{Binding CanEdit}"/>
+    <TextBlock x:Name="WorkPath" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="14,0"
+               Text="새 폴더를 선택하거나 alignment.json이 있는 폴더를 엽니다."/>
+   </DockPanel>
+  </Border>
+  <Grid x:Name="Editor" Grid.Row="1" IsEnabled="{Binding CanEdit}">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="0.32*" MinWidth="221" MaxWidth="335"/><ColumnDefinition Width="7"/>
+    <ColumnDefinition Width="*"/><ColumnDefinition Width="7"/><ColumnDefinition Width="304"/>
+   </Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Panel}" Padding="10">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Top">
+      <DockPanel>
+       <TextBlock Text="영상 목록" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"/>
+       <Button Content="영상 추가" HorizontalAlignment="Right" Click="ImportFiles"/>
+      </DockPanel>
+      <TextBlock x:Name="Counts" Style="{StaticResource Hint}" Text="Train 0    Val 0    Test 0"/>
+     </StackPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <TextBlock Style="{StaticResource Hint}" Text="선택한 영상의 용도 변경"/>
+      <UniformGrid Columns="3">
+       <Button Content="Train" Tag="train" Click="Assign"/><Button Content="Val" Tag="val" Margin="4,0" Click="Assign"/>
+       <Button Content="Test" Tag="test" Click="Assign"/>
+      </UniformGrid>
+      <DockPanel Margin="0,5,0,0">
+       <Button Content="목록 제외" DockPanel.Dock="Right" Margin="4,0,0,0" Click="RemoveFiles"/>
+       <Button Content="기준으로 지정" Click="UseReference"/>
+      </DockPanel>
+      <TextBlock x:Name="RefName" Text="기준 미지정" Style="{StaticResource Hint}"/>
+     </StackPanel>
+     <ListBox x:Name="Files" SelectionMode="Extended" SelectionChanged="FileChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              VirtualizingPanel.VirtualizationMode="Recycling">
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="3,6"/></Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+       <DataTemplate>
+        <DockPanel ToolTip="{Binding File}">
+         <TextBlock Text="{Binding Group}" Width="48" Foreground="{StaticResource Accent}"/>
+         <TextBlock Text="{Binding Done}" DockPanel.Dock="Right" Foreground="{StaticResource TextSecondary}" Margin="4,0,0,0"/>
+         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+       </DataTemplate>
+      </ListBox.ItemTemplate>
+     </ListBox>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="9">
+    <DockPanel>
+     <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,7" VerticalAlignment="Center">
+      <TextBlock Text="기준점" VerticalAlignment="Center" Margin="0,0,5,0"/>
+      <ComboBox x:Name="Count" Width="58" SelectionChanged="CountChanged"/>
+      <Button Content="한 점 취소" Click="Undo" Margin="6,0" ToolTip="마지막 점을 지웁니다 (Ctrl+Z)"/>
+      <Button Content="초기화" Click="ResetPoints"/>
+      <Button Content="맞춤" Click="Fit" Margin="6,0"/>
+      <TextBlock x:Name="ZoomLabel" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}"/>
+     </WrapPanel>
+     <StackPanel DockPanel.Dock="Bottom">
+      <DockPanel Margin="0,7,0,5">
+       <TextBlock Text="● 정답" Foreground="#008777" Margin="0,0,13,0"/>
+       <TextBlock Text="● 예측" Foreground="#B44910" Margin="0,0,12,0"/>
+       <TextBlock x:Name="Instruction" Text="같은 순서로 클릭하세요." TextWrapping="Wrap"/>
+      </DockPanel>
+      <DataGrid x:Name="Coordinates" IsReadOnly="True" HeadersVisibility="Column" AutoGenerateColumns="False"
+                CanUserAddRows="False" CanUserReorderColumns="False" CanUserSortColumns="False" Height="144" RowHeight="23"
+                SelectionMode="Single" SelectionChanged="PointSelected" HorizontalScrollBarVisibility="Auto">
+       <DataGrid.Columns>
+        <DataGridTextColumn Header="점" Binding="{Binding Id}" Width="42"/>
+        <DataGridTextColumn Header="정답 X, Y" Binding="{Binding Label}" Width="*" MinWidth="104"/>
+        <DataGridTextColumn Header="예측 X, Y" Binding="{Binding Prediction}" Width="*" MinWidth="104"/>
+        <DataGridTextColumn Header="점수" Binding="{Binding Score}" Width="62"/>
+        <DataGridTextColumn Header="잔차 px" Binding="{Binding Residual}" Width="76"/>
+       </DataGrid.Columns>
+      </DataGrid>
+     </StackPanel>
+     <Border Background="#151B30" CornerRadius="4" ClipToBounds="True">
+      <Grid>
+       <TextBlock x:Name="Empty" Text="영상 추가 후 모서리와 방향 표식을 지정하세요." Foreground="#DADEF2"
+                  TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="18"/>
+       <ScrollViewer x:Name="Viewer" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                     SizeChanged="ViewportChanged" PreviewMouseWheel="Wheel" CanContentScroll="False">
+        <Grid x:Name="Surface" Width="0" Height="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+         <Image x:Name="Picture" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+         <Canvas x:Name="Overlay" ClipToBounds="True" Background="Transparent" Cursor="Cross" MouseLeftButtonDown="Mark"/>
+        </Grid>
+       </ScrollViewer>
+      </Grid>
+     </Border>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="10">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="0,0,3,0">
+      <TextBlock Text="정렬 결과" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
+      <Border Background="{StaticResource Tint}" Padding="10,8" CornerRadius="5">
+       <StackPanel>
+        <TextBlock x:Name="Decision" Text="검사 대기" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock x:Name="Pose" Text="ΔX  —     ΔY  —     θ  —" Margin="0,6,0,0" TextWrapping="Wrap"/>
+       </StackPanel>
+      </Border>
+      <TextBlock Text="모델 · best.pt / 배포 JSON / 암호화 모델" Style="{StaticResource Hint}"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="선택" Tag="model" Click="Browse" Margin="5,0,0,0"/>
+       <TextBox x:Name="Model" TextChanged="InvalidatePrediction" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </DockPanel>
+      <DockPanel Margin="0,4,0,0">
+       <Button Content="키 선택" Tag="key" DockPanel.Dock="Right" Click="Browse" Margin="5,0,0,0"/>
+       <TextBox x:Name="KeyPath" ToolTip="기존 32바이트 .key를 지정하면 내보낼 때 암호화합니다. 비워 두면 ONNX와 JSON을 저장합니다." TextChanged="InvalidatePrediction"/>
+      </DockPanel>
+      <UniformGrid Columns="2">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="최소 점수" Style="{StaticResource Hint}"/><TextBox x:Name="Score" Text="0.5" TextChanged="InvalidatePrediction"/></StackPanel>
+       <StackPanel><TextBlock Text="허용 잔차 (px)" Style="{StaticResource Hint}"/><TextBox x:Name="Tolerance" Text="3" TextChanged="InvalidatePrediction"/></StackPanel>
+      </UniformGrid>
+      <UniformGrid Columns="2" Margin="0,7,0,0">
+       <Button Content="선택 영상 검사" Style="{StaticResource PrimaryButton}" Tag="infer" Click="Run"/>
+       <Button Content="정렬본 저장" Tag="rectify" Click="Run" Margin="4,0,0,0" ToolTip="보류 시 영상이 저장되지 않습니다."/>
+      </UniformGrid>
+      <Button Content="Test 전체 평가 · CSV" Tag="test" Click="Run" Margin="0,5,0,0"/>
+      <Separator Margin="0,12"/>
+      <TextBlock Text="모델 학습" Style="{StaticResource SectionTitle}" Margin="0"/>
+      <TextBlock Style="{StaticResource Hint}" Text="대상 1개 · 고정 배율 · 동일한 영상 크기&#10;Train과 Val의 모든 점을 지정하세요."/>
+      <UniformGrid Columns="2">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="장치" Style="{StaticResource Hint}"/>
+        <ComboBox x:Name="Device" SelectedIndex="0"><ComboBoxItem Content="자동"/><ComboBoxItem Content="GPU (CUDA)"/><ComboBoxItem Content="CPU"/></ComboBox>
+       </StackPanel>
+       <StackPanel><TextBlock Text="입력 크기" Style="{StaticResource Hint}"/><TextBox x:Name="Side" Text="384" ToolTip="144~960 사이의 24 배수"/></StackPanel>
+      </UniformGrid>
+      <UniformGrid Columns="3">
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="에폭" Style="{StaticResource Hint}"/><TextBox x:Name="Epochs" Text="50"/></StackPanel>
+       <StackPanel Margin="0,0,4,0"><TextBlock Text="배치" Style="{StaticResource Hint}"/><TextBox x:Name="Batch" Text="2"/></StackPanel>
+       <StackPanel><TextBlock Text="학습률" Style="{StaticResource Hint}"/><TextBox x:Name="Rate" Text="0.0001"/></StackPanel>
+      </UniformGrid>
+      <CheckBox x:Name="Pretrained" Content="공식 가중치로 시작 (약 156 MiB)" IsChecked="True" Margin="0,9,0,0" Click="PretrainedChanged"/>
+      <DockPanel x:Name="WeightPanel" Margin="0,5,0,5">
+       <Button DockPanel.Dock="Right" Content="가중치" Tag="weights" Click="Browse" Margin="5,0,0,0"/>
+       <Grid>
+        <TextBox x:Name="Weights" ToolTip="공식 .pth 파일 또는 파일이 들어 있는 폴더를 입력하세요. 비우면 처음 학습할 때 다운로드합니다."/>
+        <TextBlock Text="비우면 자동 다운로드" Foreground="{StaticResource TextSecondary}" IsHitTestVisible="False" Margin="7,0" VerticalAlignment="Center">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=Weights}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
+      </DockPanel>
+      <CheckBox x:Name="Freeze" Content="백본 고정" IsChecked="True"/>
+      <Button Content="정렬 모델 학습" Style="{StaticResource PrimaryButton}" Tag="train" Click="Run" Margin="0,7,0,0"/>
+      <Separator Margin="0,12"/>
+      <TextBlock Text="ONNX 내보내기" Style="{StaticResource SectionTitle}" Margin="0"/>
+      <CheckBox x:Name="Int8" Content="합성곱 INT8 후보 함께 생성" Margin="0,6"/>
+      <Button x:Name="Export" Content="FP32 내보내기" Tag="export" Click="Run"/>
+      <TextBlock Style="{StaticResource Hint}" Text="위에 키를 지정하면 .dvsenc로 저장합니다. 검증 영상에서 좌표 차이와 보류 여부를 비교합니다."/>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </Grid>
+  <Border Grid.Row="2" Style="{StaticResource Panel}" Margin="0,7,0,0" Padding="10,5">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" Click="Cancel" x:Name="Stop" IsEnabled="False" Content="중지" Margin="8,0,0,0"/>
+    <Expander Header="실행 기록" DockPanel.Dock="Bottom" x:Name="Details">
+     <TextBox x:Name="Log" IsReadOnly="True" Height="88" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap"/>
+    </Expander>
+    <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Text="위치 정렬 작업은 일반 프로젝트와 별도 폴더에 저장됩니다."/>
+   </DockPanel>
+  </Border>
+ </Grid>
+</UserControl>

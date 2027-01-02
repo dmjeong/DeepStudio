@@ -215,6 +215,8 @@ public partial class ApplicationHost : Application
             await window.CaptureSmokePageAsync(SmokePage.Generation);
             await window.CaptureSmokePageAsync(SmokePage.Models);
             await window.CaptureSmokePageAsync(SmokePage.Vlm);
+            window.Align.Verify(Path.Combine(project, "point-smoke"));
+            await window.CaptureSmokePageAsync(SmokePage.Alignment, "25-alignment.png");
             var saved = await workspace.RequestAsync("inference_runs", new { project_path = workspace.ProjectPath });
             var runIds = saved.GetProperty("runs").EnumerateArray().Select(row => row.GetProperty("id").GetString()).ToArray();
             var comparison = await workspace.RequestAsync("inference_compare", new { project_path = workspace.ProjectPath, run_ids = runIds });

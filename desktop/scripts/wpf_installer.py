@@ -231,7 +231,7 @@ def install_python(payload, archive):
     env.pop("VIRTUAL_ENV", None)
     installed = ["numpy", "scipy.optimize", "torch", "torchvision", "onnx", "onnxruntime", "openvino", "cv2",
                  "cryptography", "PySide6.QtCore", "timm", "transformers", "mlflow", "libreyolo", "sam2",
-                 "model_runtime.worker_protocol", "webapp.worker"]
+                 "model_runtime.worker_protocol", "webapp.worker", "rfdetr.models.lwdetr", "studio_bridge.alignment"]
     run(exe, "-m", "pip", "install", "--no-compile", "--only-binary=:all:", "setuptools", "wheel",
         "--extra-index-url", "https://download.pytorch.org/whl/cpu",
         "-r", INSTALLER / "requirements-cpu.txt", env=env)

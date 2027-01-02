@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         KeyDown += ShellKey;
         VlmReview.Attach(workspace);
         Analysis.Attach(workspace);
+        Align.Attach(workspace);
         ModelSettings.CatalogChanged += (_, _) => trainingProject = "";
         workspace.PropertyChanged += (_, args) =>
         {
@@ -64,7 +65,7 @@ public partial class MainWindow : Window
             Navigation.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : Navigation.Items[0];
             return;
         }
-        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost, Analysis];
+        FrameworkElement[] pages = [ProjectPage, DatasetHost, TrainPage, InferPage, ExportPage, GenerationHost, ModelsPage, VlmHost, Analysis, Align];
         for (var index = 0; index < pages.Length; index++)
             pages[index].Visibility = Navigation.SelectedIndex == index ? Visibility.Visible : Visibility.Collapsed;
         if (capturingSmokePage)

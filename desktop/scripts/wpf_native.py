@@ -1,6 +1,8 @@
 """Prepare the existing VS2017-compatible C++ and C# SDKs for WPF smoke testing."""
 
 import argparse
+import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -32,12 +34,33 @@ def ensure_toolset():
             raise RuntimeError(f"The v141 toolset installer returned {installer.returncode}.")
 
 
-def prepare_native(output):
+def check_alignment(output, ort, fixture):
+    build = output / "alignment-build"
+    run(["cmake", "-S", "example/cpp/with_evision", "-B", build,
+         "-G", GENERATOR, "-A", "x64", "-T", "v141", f"-DONNXRUNTIME_ROOT={ort}"])
+    run(["cmake", "--build", build, "--config", "Release", "--target", "evision_alignment_example"])
+    expected = json.loads((fixture / "expected.json").read_text(encoding="utf-8"))
+    result = subprocess.check_output([str(build / "Release/evision_alignment_example.exe")],
+                                     cwd=fixture, text=True, timeout=90)
+    lines = result.splitlines()
+    pts = [line.split() for line in lines if line.startswith("P")]
+    if lines[0].split()[0] != ("OK" if expected["pose"] else "HOLD") or len(pts) != len(expected["points"]):
+        raise RuntimeError("v141 alignment decision or point count differs from the bridge")
+    for measured, ref in zip(pts, expected["points"]):
+        distance = math.hypot(float(measured[1]) - ref[0], float(measured[2]) - ref[1])
+        if not distance <= .25:
+            raise RuntimeError(f"v141 alignment disagrees at {measured[0]} by {distance} px")
+    print(f"Encrypted v141 alignment matched Python on {len(pts)} points, including concurrent calls.")
+
+
+def prepare_native(output, alignment_fixture=None):
     ensure_toolset()
     output.mkdir(parents=True, exist_ok=True)
     ort = output / "ort"
     run([sys.executable, "example/cpp/prepare_onnxruntime_sdk.py", "--platform", "win-x64", ort])
 
+    if alignment_fixture:
+        check_alignment(output, ort, alignment_fixture)
     wheels = output / "wheels"
     run([sys.executable, "-m", "pip", "download", "--only-binary=:all:", "--no-deps",
          "--dest", wheels, "openvino==2025.4.0"])
@@ -77,7 +100,8 @@ def prepare_native(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--alignment-fixture", type=Path)
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Run this command on a Windows x64 machine.")
-    prepare_native(args.output.resolve())
+    prepare_native(args.output.resolve(), args.alignment_fixture)
