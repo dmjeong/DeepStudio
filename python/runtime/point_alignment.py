@@ -19,12 +19,39 @@ def read_image(path):
 
 
 def input_tensor(image, size):
-    # Float half-pixel bilinear interpolation, also implemented by the C++ loader.
-    rgb = cv2.resize(image[:, :, ::-1].astype(np.float32), (size, size), interpolation=cv2.INTER_LINEAR)
-    rgb /= 255
-    rgb -= np.array([.485, .456, .406], dtype=np.float32)
-    rgb /= np.array([.229, .224, .225], dtype=np.float32)
-    return np.ascontiguousarray(rgb.transpose(2, 0, 1))
+    # Exact half-pixel interpolation shared with aligner.h. Float resizers may
+    # differ by an ULP at a quantizer boundary and change a landmark or HOLD.
+    if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3 or not 1 <= size <= 960:
+        raise ValueError("정렬 입력은 BGR 8비트 영상과 1~960의 출력 크기가 필요합니다.")
+    d = size * 2
+
+    def axis(length):
+        pos = (2 * np.arange(size, dtype=np.int64) + 1) * length - size
+        base, rem = np.divmod(pos.clip(0, (length - 1) * d), d)
+        return base, np.minimum(base + 1, length - 1), rem.astype(np.int32)
+
+    x0, x1, fx = axis(image.shape[1])
+    y0, y1, fy = axis(image.shape[0])
+    fx = fx[None, :, None]
+
+    pixels = image.reshape(-1, 3)
+
+    def horizontal(y):
+        base = y[:, None] * image.shape[1]
+        return (np.take(pixels, base + x0, axis=0) * (d - fx)
+                + np.take(pixels, base + x1, axis=0) * fx)
+
+    bgr = np.empty((size, size, 3), dtype=np.float32)
+    for start in range(0, size, 64):
+        block = slice(start, start + 64)
+        weight = fy[block, None, None]
+        # The largest numerator is 255 * 1920², safely within int32.
+        bgr[block] = horizontal(y0[block]) * (d - weight) + horizontal(y1[block]) * weight
+    bgr /= np.float32(d * d)
+    bgr /= 255
+    bgr -= np.array([.406, .456, .485], dtype=np.float32)
+    bgr /= np.array([.225, .224, .229], dtype=np.float32)
+    return np.ascontiguousarray(bgr[:, :, ::-1].transpose(2, 0, 1))
 
 
 def check_points(points, width, height, count):

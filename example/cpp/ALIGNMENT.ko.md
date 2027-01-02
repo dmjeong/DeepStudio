@@ -15,6 +15,8 @@
 
 Visual Studio 2017 15.9 x64 Release, C++17 기준입니다. 기존 분류와 동일한 v141 호환 ORT 헤더를 사용합니다. Windows 암호화에 쓰는 `bcrypt.lib`는 시스템 SDK에 포함되어 있습니다. OpenCV, OpenVINO와 별도 DeepStudio DLL은 필요 없습니다. 기존 통합 헤더 `deepstudio.h`를 쓴다면 같은 폴더에 `aligner.h`가 있을 때 포함됩니다.
 
+5.0.1v에서는 **aligner.h도 교체**하세요. Python과 C++이 같은 보간 연산을 사용하며, 내보내기에서 검증을 통과한 ONNX Runtime 최적화 단계가 JSON과 암호화 패키지에 저장됩니다. 이전 5.0.0v 출력이라면 기존 best.pt에서 다시 내보낸 뒤 Test 좌표와 보류를 대조하세요. PC나 스레드 수가 달라져도 현장 허용 오차를 만족하는지 확인해야 합니다.
+
 ## 프로그램 시작과 검사 루프
 
 ```cpp

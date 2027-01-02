@@ -31,7 +31,13 @@ class Aligner {
     double score_ = 0, tolerance_ = 0;
     Ort::Env env_{ORT_LOGGING_LEVEL_WARNING, "alignment"};
     std::unique_ptr<Ort::Session> session_;
-    void Read(const nlohmann::json& cfg) {
+    void Read(const nlohmann::json& cfg, Ort::SessionOptions& options) {
+        const auto level = cfg.value("optimization", std::string("all"));
+        if (level == "all") options.SetGraphOptimizationLevel(ORT_ENABLE_ALL);
+        else if (level == "extended") options.SetGraphOptimizationLevel(ORT_ENABLE_EXTENDED);
+        else if (level == "basic") options.SetGraphOptimizationLevel(ORT_ENABLE_BASIC);
+        else if (level == "disabled") options.SetGraphOptimizationLevel(ORT_DISABLE_ALL);
+        else throw std::invalid_argument("Invalid alignment graph optimization");
         if (cfg.at("format") != "deepstudio-keypoint-v1" || cfg.at("task") != "keypoint" ||
             cfg.at("input_name") != "images" || cfg.at("output_name") != "locations")
             throw std::invalid_argument("Expected a DeepStudio alignment export");
@@ -148,22 +154,32 @@ class Aligner {
         if (!src || w != width_ || h != height_ || pitch < static_cast<ptrdiff_t>(w)*channels)
             throw std::invalid_argument("Expected the training ROI size and positive byte pitch");
         const float mean[] = {.485f,.456f,.406f}, dev[] = {.229f,.224f,.225f};
+        // Exact half-pixel weights, identical to runtime/point_alignment.py.
+        // Max numerator is 255 * (2 * 960)^2, within signed 32-bit range.
+        const int d = 2 * side_;
+        struct Tap { int first, last, weight; };
+        auto tap = [&](int idx, int length) {
+            const auto pos = std::clamp<int64_t>((2LL*idx+1)*length-side_, 0, int64_t(length-1)*d);
+            int first = static_cast<int>(pos/d);
+            return Tap{first, first+1 < length ? first+1 : first, static_cast<int>(pos%d)};
+        };
+        std::vector<Tap> columns(side_);
+        for (int i = 0; i < side_; ++i) columns[i] = tap(i, w);
         std::vector<float> data(3*side_*side_);
         for (int j = 0; j < side_; ++j) {
-            double y = std::clamp((j+.5)*h/side_-.5, 0., h-1.);
-            int top = static_cast<int>(y);
-            auto a = src + top*pitch;
-            auto b = src + (top+1 < h ? top+1 : top)*pitch;
-            float fy = static_cast<float>(y-top);
+            auto y = tap(j, h);
+            auto a = src + y.first*pitch;
+            auto b = src + y.last*pitch;
             for (int i = 0; i < side_; ++i) {
-                double x = std::clamp((i+.5)*w/side_-.5, 0., w-1.);
-                int left = static_cast<int>(x);
-                float fx = static_cast<float>(x-left);
+                const auto& x = columns[i];
                 for (int c = 0; c < 3; ++c) {
-                    int l = left*channels + (channels == 3 ? 2-c : 0);
-                    int r = left+1 < w ? l+channels : l;
-                    float upper = a[l] + fx*(a[r]-a[l]), lower = b[l] + fx*(b[r]-b[l]);
-                    data[(c*side_+j)*side_+i] = ((upper+fy*(lower-upper))/255.f - mean[c])/dev[c];
+                    int channel = channels == 3 ? 2-c : 0;
+                    ptrdiff_t l = ptrdiff_t(x.first)*channels + channel;
+                    ptrdiff_t r = ptrdiff_t(x.last)*channels + channel;
+                    int upper = a[l]*(d-x.weight) + a[r]*x.weight;
+                    int lower = b[l]*(d-x.weight) + b[r]*x.weight;
+                    float value = static_cast<float>(upper*(d-y.weight) + lower*y.weight) / (d*d);
+                    data[(c*side_+j)*side_+i] = (value/255.f - mean[c])/dev[c];
                 }
             }
         }
@@ -178,14 +194,14 @@ public:
         if (!key.empty()) {
             dvs_crypto::ScopedKey secret(key);
             dvs_crypto::Package package(model, secret.value);
-            Read(package.Config());
+            Read(package.Config(), options);
             session_ = package.Session(env_, package.Config().at("model_path").get<std::string>(), options);
         } else {
             std::ifstream file(model);
             if (!file) throw std::runtime_error("Cannot open alignment JSON");
             nlohmann::json cfg;
             file >> cfg;
-            Read(cfg);
+            Read(cfg, options);
             auto name = std::filesystem::u8path(cfg.at("model_path").get<std::string>());
             if (name.empty() || name != name.filename() || name.extension() != ".onnx")
                 throw std::invalid_argument("Expected an adjacent ONNX file");

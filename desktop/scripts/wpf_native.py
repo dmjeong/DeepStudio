@@ -39,9 +39,13 @@ def check_alignment(output, ort, fixture):
     run(["cmake", "-S", "example/cpp/with_evision", "-B", build,
          "-G", GENERATOR, "-A", "x64", "-T", "v141", f"-DONNXRUNTIME_ROOT={ort}"])
     run(["cmake", "--build", build, "--config", "Release", "--target", "evision_alignment_example"])
+    for variant in ("fp32", "int8_conv"):
+        verify_alignment_example(build / "Release/evision_alignment_example.exe", fixture / variant)
+
+
+def verify_alignment_example(executable, fixture):
     expected = json.loads((fixture / "expected.json").read_text(encoding="utf-8"))
-    result = subprocess.check_output([str(build / "Release/evision_alignment_example.exe")],
-                                     cwd=fixture, text=True, timeout=90)
+    result = subprocess.check_output([str(executable)], cwd=fixture, text=True, timeout=90)
     lines = result.splitlines()
     pts = [line.split() for line in lines if line.startswith("P")]
     if lines[0].split()[0] != ("OK" if expected["pose"] else "HOLD") or len(pts) != len(expected["points"]):
@@ -50,7 +54,7 @@ def check_alignment(output, ort, fixture):
         distance = math.hypot(float(measured[1]) - ref[0], float(measured[2]) - ref[1])
         if not distance <= .25:
             raise RuntimeError(f"v141 alignment disagrees at {measured[0]} by {distance} px")
-    print(f"Encrypted v141 alignment matched Python on {len(pts)} points, including concurrent calls.")
+    print(f"Encrypted v141 {fixture.name} alignment matched Python on {len(pts)} points, including concurrent calls.")
 
 
 def prepare_native(output, alignment_fixture=None):

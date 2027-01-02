@@ -42,7 +42,7 @@ def predictor(payload):
         else:
             raise ValueError("정렬 모델의 .pt, .json 또는 .dvsenc 파일을 선택하세요.")
         contract(cfg)
-        session = cpu_session(graph, payload.get("threads", 2))
+        session = cpu_session(graph, payload.get("threads", 2), cfg.get("optimization", "all"))
 
         def infer(x):
             return session.run(["locations"], {"images": x})[0]

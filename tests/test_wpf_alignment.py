@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from runtime.point_alignment import FORMAT, alignment, decode
+from runtime.point_alignment import FORMAT, alignment, decode, input_tensor
 from tests.test_studio_bridge import connection, wait_for_job
 
 
@@ -46,6 +46,30 @@ def test_rigid_transform_uses_reference_center_and_excludes_a_bad_mark(angle):
     assert alignment(POINTS, POINTS * 2, [True] * 5, .1) is None
 
 
+@pytest.mark.parametrize("height,width,side", [(192, 224, 384), (207, 319, 144), (1, 1, 960)])
+def test_alignment_resizes_with_integer_half_pixel_weights(height, width, side):
+    image = np.random.default_rng(178).integers(0, 256, (height, width, 3), dtype=np.uint8)
+    actual = input_tensor(image, side)
+    assert actual.shape == (3, side, side) and actual.dtype == np.float32
+    assert actual.flags.c_contiguous
+
+    # Sum the four exact sample contributions directly, including edges and strip boundaries.
+    d = 2 * side
+    for j in (0, 1, 63, 64, side-2, side-1):
+        for i in range(0, side, 11):
+            x, u = divmod((2*i+1)*width - side, d)
+            y, v = divmod((2*j+1)*height - side, d)
+            num = np.zeros(3, dtype=np.int64)
+            for xx, wx in ((x, d-u), (x+1, u)):
+                for yy, wy in ((y, d-v), (y+1, v)):
+                    color = image[min(max(yy, 0), height-1), min(max(xx, 0), width-1), ::-1]
+                    num += color.astype(np.int64) * wx * wy
+            ref = num.astype(np.float32) / np.float32(d*d) / np.float32(255)
+            ref -= np.array([.485, .456, .406], dtype=np.float32)
+            ref /= np.array([.229, .224, .225], dtype=np.float32)
+            np.testing.assert_array_equal(actual[:, j, i], ref)
+
+
 def test_low_score_and_malformed_predictions_never_apply_correction():
     cfg = dict(format=FORMAT, task="keypoint", width=192, height=144, reference=POINTS.tolist(),
                input_size=144, score=.5, tolerance=2)
@@ -60,6 +84,33 @@ def test_low_score_and_malformed_predictions_never_apply_correction():
     y[0, 20, 2] = np.nan
     with pytest.raises(ValueError):
         decode(y, cfg)
+
+
+def test_alignment_fp32_retries_same_validation_set_without_relaxing(monkeypatch):
+    import onnx
+    from export import align_onnx
+    monkeypatch.setattr(onnx.checker, "check_model", lambda _: None)
+    calls = []
+
+    def measure(src, config, rows, threads, check, level):
+        calls.append((level, rows))
+        if level in ("all", "extended"):
+            raise align_onnx.AlignmentDrift("unstable candidates")
+        return {"changed": 0, "max_delta_px": .005}
+
+    monkeypatch.setattr(align_onnx, "_measure", measure)
+    records = ["first", "second", "last"]
+    fp32 = {"precision": "fp32"}
+    report = align_onnx._verify("model", fp32, records, 2, lambda: None)
+    assert calls == [(level, records) for level in ("all", "extended", "basic")]
+    assert report["optimization"] == "basic" and list(report["rejected"]) == ["all", "extended"]
+
+    def always_wrong(*args):
+        raise align_onnx.AlignmentDrift("decision changed")
+
+    monkeypatch.setattr(align_onnx, "_measure", always_wrong)
+    with pytest.raises(align_onnx.AlignmentDrift, match="disabled decision changed"):
+        align_onnx._verify("model", fp32, records, 2, lambda: None)
 
 
 def test_split_isolation_and_reference(tmp_path):
@@ -109,6 +160,7 @@ def test_real_alignment_bridge_cpu_export_and_test(tmp_path):
         from models.builtin_assets import file_sha256
         cfg, _ = load_package(Path(saved["model"]), read_key(key))
         assert file_sha256(tmp_path / "칩 2.png") in cfg["training_hashes"]
+        assert cfg["optimization"] == saved["comparisons"][0]["optimization"]
         del _
         actual = run("infer", model=saved["model"], key=str(key))
         np.testing.assert_allclose(actual["points"], expected["points"], atol=.25)
@@ -119,16 +171,17 @@ def test_real_alignment_bridge_cpu_export_and_test(tmp_path):
 
         # Hand the actual bridge export to the v141 example on the same temporary CI runner.
         if location := os.environ.get("DVS_ALIGNMENT_SMOKE"):
-            stage = Path(location)
-            stage.mkdir(parents=True, exist_ok=False)
             with Image.open(tmp_path / "칩 3.png") as frame:
                 mono = frame.convert("L")
                 mono.save(tmp_path / "mono.png")
+            for variant in ("fp32", "int8_conv"):
+                stage = Path(location) / variant
+                stage.mkdir(parents=True, exist_ok=False)
                 (stage / "roi.bw8").write_bytes(mono.tobytes())
-            sample = call("start", {**common, "image": str(tmp_path / "mono.png"), "action": "infer",
-                                    "model": saved["model"], "key": str(key)})
-            done, _ = wait_for_job(call, sample["id"])
-            assert done["job"]["status"] == "completed"
-            (stage / "expected.json").write_text(json.dumps(done["job"]["output"]), encoding="utf-8")
-            shutil.copyfile(saved["model"], stage / "fp32.dvsenc")
-            shutil.copyfile(key, stage / "model.key")
+                model = folder / f"{variant}.dvsenc"
+                sample = run("infer", image=str(tmp_path / "mono.png"), threads=1,
+                             model=str(model), key=str(key))
+                (stage / "expected.json").write_text(json.dumps(sample), encoding="utf-8")
+                # The argument-free example always opens this local name.
+                shutil.copyfile(model, stage / "fp32.dvsenc")
+                shutil.copyfile(key, stage / "model.key")
